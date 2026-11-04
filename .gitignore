@@ -1,24 +1,64 @@
-Binaries/
-Build/
-DerivedDataCache/
-Intermediate/
-Saved/
+# ============================================================
+# Yoink (UE 5.6, C++) .gitignore
+# 원칙: 다시 만들 수 있는 것(빌드 결과, 캐시, 개인 설정)은 올리지 않는다.
+# 참고: 팀에서 받은 UE 템플릿 기반 양식을 검토해 반영 (2026-11-04)
+# ============================================================
 
-*.sln
-*.suo
-*.xcodeproj
-*.xcworkspace
-*.VC.db
-*.VC.VC.opendb
-
-*.log
-*.tmp
-
-.DS_Store
-
+# ---- IDE: 개인 상태, .uproject에서 다시 생성 가능 ----
+.vs/
+.vsconfig
 .vscode/
 .idea/
+*.code-workspace
+*.sln
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+*.xcodeproj
+*.xcworkspace
 
-# Visual Studio cache
-.vs/
+# ---- 컴파일 중간 파일 (대부분 Intermediate에 생기지만 안전망으로 둠) ----
+# 주의: *.obj 는 넣지 않는다. 3D 메시 원본(Wavefront OBJ)과 확장자가 같다.
+*.slo
+*.lo
+*.o
+*.gch
+*.pch
+*.d
+
+# ---- UE: 빌드 결과물 ----
+/Binaries/*
+/Plugins/**/Binaries/*
+/Intermediate/*
+/Plugins/**/Intermediate/*
+
+# ---- UE: 캐시, 로그, 개인 에디터 설정 ----
+/DerivedDataCache/*
+/Saved/*
+
+# ---- UE: Build 폴더 (패키징 산출물 제외, 아이콘·PakBlacklist는 유지) ----
+/Build/*
+!/Build/*/
+/Build/*/**
+!/Build/*/PakBlacklist*.txt
+!/Build/**/*.ico
+
+# ---- 로그·임시 파일 (기존 저장소 .gitignore에서 가져옴) ----
+*.log
+*.tmp
 *.ipch
+
+# ---- 툴 백업 파일 ----
+*.blend1
+
+# ---- OS 부산물 ----
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ---- 팀 결정 기록 (2026-11-04) ----
+# *_BuiltData.uasset : 포함 (조명 방식 확정 전까지)
+# Content/Developers : 포함
+# SourceArt          : 미정, 규칙 없음
