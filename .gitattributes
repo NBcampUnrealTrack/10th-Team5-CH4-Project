@@ -1,7 +1,90 @@
+# ============================================================
+# Yoink (UE 5.6) .gitattributes
+# 팀 결정(2026-11-04): LFS 사용, 파일 잠금(lockable) 사용 안 함
+# 참고: 팀에서 받은 양식 2종을 검토해 합침 (2026-11-04)
+# 주의: 여기 추가한 규칙은 "이후에 add 하는 파일"에만 적용된다.
+# ============================================================
+
+# ---- 줄바꿈: 저장소에는 LF로 저장, 작업 폴더는 OS 기본값 ----
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh  text eol=lf
+
+# ---- Unreal 에셋 ----
 *.uasset filter=lfs diff=lfs merge=lfs -text
-*.umap  filter=lfs diff=lfs merge=lfs -text
-*.png   filter=lfs diff=lfs merge=lfs -text
-*.jpg   filter=lfs diff=lfs merge=lfs -text
-*.jpeg  filter=lfs diff=lfs merge=lfs -text
-*.tga   filter=lfs diff=lfs merge=lfs -text
-*.exr   filter=lfs diff=lfs merge=lfs -text
+*.umap   filter=lfs diff=lfs merge=lfs -text
+
+# ---- 3D 원본 ----
+*.fbx   filter=lfs diff=lfs merge=lfs -text
+*.obj   filter=lfs diff=lfs merge=lfs -text
+*.3ds   filter=lfs diff=lfs merge=lfs -text
+*.dae   filter=lfs diff=lfs merge=lfs -text
+*.blend filter=lfs diff=lfs merge=lfs -text
+*.max   filter=lfs diff=lfs merge=lfs -text
+*.ma    filter=lfs diff=lfs merge=lfs -text
+*.mb    filter=lfs diff=lfs merge=lfs -text
+*.abc   filter=lfs diff=lfs merge=lfs -text
+*.glb   filter=lfs diff=lfs merge=lfs -text
+
+# ---- 이미지·텍스처 원본 ----
+*.tga  filter=lfs diff=lfs merge=lfs -text
+*.png  filter=lfs diff=lfs merge=lfs -text
+*.jpg  filter=lfs diff=lfs merge=lfs -text
+*.jpeg filter=lfs diff=lfs merge=lfs -text
+*.bmp  filter=lfs diff=lfs merge=lfs -text
+*.exr  filter=lfs diff=lfs merge=lfs -text
+*.hdr  filter=lfs diff=lfs merge=lfs -text
+*.tif  filter=lfs diff=lfs merge=lfs -text
+*.tiff filter=lfs diff=lfs merge=lfs -text
+*.psd  filter=lfs diff=lfs merge=lfs -text
+*.dds  filter=lfs diff=lfs merge=lfs -text
+*.gif  filter=lfs diff=lfs merge=lfs -text
+
+# ---- Substance ----
+*.sbsar filter=lfs diff=lfs merge=lfs -text
+*.sbs   filter=lfs diff=lfs merge=lfs -text
+*.spp   filter=lfs diff=lfs merge=lfs -text
+
+# ---- 오디오 ----
+*.wav  filter=lfs diff=lfs merge=lfs -text
+*.mp3  filter=lfs diff=lfs merge=lfs -text
+*.ogg  filter=lfs diff=lfs merge=lfs -text
+*.flac filter=lfs diff=lfs merge=lfs -text
+*.aac  filter=lfs diff=lfs merge=lfs -text
+*.m4a  filter=lfs diff=lfs merge=lfs -text
+*.wma  filter=lfs diff=lfs merge=lfs -text
+
+# ---- 영상 ----
+*.mp4  filter=lfs diff=lfs merge=lfs -text
+*.mov  filter=lfs diff=lfs merge=lfs -text
+*.avi  filter=lfs diff=lfs merge=lfs -text
+*.wmv  filter=lfs diff=lfs merge=lfs -text
+*.mkv  filter=lfs diff=lfs merge=lfs -text
+*.webm filter=lfs diff=lfs merge=lfs -text
+
+# ---- 폰트·문서 ----
+*.ttf filter=lfs diff=lfs merge=lfs -text
+*.otf filter=lfs diff=lfs merge=lfs -text
+*.pdf filter=lfs diff=lfs merge=lfs -text
+
+# ---- 외부 라이브러리·데이터 (빌드 결과는 .gitignore가 막음, 일부러 넣는 경우용) ----
+*.exe   filter=lfs diff=lfs merge=lfs -text
+*.dll   filter=lfs diff=lfs merge=lfs -text
+*.so    filter=lfs diff=lfs merge=lfs -text
+*.dylib filter=lfs diff=lfs merge=lfs -text
+*.lib   filter=lfs diff=lfs merge=lfs -text
+*.a     filter=lfs diff=lfs merge=lfs -text
+*.bin   filter=lfs diff=lfs merge=lfs -text
+*.db    filter=lfs diff=lfs merge=lfs -text
+*.dat   filter=lfs diff=lfs merge=lfs -text
+
+# ---- 압축 파일: 저장소에 넣지 않는 것을 원칙으로 함 ----
+# *.zip filter=lfs diff=lfs merge=lfs -text
+# *.rar filter=lfs diff=lfs merge=lfs -text
+# *.7z  filter=lfs diff=lfs merge=lfs -text
+
+# ---- 넣지 않은 항목 (검토 기록) ----
+# *.anim  : Unity 형식, UE에서 생기지 않음
+# *.pex   : 사용 도구 미확인
+# *.pak, *.ushaderbytecode, *.ushadercode : 생성 파일, 커밋 대상 아님
