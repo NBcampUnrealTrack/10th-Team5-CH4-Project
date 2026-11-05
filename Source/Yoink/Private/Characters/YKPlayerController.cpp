@@ -12,10 +12,10 @@
 
 namespace
 {
-	//아래로 40도 내려다보며 시작하고, 아래로 5도·위로 10도 더 회전할 수 있음
+	//아래로 40도 내려다보며 시작하고, 아래로 10도·위로 20도 더 회전할 수 있음
 	constexpr float DefaultCameraPitch = -40.0f;
-	constexpr float CameraPitchDownRange = 5.0f;
-	constexpr float CameraPitchUpRange = 10.0f;
+	constexpr float CameraPitchDownRange = 10.0f;
+	constexpr float CameraPitchUpRange = 20.0f;
 	constexpr float MinCameraPitch = DefaultCameraPitch - CameraPitchDownRange;
 	constexpr float MaxCameraPitch = DefaultCameraPitch + CameraPitchUpRange;
 	constexpr int32 PlayerMappingPriority = 0;
