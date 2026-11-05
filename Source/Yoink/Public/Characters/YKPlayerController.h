@@ -9,4 +9,12 @@ UCLASS()
 class YOINK_API AYKPlayerController : public APlayerController
 {
 	GENERATED_BODY()
+
+public:
+ 
+	UFUNCTION(Server, Reliable)
+	void CTS_StartMatch();
+
+private:
+	virtual void SetupInputComponent() override;
 };
