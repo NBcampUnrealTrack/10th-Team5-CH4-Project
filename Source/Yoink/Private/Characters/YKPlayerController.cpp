@@ -151,7 +151,7 @@ void AYKPlayerController::SetupInputComponent()
 
 	//시연용 임시 시작 키. (현재 enter)
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
-}
+
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
 	if (!EnhancedInput)
 	{
