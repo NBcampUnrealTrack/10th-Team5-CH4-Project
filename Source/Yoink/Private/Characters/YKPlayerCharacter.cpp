@@ -1,1 +1,35 @@
 #include "Characters/YKPlayerCharacter.h"
+
+#include "Camera/CameraComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+
+namespace
+{
+	//캐릭터 주변을 넓게 볼 수 있도록 카메라 거리를 750cm로 설정함
+	constexpr float DefaultCameraArmLength = 750.0f;
+}
+
+AYKPlayerCharacter::AYKPlayerCharacter()
+{
+	//몸체가 시점 회전을 따라가지 않고 이동 입력 방향을 향하도록 설정함
+	bUseControllerRotationYaw = false;
+	GetCharacterMovement()->bUseControllerDesiredRotation = false;
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+
+	//캐릭터의 루트를 기준으로 스프링암이 따라가도록 연결함
+	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
+	SpringArm->SetupAttachment(GetRootComponent());
+	SpringArm->TargetArmLength = DefaultCameraArmLength;
+
+	//캐릭터 몸체 회전 대신 컨트롤러의 시점 회전을 사용함
+	SpringArm->bUsePawnControlRotation = true;
+
+	//벽에 막혀도 카메라를 당기지 않음. 가림 물체의 표시 처리는 별도로 구현함
+	SpringArm->bDoCollisionTest = false;
+
+	//스프링암의 끝 소켓에 카메라를 붙여 암의 거리 계산 결과를 사용함
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
+	Camera->bUsePawnControlRotation = false;
+}
