@@ -19,9 +19,6 @@ public:
 	UFUNCTION(Server, Reliable)
 	void CTS_StartMatch();
 
-
-	//이동·시점·달리기·점프·공격 액션을 C++ 처리 함수에 연결함
-	virtual void SetupInputComponent() override;
 	//입력 에셋의 기본 참조를 연결해 BP 수동 지정을 생략할 수 있게 함
 	AYKPlayerController();
 
@@ -35,6 +32,8 @@ private:
 	//컨트롤러 종료 시 자신이 사용한 입력 매핑을 해제함
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	//이동·시점·달리기·점프·공격 액션을 C++ 처리 함수에 연결함
+	virtual void SetupInputComponent() override;
 
 	//시점의 좌우 방향을 기준으로 소유한 폰에 이동 입력을 전달함
 	void Move(const FInputActionValue& Value);
