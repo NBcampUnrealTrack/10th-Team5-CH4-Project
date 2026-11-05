@@ -26,42 +26,42 @@ AYKPlayerController::AYKPlayerController()
 {
 	//기본 입력 에셋을 생성자에서 찾아 연결함. 에셋 이동·이름 변경 시 경로도 갱신해야 함
 	static ConstructorHelpers::FObjectFinder<UInputMappingContext> MappingContextAsset(
-		TEXT("/Game/AYoink/Inputs/IMC_Player.IMC_Player"));
+		TEXT("/Game/AYoink/Characters/Inputs/IMC_Player.IMC_Player"));
 	if (MappingContextAsset.Succeeded())
 	{
 		PlayerMappingContext = MappingContextAsset.Object;
 	}
 
 	static ConstructorHelpers::FObjectFinder<UInputAction> MoveActionAsset(
-		TEXT("/Game/AYoink/Inputs/Actions/IA_Move.IA_Move"));
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Move.IA_Move"));
 	if (MoveActionAsset.Succeeded())
 	{
 		MoveAction = MoveActionAsset.Object;
 	}
 
 	static ConstructorHelpers::FObjectFinder<UInputAction> LookActionAsset(
-		TEXT("/Game/AYoink/Inputs/Actions/IA_Look.IA_Look"));
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Look.IA_Look"));
 	if (LookActionAsset.Succeeded())
 	{
 		LookAction = LookActionAsset.Object;
 	}
 
 	static ConstructorHelpers::FObjectFinder<UInputAction> SprintActionAsset(
-		TEXT("/Game/AYoink/Inputs/Actions/IA_Sprint.IA_Sprint"));
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Sprint.IA_Sprint"));
 	if (SprintActionAsset.Succeeded())
 	{
 		SprintAction = SprintActionAsset.Object;
 	}
 
 	static ConstructorHelpers::FObjectFinder<UInputAction> JumpActionAsset(
-		TEXT("/Game/AYoink/Inputs/Actions/IA_Jump.IA_Jump"));
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Jump.IA_Jump"));
 	if (JumpActionAsset.Succeeded())
 	{
 		JumpAction = JumpActionAsset.Object;
 	}
 
 	static ConstructorHelpers::FObjectFinder<UInputAction> AttackActionAsset(
-		TEXT("/Game/AYoink/Inputs/Actions/IA_Attack.IA_Attack"));
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Attack.IA_Attack"));
 	if (AttackActionAsset.Succeeded())
 	{
 		AttackAction = AttackActionAsset.Object;
