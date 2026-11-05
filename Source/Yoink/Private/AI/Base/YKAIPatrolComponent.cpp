@@ -1,18 +1,18 @@
-#include "AI/YKPolicePatrolComponent.h"
+#include "AI/Base/YKAIPatrolComponent.h"
 
 #include "Engine/TargetPoint.h"
 
-UYKPolicePatrolComponent::UYKPolicePatrolComponent()
+UYKAIPatrolComponent::UYKAIPatrolComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-void UYKPolicePatrolComponent::ResetPatrolRoute()
+void UYKAIPatrolComponent::ResetPatrolRoute()
 {
 	NextPatrolPointIndex = 0;
 }
 
-ATargetPoint* UYKPolicePatrolComponent::GetNextPatrolPoint()
+ATargetPoint* UYKAIPatrolComponent::GetNextPatrolPoint()
 {
 	if (PatrolPoints.IsEmpty())
 	{

@@ -2,18 +2,18 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "YKPolicePatrolComponent.generated.h"
+#include "YKAIPatrolComponent.generated.h"
 
 class ATargetPoint;
 
-//경찰 Pawn에 붙어서 순찰 지점 목록과 다음 순서를 들고 있는 컴포넌트임
+//AI Pawn에 붙어서 순찰 지점 목록과 다음 순서를 들고 있는 컴포넌트임
 UCLASS(ClassGroup = (AI), meta = (BlueprintSpawnableComponent))
-class YOINK_API UYKPolicePatrolComponent : public UActorComponent
+class YOINK_API UYKAIPatrolComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
-	UYKPolicePatrolComponent();
+	UYKAIPatrolComponent();
 
 	//순찰을 첫 지점부터 다시 시작함
 	void ResetPatrolRoute();
@@ -22,8 +22,8 @@ public:
 	ATargetPoint* GetNextPatrolPoint();
 
 private:
-	//레벨에 놓인 경찰마다 따로 지정하는 순찰 지점임
-	UPROPERTY(EditInstanceOnly, Category = "Police|Patrol")
+	//레벨에 놓인 AI마다 따로 지정하는 순찰 지점임
+	UPROPERTY(EditInstanceOnly, Category = "AI|Patrol")
 	TArray<TObjectPtr<ATargetPoint>> PatrolPoints;
 
 	int32 NextPatrolPointIndex = 0;

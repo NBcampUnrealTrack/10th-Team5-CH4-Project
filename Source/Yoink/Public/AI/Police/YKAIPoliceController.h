@@ -2,13 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "AIController.h"
-#include "YKPoliceAIController.generated.h"
+#include "YKAIPoliceController.generated.h"
 
 class UBehaviorTree;
 
 //경찰 Pawn을 조종하고 서버에서 Behavior Tree를 시작하는 AIController임
 UCLASS()
-class YOINK_API AYKPoliceAIController : public AAIController
+class YOINK_API AYKAIPoliceController : public AAIController
 {
 	GENERATED_BODY()
 
