@@ -1,6 +1,7 @@
 #include "Characters/YKPlayerController.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Characters/YKPlayerCharacter.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -43,6 +44,13 @@ AYKPlayerController::AYKPlayerController()
 	if (LookActionAsset.Succeeded())
 	{
 		LookAction = LookActionAsset.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> SprintActionAsset(
+		TEXT("/Game/AYoink/Inputs/Actions/IA_Sprint.IA_Sprint"));
+	if (SprintActionAsset.Succeeded())
+	{
+		SprintAction = SprintActionAsset.Object;
 	}
 }
 
@@ -95,6 +103,7 @@ void AYKPlayerController::ClientRestart_Implementation(APawn* NewPawn)
 
 void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopSprint();
 	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
@@ -129,9 +138,16 @@ void AYKPlayerController::SetupInputComponent()
 	{
 		EnhancedInput->BindAction(LookAction, ETriggerEvent::Triggered, this, &AYKPlayerController::Look);
 	}
-	if (!MoveAction || !LookAction)
+	if (SprintAction)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("YKPlayerController: MoveAction or LookAction is missing. Check the default asset paths and BP overrides."));
+		//키를 떼거나 입력이 취소된 경우 모두 달리기 요청을 해제함
+		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Started, this, &AYKPlayerController::StartSprint);
+		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Completed, this, &AYKPlayerController::StopSprint);
+		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Canceled, this, &AYKPlayerController::StopSprint);
+	}
+	if (!MoveAction || !LookAction || !SprintAction)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("YKPlayerController: MoveAction, LookAction or SprintAction is missing. Check the default asset paths and BP overrides."));
 	}
 }
 
@@ -163,4 +179,20 @@ void AYKPlayerController::Look(const FInputActionValue& Value)
 	const FVector2D LookInput = Value.Get<FVector2D>();
 	AddYawInput(LookInput.X);
 	AddPitchInput(LookInput.Y);
+}
+
+void AYKPlayerController::StartSprint()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->SetSprintRequested(true);
+	}
+}
+
+void AYKPlayerController::StopSprint()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->SetSprintRequested(false);
+	}
 }

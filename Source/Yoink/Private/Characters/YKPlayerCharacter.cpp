@@ -1,6 +1,8 @@
 #include "Characters/YKPlayerCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/YKCharacterMovementComponent.h"
+#include "Components/YKStaminaComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 
@@ -10,8 +12,12 @@ namespace
 	constexpr float DefaultCameraArmLength = 750.0f;
 }
 
-AYKPlayerCharacter::AYKPlayerCharacter()
+AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UYKCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	//캐릭터 생성 시 공용 스태미나도 함께 생성함
+	StaminaComponent = CreateDefaultSubobject<UYKStaminaComponent>(TEXT("StaminaComponent"));
+
 	//몸체가 시점 회전을 따라가지 않고 이동 입력 방향을 향하도록 설정함
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bUseControllerDesiredRotation = false;
@@ -32,4 +38,19 @@ AYKPlayerCharacter::AYKPlayerCharacter()
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
 	Camera->bUsePawnControlRotation = false;
+}
+
+void AYKPlayerCharacter::SetSprintRequested(bool bRequested)
+{
+	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
+	{
+		Movement->SetSprintRequested(bRequested);
+	}
+}
+
+void AYKPlayerCharacter::UnPossessed()
+{
+	//조작자가 사라질 때 누르고 있던 달리기 요청을 남기지 않음
+	SetSprintRequested(false);
+	Super::UnPossessed();
 }

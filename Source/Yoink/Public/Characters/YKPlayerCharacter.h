@@ -6,6 +6,7 @@
 
 class UCameraComponent;
 class USpringArmComponent;
+class UYKStaminaComponent;
 
 //플레이어 몸체 기반 클래스임. 이동·카메라·외형은 여기에 이어서 구현함
 UCLASS()
@@ -14,10 +15,18 @@ class YOINK_API AYKPlayerCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
-	//캐릭터의 기본 카메라 컴포넌트를 생성하고 부착 관계를 설정함
-	AYKPlayerCharacter();
+	//캐릭터의 카메라와 공용 스태미나 컴포넌트를 생성함
+	AYKPlayerCharacter(const FObjectInitializer& ObjectInitializer);
+
+	void SetSprintRequested(bool bRequested);
 
 private:
+	virtual void UnPossessed() override;
+
+	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UYKStaminaComponent> StaminaComponent;
+
 	//플레이어가 바라볼 화면의 위치·방향과 시야각을 담당함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UCameraComponent> Camera;

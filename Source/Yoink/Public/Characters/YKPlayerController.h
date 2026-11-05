@@ -28,7 +28,7 @@ private:
 	//컨트롤러 종료 시 자신이 사용한 입력 매핑을 해제함
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	//이동·시점 액션을 C++ 처리 함수에 연결함
+	//이동·시점·달리기 액션을 C++ 처리 함수에 연결함
 	virtual void SetupInputComponent() override;
 
 	//시점의 좌우 방향을 기준으로 소유한 폰에 이동 입력을 전달함
@@ -36,6 +36,9 @@ private:
 
 	//마우스의 두 축 값을 컨트롤러 시점 회전에 전달함
 	void Look(const FInputActionValue& Value);
+
+	void StartSprint();
+	void StopSprint();
 
 	//C++에서 기본 매핑을 연결하며 필요하면 BP에서 교체할 수 있음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
@@ -48,4 +51,7 @@ private:
 	//X는 좌우, Y는 상하 시점 입력임
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UInputAction> LookAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInputAction> SprintAction;
 };
