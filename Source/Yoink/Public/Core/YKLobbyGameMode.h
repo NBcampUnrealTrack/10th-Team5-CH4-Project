@@ -1,0 +1,30 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "YKLobbyGameMode.generated.h"
+
+//로비 맵 규칙. 접속 인원을 세고, 다 모이면 모두를 게임 맵으로 서버 트래블함
+UCLASS()
+class YOINK_API AYKLobbyGameMode : public AGameModeBase
+{
+	GENERATED_BODY()
+
+public:
+	AYKLobbyGameMode();
+
+	//인원이 다 모였으면 게임 맵으로 이동함. PlayerController의 CTS_StartMatch가 부를 예정
+	void TravelToMatch();
+
+private:
+	virtual void PostLogin(APlayerController* NewPlayer) override;
+	virtual void Logout(AController* Exiting) override;
+
+	//게임 맵으로 넘어가는 데 필요한 인원
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lobby", meta = (AllowPrivateAccess = "true"))
+	int32 RequiredPlayerCount = 4;
+
+	//서버 트래블할 게임 맵 경로 (임시 맵)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lobby", meta = (AllowPrivateAccess = "true"))
+	FString MatchMapPath = TEXT("/Game/AYoink/Maps/L_Match");
+};

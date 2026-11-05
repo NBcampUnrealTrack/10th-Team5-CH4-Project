@@ -1,5 +1,7 @@
 #include "Characters/YKPlayerController.h"
-
+#include "Components/InputComponent.h"
+#include "InputCoreTypes.h"
+#include "Core/YKLobbyGameMode.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/YKPlayerCharacter.h"
 #include "Engine/LocalPlayer.h"
@@ -20,6 +22,16 @@ namespace
 	constexpr float MinCameraPitch = DefaultCameraPitch - CameraPitchDownRange;
 	constexpr float MaxCameraPitch = DefaultCameraPitch + CameraPitchUpRange;
 	constexpr int32 PlayerMappingPriority = 0;
+}
+
+void AYKPlayerController::CTS_StartMatch_Implementation()
+{
+	if (!HasAuthority()) { return; }
+
+	AYKLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<AYKLobbyGameMode>();
+	if (LobbyGameMode == nullptr) { return; }
+
+	LobbyGameMode->TravelToMatch();
 }
 
 AYKPlayerController::AYKPlayerController()
@@ -137,6 +149,9 @@ void AYKPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 
+	//시연용 임시 시작 키. (현재 enter)
+	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
+}
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
 	if (!EnhancedInput)
 	{

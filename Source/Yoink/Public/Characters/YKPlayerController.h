@@ -15,6 +15,12 @@ class YOINK_API AYKPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+ 
+	UFUNCTION(Server, Reliable)
+	void CTS_StartMatch();
+
+private:
+	virtual void SetupInputComponent() override;
 	//입력 에셋의 기본 참조를 연결해 BP 수동 지정을 생략할 수 있게 함
 	AYKPlayerController();
 
