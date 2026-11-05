@@ -4,9 +4,63 @@
 #include "GameFramework/PlayerController.h"
 #include "YKPlayerController.generated.h"
 
+class UInputAction;
+class UInputMappingContext;
+struct FInputActionValue;
+
 //입력을 받아 담당 기능으로 요청을 넘기는 기반 클래스임
 UCLASS()
 class YOINK_API AYKPlayerController : public APlayerController
 {
 	GENERATED_BODY()
+
+public:
+	//입력 에셋의 기본 참조를 연결해 BP 수동 지정을 생략할 수 있게 함
+	AYKPlayerController();
+
+private:
+	//소유 클라이언트의 카메라 상하 제한과 입력 매핑을 설정함
+	virtual void BeginPlay() override;
+
+	//로컬 플레이어가 폰 조작을 시작할 때 기본 시점 각도를 적용함
+	virtual void ClientRestart_Implementation(APawn* NewPawn) override;
+
+	//컨트롤러 종료 시 자신이 사용한 입력 매핑을 해제함
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	//이동·시점·달리기·점프·공격 액션을 C++ 처리 함수에 연결함
+	virtual void SetupInputComponent() override;
+
+	//시점의 좌우 방향을 기준으로 소유한 폰에 이동 입력을 전달함
+	void Move(const FInputActionValue& Value);
+
+	//마우스의 두 축 값을 컨트롤러 시점 회전에 전달함
+	void Look(const FInputActionValue& Value);
+
+	void StartSprint();
+	void StopSprint();
+	void StartJump();
+	void StopJump();
+	void Attack();
+
+	//C++에서 기본 매핑을 연결하며 필요하면 BP에서 교체할 수 있음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInputMappingContext> PlayerMappingContext;
+
+	//X는 좌우, Y는 앞뒤 이동 입력임
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInputAction> MoveAction;
+
+	//X는 좌우, Y는 상하 시점 입력임
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInputAction> LookAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInputAction> SprintAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInputAction> JumpAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInputAction> AttackAction;
 };
