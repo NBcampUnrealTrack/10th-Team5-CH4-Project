@@ -1,0 +1,58 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "YKStaminaComponent.generated.h"
+
+//행동 종류와 관계없이 스태미나 소비와 회복을 관리함
+UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
+class YOINK_API UYKStaminaComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UYKStaminaComponent();
+
+	UFUNCTION(BlueprintPure, Category = "Stamina")
+	float GetCurrentStamina() const;
+
+	UFUNCTION(BlueprintPure, Category = "Stamina")
+	float GetMaxStamina() const;
+
+	//조회만 수행하며 실제 소비 성공 여부는 TryConsumeStamina로 판단함
+	UFUNCTION(BlueprintPure, Category = "Stamina")
+	bool CanConsumeStamina(float Amount) const;
+
+	//서버에서 비용 전부를 지불할 수 있을 때만 차감함. 클라이언트 RPC가 아님
+	bool TryConsumeStamina(float Amount);
+
+	//지속 행동의 시작/종료 시 서버에서 호출함. 소모 중에는 회복하지 않음
+	void SetStaminaConsumptionActive(bool bActive);
+
+	//고갈 후 키 해제 대기처럼 소비 없이도 회복을 보류해야 하는 경우에 사용함
+	void SetStaminaRecoveryBlocked(bool bBlocked);
+
+private:
+	virtual void BeginPlay() override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	void UpdateRecoveryTick();
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category = "Stamina", meta = (AllowPrivateAccess = "true", ClampMin = "1.0"))
+	float MaxStamina = 100.0f;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Replicated, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
+	float CurrentStamina = 0.0f;
+
+	//소모가 멈추면 대기 없이 적용할 초당 회복량
+	UPROPERTY(EditDefaultsOnly, Category = "Stamina", meta = (ClampMin = "0.0"))
+	float StaminaRecoveryRate = 20.0f;
+
+	//완전히 고갈된 뒤에는 일반 회복량에 이 배율을 적용함
+	UPROPERTY(EditDefaultsOnly, Category = "Stamina", meta = (ClampMin = "1.0"))
+	float ExhaustedRecoveryMultiplier = 2.0f;
+
+	bool bIsConsumingStamina = false;
+	bool bIsRecoveryBlocked = false;
+	bool bRecoveringFromExhaustion = false;
+};

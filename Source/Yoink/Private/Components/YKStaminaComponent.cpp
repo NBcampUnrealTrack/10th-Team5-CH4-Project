@@ -1,0 +1,126 @@
+#include "Components/YKStaminaComponent.h"
+
+#include "GameFramework/Actor.h"
+#include "Net/UnrealNetwork.h"
+
+UYKStaminaComponent::UYKStaminaComponent()
+{
+	//소비 후 회복이 필요한 서버에서만 Tick을 켬
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+	SetIsReplicatedByDefault(true);
+}
+
+float UYKStaminaComponent::GetCurrentStamina() const
+{
+	return CurrentStamina;
+}
+
+float UYKStaminaComponent::GetMaxStamina() const
+{
+	return MaxStamina;
+}
+
+bool UYKStaminaComponent::CanConsumeStamina(float Amount) const
+{
+	return HasBegunPlay() && FMath::IsFinite(Amount) && Amount >= 0.0f && CurrentStamina >= Amount;
+}
+
+bool UYKStaminaComponent::TryConsumeStamina(float Amount)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !CanConsumeStamina(Amount))
+	{
+		return false;
+	}
+
+	//무료 행동이나 실패한 소비 요청은 회복 상태를 바꾸지 않음
+	if (Amount == 0.0f)
+	{
+		return true;
+	}
+
+	CurrentStamina = FMath::Max(0.0f, CurrentStamina - Amount);
+	bRecoveringFromExhaustion = CurrentStamina == 0.0f;
+	if (bRecoveringFromExhaustion)
+	{
+		//고갈되면 소모를 끝냄. 회복 차단이 해제되어야 빠르게 회복함
+		bIsConsumingStamina = false;
+	}
+	UpdateRecoveryTick();
+	return true;
+}
+
+void UYKStaminaComponent::SetStaminaConsumptionActive(bool bActive)
+{
+	if (!HasBegunPlay() || !GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+
+	//잔량이 없는 상태에서는 지속 소모를 시작할 수 없음
+	bIsConsumingStamina = bActive && CurrentStamina > 0.0f;
+	UpdateRecoveryTick();
+}
+
+void UYKStaminaComponent::SetStaminaRecoveryBlocked(bool bBlocked)
+{
+	if (!HasBegunPlay() || !GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+
+	bIsRecoveryBlocked = bBlocked;
+	UpdateRecoveryTick();
+}
+
+void UYKStaminaComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+
+	//에디터 입력 제한과 별개로 실행 시에도 잘못된 설정값을 보정함
+	MaxStamina = FMath::IsFinite(MaxStamina) ? FMath::Max(1.0f, MaxStamina) : 100.0f;
+	StaminaRecoveryRate = FMath::IsFinite(StaminaRecoveryRate) ? FMath::Max(0.0f, StaminaRecoveryRate) : 20.0f;
+	ExhaustedRecoveryMultiplier = FMath::IsFinite(ExhaustedRecoveryMultiplier) ? FMath::Max(1.0f, ExhaustedRecoveryMultiplier) : 2.0f;
+	CurrentStamina = MaxStamina;
+}
+
+void UYKStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (!GetOwner() || !GetOwner()->HasAuthority() || bIsConsumingStamina || bIsRecoveryBlocked)
+	{
+		SetComponentTickEnabled(false);
+		return;
+	}
+
+	//고갈 회복은 가득 차거나 다음 유료 소비에 성공할 때까지 유지함
+	const float RecoveryMultiplier = bRecoveringFromExhaustion ? ExhaustedRecoveryMultiplier : 1.0f;
+	CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + StaminaRecoveryRate * RecoveryMultiplier * DeltaTime);
+
+	if (CurrentStamina >= MaxStamina)
+	{
+		bRecoveringFromExhaustion = false;
+	}
+	UpdateRecoveryTick();
+}
+
+void UYKStaminaComponent::UpdateRecoveryTick()
+{
+	SetComponentTickEnabled(GetOwner() && GetOwner()->HasAuthority() && !bIsConsumingStamina && !bIsRecoveryBlocked
+		&& CurrentStamina < MaxStamina && StaminaRecoveryRate > 0.0f);
+}
+
+void UYKStaminaComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	//개인 수치이므로 이 캐릭터를 소유한 클라이언트에만 전달함
+	DOREPLIFETIME_CONDITION(UYKStaminaComponent, MaxStamina, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UYKStaminaComponent, CurrentStamina, COND_OwnerOnly);
+}

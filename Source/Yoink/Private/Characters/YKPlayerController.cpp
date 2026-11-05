@@ -2,6 +2,27 @@
 #include "Components/InputComponent.h"
 #include "InputCoreTypes.h"
 #include "Core/YKLobbyGameMode.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Characters/YKPlayerCharacter.h"
+#include "Engine/LocalPlayer.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "GameFramework/Pawn.h"
+#include "InputAction.h"
+#include "InputActionValue.h"
+#include "InputMappingContext.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	//아래로 40도 내려다보며 시작하고, 아래로 10도·위로 20도 더 회전할 수 있음
+	constexpr float DefaultCameraPitch = -40.0f;
+	constexpr float CameraPitchDownRange = 10.0f;
+	constexpr float CameraPitchUpRange = 20.0f;
+	constexpr float MinCameraPitch = DefaultCameraPitch - CameraPitchDownRange;
+	constexpr float MaxCameraPitch = DefaultCameraPitch + CameraPitchUpRange;
+	constexpr int32 PlayerMappingPriority = 0;
+}
 
 void AYKPlayerController::CTS_StartMatch_Implementation()
 {
@@ -13,10 +34,231 @@ void AYKPlayerController::CTS_StartMatch_Implementation()
 	LobbyGameMode->TravelToMatch();
 }
 
+AYKPlayerController::AYKPlayerController()
+{
+	//기본 입력 에셋을 생성자에서 찾아 연결함. 에셋 이동·이름 변경 시 경로도 갱신해야 함
+	static ConstructorHelpers::FObjectFinder<UInputMappingContext> MappingContextAsset(
+		TEXT("/Game/AYoink/Characters/Inputs/IMC_Player.IMC_Player"));
+	if (MappingContextAsset.Succeeded())
+	{
+		PlayerMappingContext = MappingContextAsset.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> MoveActionAsset(
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Move.IA_Move"));
+	if (MoveActionAsset.Succeeded())
+	{
+		MoveAction = MoveActionAsset.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> LookActionAsset(
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Look.IA_Look"));
+	if (LookActionAsset.Succeeded())
+	{
+		LookAction = LookActionAsset.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> SprintActionAsset(
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Sprint.IA_Sprint"));
+	if (SprintActionAsset.Succeeded())
+	{
+		SprintAction = SprintActionAsset.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> JumpActionAsset(
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Jump.IA_Jump"));
+	if (JumpActionAsset.Succeeded())
+	{
+		JumpAction = JumpActionAsset.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> AttackActionAsset(
+		TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Attack.IA_Attack"));
+	if (AttackActionAsset.Succeeded())
+	{
+		AttackAction = AttackActionAsset.Object;
+	}
+}
+
+void AYKPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+
+	//개인 시점 설정은 로컬 컨트롤러의 카메라 매니저에만 적용함
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	//엔진의 시점 갱신 과정에서 Pitch를 지정 범위로 제한함
+	if (PlayerCameraManager)
+	{
+		PlayerCameraManager->ViewPitchMin = MinCameraPitch;
+		PlayerCameraManager->ViewPitchMax = MaxCameraPitch;
+	}
+
+	//다른 매핑은 유지하고 이 로컬 플레이어에게 조작 매핑을 추가함
+	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			if (PlayerMappingContext)
+			{
+				InputSubsystem->AddMappingContext(PlayerMappingContext, PlayerMappingPriority);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("YKPlayerController: PlayerMappingContext is missing. Check the default asset path and BP overrides."));
+			}
+		}
+	}
+}
+
+void AYKPlayerController::ClientRestart_Implementation(APawn* NewPawn)
+{
+	Super::ClientRestart_Implementation(NewPawn);
+
+	//소유·재시작 처리가 끝난 뒤 로컬 시점의 Pitch만 초기화해 스폰 방향은 유지함
+	if (IsLocalController() && NewPawn && GetPawn() == NewPawn)
+	{
+		FRotator ViewRotation = GetControlRotation();
+		ViewRotation.Pitch = DefaultCameraPitch;
+		SetControlRotation(ViewRotation);
+	}
+}
+
+void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	StopSprint();
+	StopJump();
+	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			if (PlayerMappingContext)
+			{
+				InputSubsystem->RemoveMappingContext(PlayerMappingContext);
+			}
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
 void AYKPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 
 	//시연용 임시 시작 키. (현재 enter)
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
+}
+	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
+	if (!EnhancedInput)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("YKPlayerController: EnhancedInputComponent is required."));
+		return;
+	}
+
+	//입력이 활성화된 동안 각 액션의 값을 처리 함수에 전달함
+	if (MoveAction)
+	{
+		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AYKPlayerController::Move);
+	}
+	if (LookAction)
+	{
+		EnhancedInput->BindAction(LookAction, ETriggerEvent::Triggered, this, &AYKPlayerController::Look);
+	}
+	if (SprintAction)
+	{
+		//키를 떼거나 입력이 취소된 경우 모두 달리기 요청을 해제함
+		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Started, this, &AYKPlayerController::StartSprint);
+		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Completed, this, &AYKPlayerController::StopSprint);
+		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Canceled, this, &AYKPlayerController::StopSprint);
+	}
+	//점프는 캐릭터의 기본 이동 기능에 맡기고 키 해제·취소도 전달함
+	if (JumpAction)
+	{
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Started, this, &AYKPlayerController::StartJump);
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Completed, this, &AYKPlayerController::StopJump);
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Canceled, this, &AYKPlayerController::StopJump);
+	}
+	if (AttackAction)
+	{
+		//누르고 있는 동안 반복하지 않고 한 번 누를 때 한 번 요청함
+		EnhancedInput->BindAction(AttackAction, ETriggerEvent::Started, this, &AYKPlayerController::Attack);
+	}
+	if (!MoveAction || !LookAction || !SprintAction || !JumpAction || !AttackAction)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("YKPlayerController: An input action is missing (Move, Look, Sprint, Jump or Attack). Check the default asset paths and BP overrides."));
+	}
+}
+
+void AYKPlayerController::Move(const FInputActionValue& Value)
+{
+	APawn* ControlledPawn = GetPawn();
+	if (!ControlledPawn)
+	{
+		return;
+	}
+
+	//Pitch를 제외해 위아래를 바라봐도 지면 기준 방향으로 이동함
+	const FVector2D MovementInput = Value.Get<FVector2D>();
+	const FRotator YawRotation(0.0f, GetControlRotation().Yaw, 0.0f);
+	const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+	const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	ControlledPawn->AddMovementInput(ForwardDirection, MovementInput.Y);
+	ControlledPawn->AddMovementInput(RightDirection, MovementInput.X);
+}
+
+void AYKPlayerController::Look(const FInputActionValue& Value)
+{
+	if (!GetPawn())
+	{
+		return;
+	}
+
+	//마우스 이동량을 사용하므로 DeltaTime을 추가로 곱하지 않음
+	const FVector2D LookInput = Value.Get<FVector2D>();
+	AddYawInput(LookInput.X);
+	AddPitchInput(LookInput.Y);
+}
+
+void AYKPlayerController::StartSprint()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->SetSprintRequested(true);
+	}
+}
+
+void AYKPlayerController::StopSprint()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->SetSprintRequested(false);
+	}
+}
+
+void AYKPlayerController::StartJump()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->Jump();
+	}
+}
+
+void AYKPlayerController::StopJump()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->StopJumping();
+	}
+}
+
+void AYKPlayerController::Attack()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->RequestAttack();
+	}
 }
