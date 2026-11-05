@@ -52,6 +52,20 @@ AYKPlayerController::AYKPlayerController()
 	{
 		SprintAction = SprintActionAsset.Object;
 	}
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> JumpActionAsset(
+		TEXT("/Game/AYoink/Inputs/Actions/IA_Jump.IA_Jump"));
+	if (JumpActionAsset.Succeeded())
+	{
+		JumpAction = JumpActionAsset.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> AttackActionAsset(
+		TEXT("/Game/AYoink/Inputs/Actions/IA_Attack.IA_Attack"));
+	if (AttackActionAsset.Succeeded())
+	{
+		AttackAction = AttackActionAsset.Object;
+	}
 }
 
 void AYKPlayerController::BeginPlay()
@@ -104,6 +118,7 @@ void AYKPlayerController::ClientRestart_Implementation(APawn* NewPawn)
 void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopSprint();
+	StopJump();
 	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
@@ -145,9 +160,21 @@ void AYKPlayerController::SetupInputComponent()
 		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Completed, this, &AYKPlayerController::StopSprint);
 		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Canceled, this, &AYKPlayerController::StopSprint);
 	}
-	if (!MoveAction || !LookAction || !SprintAction)
+	//점프는 캐릭터의 기본 이동 기능에 맡기고 키 해제·취소도 전달함
+	if (JumpAction)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("YKPlayerController: MoveAction, LookAction or SprintAction is missing. Check the default asset paths and BP overrides."));
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Started, this, &AYKPlayerController::StartJump);
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Completed, this, &AYKPlayerController::StopJump);
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Canceled, this, &AYKPlayerController::StopJump);
+	}
+	if (AttackAction)
+	{
+		//누르고 있는 동안 반복하지 않고 한 번 누를 때 한 번 요청함
+		EnhancedInput->BindAction(AttackAction, ETriggerEvent::Started, this, &AYKPlayerController::Attack);
+	}
+	if (!MoveAction || !LookAction || !SprintAction || !JumpAction || !AttackAction)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("YKPlayerController: An input action is missing (Move, Look, Sprint, Jump or Attack). Check the default asset paths and BP overrides."));
 	}
 }
 
@@ -194,5 +221,29 @@ void AYKPlayerController::StopSprint()
 	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
 	{
 		PlayerCharacter->SetSprintRequested(false);
+	}
+}
+
+void AYKPlayerController::StartJump()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->Jump();
+	}
+}
+
+void AYKPlayerController::StopJump()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->StopJumping();
+	}
+}
+
+void AYKPlayerController::Attack()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->RequestAttack();
 	}
 }

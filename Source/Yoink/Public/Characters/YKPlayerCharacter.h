@@ -20,8 +20,15 @@ public:
 
 	void SetSprintRequested(bool bRequested);
 
+	//소유 플레이어의 공격 입력을 서버로 전달함
+	void RequestAttack();
+
 private:
 	virtual void UnPossessed() override;
+
+	//현재는 공격 요청 수신만 확인하며 피해·애니메이션은 후속 연결함
+	UFUNCTION(Server, Reliable)
+	void CTS_Attack();
 
 	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))

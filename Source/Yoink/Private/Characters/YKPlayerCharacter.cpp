@@ -50,7 +50,27 @@ void AYKPlayerCharacter::SetSprintRequested(bool bRequested)
 
 void AYKPlayerCharacter::UnPossessed()
 {
-	//조작자가 사라질 때 누르고 있던 달리기 요청을 남기지 않음
+	//조작자가 사라질 때 누르고 있던 달리기·점프 요청을 남기지 않음
 	SetSprintRequested(false);
+	StopJumping();
 	Super::UnPossessed();
+}
+
+void AYKPlayerCharacter::RequestAttack()
+{
+	if (IsLocallyControlled())
+	{
+		CTS_Attack();
+	}
+}
+
+void AYKPlayerCharacter::CTS_Attack_Implementation()
+{
+	//서버에서 현재 조작 중인 캐릭터의 요청인지 확인함
+	if (!Controller)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[Attack][Server] %s attacked (request only)."), *GetName());
 }
