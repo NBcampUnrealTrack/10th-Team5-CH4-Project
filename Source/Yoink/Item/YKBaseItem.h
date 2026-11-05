@@ -1,0 +1,77 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "YKBaseItem.generated.h"
+
+class USphereComponent;
+
+UENUM(BlueprintType)
+enum class EItemState : uint8
+{
+	World,      // 맵에 배치된 상태
+	Carried,    // 플레이어가 운반 중
+	Dropped,    // 플레이어가 떨어뜨린 상태
+	Deposited   // 기지에 반납된 상태
+};
+
+UCLASS(BlueprintType, Blueprintable)
+class YOINK_API AYKBaseItem : public AActor
+{
+	GENERATED_BODY()
+	
+public:	
+	// Sets default values for this actor's properties
+	AYKBaseItem();
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item")
+    TObjectPtr<UStaticMeshComponent> ItemMesh;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item")
+    TObjectPtr<USphereComponent> InteractionCollision;
+
+    // 아이템 기본 정보
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+    FName ItemID = NAME_None;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+    FText ItemName;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+    int32 ItemValue = 0;
+
+    // 아이템 현재 상태
+    UPROPERTY(ReplicatedUsing = OnRep_ItemState, VisibleInstanceOnly, BlueprintReadOnly, Category = "Item")
+    EItemState ItemState = EItemState::World;
+
+    // 반납된 팀 ID
+    UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Item")
+    int32 DepositedTeamID = INDEX_NONE;
+
+    // 아이템 획득 가능 여부
+    UFUNCTION(BlueprintPure, Category = "Item")
+    bool CanBePickedUp() const;
+
+    // 아이템 상태 변경
+    bool PickupItem();
+    bool DropItem();
+    bool DepositItem(int32 TeamID);
+
+protected:
+	// Called when the game starts or when spawned
+	virtual void BeginPlay() override;
+
+    UFUNCTION()
+    void OnRep_ItemState();
+
+
+public:	
+	// Called every frame
+	virtual void Tick(float DeltaTime) override;
+
+    virtual void GetLifetimeReplicatedProps(
+        TArray<FLifetimeProperty>& OutLifetimeProps
+    ) const override;
+};

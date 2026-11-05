@@ -1,0 +1,122 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "YKBaseItem.h"
+#include "Net/UnrealNetwork.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SphereComponent.h"
+
+// Sets default values
+AYKBaseItem::AYKBaseItem()
+{
+ 	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
+	PrimaryActorTick.bCanEverTick = false;
+	bReplicates = true;
+	SetReplicateMovement(true);
+
+	// 아이템 메시 생성
+	ItemMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ItemMesh"));
+
+	// 루트 컴포넌트 설정
+	RootComponent = ItemMesh;
+
+	// 충돌 컴포넌트 생성
+	InteractionCollision = CreateDefaultSubobject<USphereComponent>(TEXT("InteractionCollision"));
+
+	// 메시를 기준으로 충돌 영역 부착
+	InteractionCollision->SetupAttachment(RootComponent);
+
+	// 충돌 반경 설정
+	InteractionCollision->SetSphereRadius(150.0f);
+
+	// 충돌 설정
+	InteractionCollision->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	InteractionCollision->SetCollisionObjectType(ECC_WorldDynamic);
+	InteractionCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
+	InteractionCollision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+}
+
+bool AYKBaseItem::CanBePickedUp() const
+{
+	return ItemState == EItemState::World ||
+		ItemState == EItemState::Dropped;
+}
+
+bool AYKBaseItem::PickupItem()
+{
+	if (!HasAuthority())
+		return false;
+
+	if (!CanBePickedUp())
+		return false;
+
+	ItemState = EItemState::Carried;
+
+	ForceNetUpdate();
+
+	return true;
+}
+
+bool AYKBaseItem::DropItem()
+{
+	if (!HasAuthority())
+		return false;
+
+	if (ItemState != EItemState::Carried)
+		return false;
+
+	ItemState = EItemState::Dropped;
+	DepositedTeamID = INDEX_NONE;
+
+	ForceNetUpdate();
+
+	return true;
+}
+
+bool AYKBaseItem::DepositItem(int32 TeamID)
+{
+	if (!HasAuthority())
+		return false;
+
+	if (ItemState != EItemState::Carried)
+		return false;
+
+	if (TeamID == INDEX_NONE)
+		return false;
+
+	ItemState = EItemState::Deposited;
+	DepositedTeamID = TeamID;
+
+	ForceNetUpdate();
+
+	return true;
+}
+
+// Called when the game starts or when spawned
+void AYKBaseItem::BeginPlay()
+{
+	Super::BeginPlay();
+	
+}
+
+void AYKBaseItem::OnRep_ItemState()
+{
+}
+
+// Called every frame
+void AYKBaseItem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+}
+
+void AYKBaseItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AYKBaseItem, ItemState);
+	DOREPLIFETIME(AYKBaseItem, DepositedTeamID);
+}
+
+
+
