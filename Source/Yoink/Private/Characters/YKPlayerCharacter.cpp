@@ -1,10 +1,14 @@
 #include "Characters/YKPlayerCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
 #include "Components/YKStaminaComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -22,6 +26,29 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	GetCharacterMovement()->bOrientRotationToMovement = true;
+
+	//기본 외형과 AnimBP를 연결함. 파생 BP에 저장된 외형 설정은 BP에서 별도로 확인함
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> CatMesh(
+		TEXT("/Game/AYoink/Characters/Meshs/Cat/cat_base_white_cm.cat_base_white_cm"));
+	if (CatMesh.Succeeded())
+	{
+		GetMesh()->SetSkeletalMeshAsset(CatMesh.Object);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Character] Default cat mesh could not be loaded."));
+	}
+
+	static ConstructorHelpers::FClassFinder<UAnimInstance> CatAnimClass(
+		TEXT("/Game/AYoink/Characters/Animations/ABP_Cat"));
+	if (CatAnimClass.Succeeded())
+	{
+		GetMesh()->SetAnimInstanceClass(CatAnimClass.Class);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Character] ABP_Cat could not be loaded."));
+	}
 
 	//캐릭터의 루트를 기준으로 스프링암이 따라가도록 연결함
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
