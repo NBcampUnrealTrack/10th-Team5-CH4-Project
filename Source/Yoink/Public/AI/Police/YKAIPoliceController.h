@@ -12,6 +12,9 @@ class YOINK_API AYKAIPoliceController : public AAIController
 {
 	GENERATED_BODY()
 
+public:
+	AYKAIPoliceController();
+
 private:
 	virtual void OnPossess(APawn* InPawn) override;
 
