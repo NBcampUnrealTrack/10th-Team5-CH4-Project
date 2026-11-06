@@ -15,10 +15,17 @@ class YOINK_API AYKAIPoliceController : public AAIController
 public:
 	AYKAIPoliceController();
 
+	//시야 안이거나 DetectionRadius 안인 플레이어 중 가장 가까운 대상을 찾음. 없으면 nullptr임
+	AActor* FindNearestDetectedPlayer() const;
+
 private:
 	virtual void OnPossess(APawn* InPawn) override;
 
 	//Blackboard가 연결된 경찰 행동 트리임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|AI")
 	TObjectPtr<UBehaviorTree> BehaviorTreeAsset;
+
+	//시야 밖이어도 이 거리 안이면 추격을 시작함. 벽 너머도 감지하므로 짧게 둠. 단위는 cm임
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Target", meta = (ClampMin = "0.0"))
+	float DetectionRadius = 300.0f;
 };

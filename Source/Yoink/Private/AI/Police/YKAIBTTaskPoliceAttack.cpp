@@ -1,6 +1,7 @@
 #include "AI/Police/YKAIBTTaskPoliceAttack.h"
 
-#include "GameFramework/Character.h"
+#include "Components/YKStatusEffectComponent.h"
+#include "GameFramework/Pawn.h"
 
 UYKAIBTTaskPoliceAttack::UYKAIBTTaskPoliceAttack(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -10,15 +11,14 @@ UYKAIBTTaskPoliceAttack::UYKAIBTTaskPoliceAttack(const FObjectInitializer& Objec
 
 bool UYKAIBTTaskPoliceAttack::PerformAttack(APawn& AttackerPawn, AActor& TargetActor)
 {
-	ACharacter* TargetCharacter = Cast<ACharacter>(&TargetActor);
-	if (!TargetCharacter)
+	UYKStatusEffectComponent* StatusEffectComponent = TargetActor.FindComponentByClass<UYKStatusEffectComponent>();
+	if (!StatusEffectComponent)
 	{
 		return false;
 	}
 
-	const FVector KnockbackDirection = (TargetCharacter->GetActorLocation() - AttackerPawn.GetActorLocation()).GetSafeNormal2D();
-	TargetCharacter->LaunchCharacter(KnockbackDirection * KnockbackSpeed + FVector::UpVector * KnockbackUpSpeed, true, true);
+	StatusEffectComponent->ApplyRagdoll(TargetActor.GetActorLocation() - AttackerPawn.GetActorLocation(), Damage);
 
-	UE_LOG(LogTemp, Log, TEXT("[PoliceAttack][Server] %s hit %s."), *AttackerPawn.GetName(), *TargetCharacter->GetName());
+	UE_LOG(LogTemp, Log, TEXT("[PoliceAttack][Server] %s hit %s."), *AttackerPawn.GetName(), *TargetActor.GetName());
 	return true;
 }

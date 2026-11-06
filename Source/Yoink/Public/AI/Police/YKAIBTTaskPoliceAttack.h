@@ -17,11 +17,7 @@ protected:
 	virtual bool PerformAttack(APawn& AttackerPawn, AActor& TargetActor) override;
 
 private:
-	//시험용 수평 넉백 속도임. 단위는 cm/s임
+	//시험용 값임. 무기 등급 중간 기준이고 클수록 멀리 날아감
 	UPROPERTY(EditAnywhere, Category = "Police|Attack", meta = (ClampMin = "0.0"))
-	float KnockbackSpeed = 1200.0f;
-
-	//시험용 수직 넉백 속도임. 단위는 cm/s임
-	UPROPERTY(EditAnywhere, Category = "Police|Attack", meta = (ClampMin = "0.0"))
-	float KnockbackUpSpeed = 300.0f;
+	float Damage = 50.0f;
 };

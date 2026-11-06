@@ -26,12 +26,6 @@ protected:
 	virtual void TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds) override;
 
 private:
-	AActor* FindNewTarget(const APawn& ControlledPawn, const TArray<AActor*>& SeenActors) const;
-
-	//시야 밖이어도 이 거리 안이면 추격을 시작함. 벽 너머도 감지하므로 짧게 둠. 단위는 cm임
-	UPROPERTY(EditAnywhere, Category = "Police|Target", meta = (ClampMin = "0.0"))
-	float DetectionRadius = 300.0f;
-
 	//이 거리 밖이면서 시야 밖이어야 숨은 시간이 쌓임. DetectionRadius보다 길어야 함. 단위는 cm임
 	UPROPERTY(EditAnywhere, Category = "Police|Target", meta = (ClampMin = "0.0"))
 	float ReleaseDistance = 1500.0f;
