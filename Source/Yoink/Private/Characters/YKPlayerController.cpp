@@ -118,13 +118,22 @@ void AYKPlayerController::ClientRestart_Implementation(APawn* NewPawn)
 {
 	Super::ClientRestart_Implementation(NewPawn);
 
-	//소유·재시작 처리가 끝난 뒤 로컬 시점의 Pitch만 초기화해 스폰 방향은 유지함
-	if (IsLocalController() && NewPawn && GetPawn() == NewPawn)
+	//GameMode가 ClientRestart 이후 스폰 회전을 다시 설정하므로 첫 시점 갱신까지 적용을 미룸
+	bPendingInitialCameraRotation = IsLocalController() && IsValid(NewPawn) && GetPawn() == NewPawn;
+}
+
+void AYKPlayerController::UpdateRotation(float InDeltaTime)
+{
+	if (bPendingInitialCameraRotation && IsValid(GetPawn()))
 	{
 		FRotator ViewRotation = GetControlRotation();
 		ViewRotation.Pitch = DefaultCameraPitch;
 		SetControlRotation(ViewRotation);
+		bPendingInitialCameraRotation = false;
 	}
+
+	//초기화 후에도 엔진의 입력 처리와 Pitch 제한은 그대로 사용함
+	Super::UpdateRotation(InDeltaTime);
 }
 
 void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
