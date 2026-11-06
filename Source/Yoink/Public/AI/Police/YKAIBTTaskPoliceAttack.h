@@ -14,6 +14,7 @@ public:
 	UYKAIBTTaskPoliceAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
+	virtual void BeginAttack(APawn& AttackerPawn) override;
 	virtual bool PerformAttack(APawn& AttackerPawn, AActor& TargetActor) override;
 
 private:

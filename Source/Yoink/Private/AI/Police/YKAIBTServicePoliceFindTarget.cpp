@@ -1,5 +1,6 @@
 #include "AI/Police/YKAIBTServicePoliceFindTarget.h"
 
+#include "AI/Base/YKAIPatrolComponent.h"
 #include "AI/Police/YKAIPoliceController.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
@@ -56,5 +57,13 @@ void UYKAIBTServicePoliceFindTarget::TickNode(UBehaviorTreeComponent& OwnerComp,
 
 	//대상이 없거나 해제됐을 때만 새 대상을 찾음. 없으면 nullptr이 들어가서 순찰로 돌아감
 	Memory->HiddenTime = 0.0f;
-	BlackboardComponent->SetValueAsObject(BlackboardKey.SelectedKeyName, PoliceController->FindNearestDetectedPlayer());
+	AActor* NewTarget = PoliceController->FindNearestDetectedPlayer();
+	BlackboardComponent->SetValueAsObject(BlackboardKey.SelectedKeyName, NewTarget);
+
+	//추격이 끝나면 가장 가까운 순찰 지점부터 다시 돎
+	UYKAIPatrolComponent* PatrolComponent = ControlledPawn->FindComponentByClass<UYKAIPatrolComponent>();
+	if (CurrentTarget && !NewTarget && PatrolComponent)
+	{
+		PatrolComponent->SelectNearestPatrolPoint(ControlledPawn->GetActorLocation());
+	}
 }
