@@ -3,6 +3,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
 #include "Components/YKStaminaComponent.h"
+#include "Components/YKStatusEffectComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 
@@ -17,6 +18,9 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 {
 	//캐릭터 생성 시 공용 스태미나도 함께 생성함
 	StaminaComponent = CreateDefaultSubobject<UYKStaminaComponent>(TEXT("StaminaComponent"));
+
+	//맞았을 때 쓰러짐과 회복을 처리함
+	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
 
 	//몸체가 시점 회전을 따라가지 않고 이동 입력 방향을 향하도록 설정함
 	bUseControllerRotationYaw = false;
@@ -68,6 +72,12 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 {
 	//서버에서 현재 조작 중인 캐릭터의 요청인지 확인함
 	if (!Controller)
+	{
+		return;
+	}
+
+	//상태이상 중에는 공격 요청을 받지 않음
+	if (StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
 	{
 		return;
 	}
