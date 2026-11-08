@@ -21,6 +21,9 @@ public:
 	//다음 유효한 지점을 돌려주고 순서를 넘김. 없으면 nullptr임
 	ATargetPoint* GetNextPatrolPoint();
 
+	//Location에서 가장 가까운 지점이 다음 순서가 되게 함
+	void SelectNearestPatrolPoint(const FVector& Location);
+
 private:
 	//레벨에 놓인 AI마다 따로 지정하는 순찰 지점임
 	UPROPERTY(EditInstanceOnly, Category = "AI|Patrol")
