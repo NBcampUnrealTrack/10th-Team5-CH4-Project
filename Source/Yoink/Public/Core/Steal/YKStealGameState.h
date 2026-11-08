@@ -42,15 +42,28 @@ public:
 
     void SetRemainingHighValueItemCount(int32 NewCount);
 
+    //시간을 서버에서 가져오는 함수
+    UFUNCTION(BlueprintPure, Category = "Steal|Phase")
+    float GetRemainingPhaseTime() const;
 
+    // 경기 결과 반환
+    UFUNCTION(BlueprintPure, Category = "Steal|Result")
+    EYKMatchResult GetMatchResult() const;
+
+    // 경기 결과 설정
+    void SetMatchResult(EYKMatchResult NewResult);
+
+
+    UFUNCTION()
+    void OnRep_PhaseEndServerTime();
 protected:
 
     // 현재 게임 단계
-    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Phase")
+    UPROPERTY(ReplicatedUsing = OnRep_CurrentPhase, BlueprintReadOnly, Category = "Steal|Phase")
     EYKPhase CurrentPhase;
 
     // 현재 단계 종료 서버 시간
-    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Phase")
+    UPROPERTY(ReplicatedUsing = OnRep_PhaseEndServerTime, BlueprintReadOnly, Category = "Steal|Phase")
     float PhaseEndServerTime;
 
     // 공개 점수
@@ -61,8 +74,16 @@ protected:
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Item")
     int32 RemainingHighValueItemCount;
 
+    // 현재 경기 결과
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Result")
+    EYKMatchResult MatchResult;
 
     virtual void GetLifetimeReplicatedProps(
         TArray<FLifetimeProperty>& OutLifetimeProps
     ) const override;
+
+    UFUNCTION()
+    void OnRep_CurrentPhase();
+
+    
 };

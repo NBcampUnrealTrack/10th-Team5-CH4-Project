@@ -14,6 +14,8 @@ AYKStealGameState::AYKStealGameState()
     PublicScores.Init(0, 2);
 
     RemainingHighValueItemCount = 0;
+
+    MatchResult = EYKMatchResult::Undecided;
 }
 
 
@@ -40,6 +42,11 @@ const TArray<int32>& AYKStealGameState::GetPublicScores() const
 int32 AYKStealGameState::GetRemainingHighValueItemCount() const
 {
     return RemainingHighValueItemCount;
+}
+
+EYKMatchResult AYKStealGameState::GetMatchResult() const
+{
+    return MatchResult;
 }
 
 
@@ -86,6 +93,43 @@ void AYKStealGameState::SetRemainingHighValueItemCount(int32 NewCount)
     RemainingHighValueItemCount = FMath::Max(0, NewCount);
 }
 
+void AYKStealGameState::SetMatchResult(EYKMatchResult NewResult)
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    MatchResult = NewResult;
+}
+
+void AYKStealGameState::OnRep_PhaseEndServerTime()
+{
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("Phase End Server Time Changed: %f"),
+        PhaseEndServerTime
+    );
+}
+
+float AYKStealGameState::GetRemainingPhaseTime() const
+{
+    if (CurrentPhase == EYKPhase::NotStarted ||
+        CurrentPhase == EYKPhase::Finished)
+    {
+        return 0.0f;
+    }
+
+    const float CurrentServerTime = GetServerWorldTimeSeconds();
+
+    return FMath::Max(
+        0.0f,
+        PhaseEndServerTime - CurrentServerTime
+    );
+}
+
+
 
 // Replication
 
@@ -102,4 +146,16 @@ void AYKStealGameState::GetLifetimeReplicatedProps(
     DOREPLIFETIME(AYKStealGameState, PublicScores);
 
     DOREPLIFETIME(AYKStealGameState, RemainingHighValueItemCount);
+
+    DOREPLIFETIME(AYKStealGameState, MatchResult);
+}
+
+void AYKStealGameState::OnRep_CurrentPhase()
+{
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("Current Phase Changed: %d"),
+        static_cast<int32>(CurrentPhase)
+    );
 }

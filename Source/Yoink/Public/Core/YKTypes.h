@@ -43,3 +43,12 @@ enum class EYKItemState : uint8
     Carried,
     Deposited
 };
+
+UENUM(BlueprintType)
+enum class EYKMatchResult : uint8
+{
+    Undecided UMETA(DisplayName = "Undecided"),
+    Team0Win UMETA(DisplayName = "Team 0 Win"),
+    Team1Win UMETA(DisplayName = "Team 1 Win"),
+    Draw UMETA(DisplayName = "Draw")
+};

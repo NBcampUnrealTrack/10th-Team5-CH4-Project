@@ -6,8 +6,9 @@
 #include "Core/YKGameMode.h"
 #include "YKStealGameMode.generated.h"
 
-
 class UYKStealPhaseData;
+
+enum class EYKTeam : uint8;
 
 UCLASS()
 class YOINK_API AYKStealGameMode : public AYKGameMode
@@ -17,7 +18,16 @@ class YOINK_API AYKStealGameMode : public AYKGameMode
 public:
 
 	AYKStealGameMode();
+
+    // 팀 점수 추가
+    void AddTeamScore(EYKTeam Team, int32 Points);
 	
+    // 팀 점수 공개
+    void PublishScores();
+
+    // 경기 종료 및 승자 판정
+    void FinishMatch();
+
 protected:
 
     // 게임 시작 시 호출
@@ -32,6 +42,12 @@ protected:
     // 단계 데이터 검증
     bool ValidatePhaseData() const;
 
+
+    // 서버에서 관리하는 실제 팀 점수
+    TArray<int32> TeamScores;
+
+    // 경기 종료 여부
+    bool bIsMatchFinished = false;
 protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Phase")
