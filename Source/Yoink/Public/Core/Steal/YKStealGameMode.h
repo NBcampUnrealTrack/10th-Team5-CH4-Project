@@ -1,0 +1,61 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/YKGameMode.h"
+#include "YKStealGameMode.generated.h"
+
+class UYKStealPhaseData;
+
+enum class EYKTeam : uint8;
+
+UCLASS()
+class YOINK_API AYKStealGameMode : public AYKGameMode
+{
+	GENERATED_BODY()
+
+public:
+
+	AYKStealGameMode();
+
+    // 팀 점수 추가
+    void AddTeamScore(EYKTeam Team, int32 Points);
+	
+    // 팀 점수 공개
+    void PublishScores();
+
+    // 경기 종료 및 승자 판정
+    void FinishMatch();
+
+protected:
+
+    // 게임 시작 시 호출
+    virtual void StartPlay() override;
+
+    // 현재 단계 시작
+    void StartPhase(int32 PhaseIndex);
+
+    // 다음 단계로 전환
+    void AdvancePhase();
+
+    // 단계 데이터 검증
+    bool ValidatePhaseData() const;
+
+
+    // 서버에서 관리하는 실제 팀 점수
+    TArray<int32> TeamScores;
+
+    // 경기 종료 여부
+    bool bIsMatchFinished = false;
+protected:
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Phase")
+	TObjectPtr<UYKStealPhaseData> PhaseData;
+
+    // 현재 단계 인덱스
+    int32 CurrentPhaseIndex = INDEX_NONE;
+
+    // 단계 전환 타이머
+    FTimerHandle PhaseTimerHandle;
+};

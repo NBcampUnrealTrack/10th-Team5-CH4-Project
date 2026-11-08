@@ -1,0 +1,161 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "Core/Steal/YKStealGameState.h"
+#include "Net/UnrealNetwork.h"
+
+AYKStealGameState::AYKStealGameState()
+{
+    CurrentPhase = EYKPhase::NotStarted;
+
+    PhaseEndServerTime = 0.0f;
+
+    // Team 0, Team 1 각 점수가 0에서 배열을 생성 및 초기화
+    PublicScores.Init(0, 2);
+
+    RemainingHighValueItemCount = 0;
+
+    MatchResult = EYKMatchResult::Undecided;
+}
+
+
+// Getter
+
+EYKPhase AYKStealGameState::GetCurrentPhase() const
+{
+    return CurrentPhase;
+}
+
+
+float AYKStealGameState::GetPhaseEndServerTime() const
+{
+    return PhaseEndServerTime;
+}
+
+
+const TArray<int32>& AYKStealGameState::GetPublicScores() const
+{
+    return PublicScores;
+}
+
+
+int32 AYKStealGameState::GetRemainingHighValueItemCount() const
+{
+    return RemainingHighValueItemCount;
+}
+
+EYKMatchResult AYKStealGameState::GetMatchResult() const
+{
+    return MatchResult;
+}
+
+
+// Setter
+
+void AYKStealGameState::SetPhaseState(
+    EYKPhase NewPhase,
+    float EndServerTime)
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    CurrentPhase = NewPhase;
+    PhaseEndServerTime = EndServerTime;
+}
+
+
+void AYKStealGameState::SetPublicScores(
+    const TArray<int32>& NewScores)
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    if (NewScores.Num() != 2)
+    {
+        return;
+    }
+
+    PublicScores = NewScores;
+}
+
+
+void AYKStealGameState::SetRemainingHighValueItemCount(int32 NewCount)
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    RemainingHighValueItemCount = FMath::Max(0, NewCount);
+}
+
+void AYKStealGameState::SetMatchResult(EYKMatchResult NewResult)
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    MatchResult = NewResult;
+}
+
+void AYKStealGameState::OnRep_PhaseEndServerTime()
+{
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("Phase End Server Time Changed: %f"),
+        PhaseEndServerTime
+    );
+}
+
+float AYKStealGameState::GetRemainingPhaseTime() const
+{
+    if (CurrentPhase == EYKPhase::NotStarted ||
+        CurrentPhase == EYKPhase::Finished)
+    {
+        return 0.0f;
+    }
+
+    const float CurrentServerTime = GetServerWorldTimeSeconds();
+
+    return FMath::Max(
+        0.0f,
+        PhaseEndServerTime - CurrentServerTime
+    );
+}
+
+
+
+// Replication
+
+void AYKStealGameState::GetLifetimeReplicatedProps(
+    TArray<FLifetimeProperty>& OutLifetimeProps
+) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+    DOREPLIFETIME(AYKStealGameState, CurrentPhase);
+
+    DOREPLIFETIME(AYKStealGameState, PhaseEndServerTime);
+
+    DOREPLIFETIME(AYKStealGameState, PublicScores);
+
+    DOREPLIFETIME(AYKStealGameState, RemainingHighValueItemCount);
+
+    DOREPLIFETIME(AYKStealGameState, MatchResult);
+}
+
+void AYKStealGameState::OnRep_CurrentPhase()
+{
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("Current Phase Changed: %d"),
+        static_cast<int32>(CurrentPhase)
+    );
+}
