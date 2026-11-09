@@ -1,5 +1,7 @@
 #include "Characters/YKPlayerController.h"
 #include "Components/InputComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/YKStatusEffectComponent.h"
 #include "InputCoreTypes.h"
 #include "Core/YKLobbyGameMode.h"
 #include "Camera/PlayerCameraManager.h"
@@ -78,6 +80,9 @@ AYKPlayerController::AYKPlayerController()
 	{
 		AttackAction = AttackActionAsset.Object;
 	}
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	DebugRagdollAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_DebugRagdoll.IA_DebugRagdoll"));
+#endif
 }
 
 void AYKPlayerController::BeginPlay()
@@ -154,6 +159,23 @@ void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void AYKPlayerController::CTS_DebugRagdoll_Implementation()
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
+	{
+		if (UYKStatusEffectComponent* Status = PlayerCharacter->FindComponentByClass<UYKStatusEffectComponent>())
+		{
+			if (Status->GetCurrentStatus() == EYKStatusEffect::None && PlayerCharacter->GetMesh()->GetPhysicsAsset())
+			{
+				constexpr float DebugHitDamage = 10.0f;
+				Status->ApplyRagdoll(PlayerCharacter->GetActorForwardVector(), DebugHitDamage);
+			}
+		}
+	}
+#endif
+}
+
 void AYKPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
@@ -169,6 +191,16 @@ void AYKPlayerController::SetupInputComponent()
 	}
 
 	//입력이 활성화된 동안 각 액션의 값을 처리 함수에 전달함
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (UInputAction* Action = DebugRagdollAction.LoadSynchronous())
+	{
+		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::CTS_DebugRagdoll);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[DebugRagdoll] Missing IA_DebugRagdoll."));
+	}
+#endif
 	if (MoveAction)
 	{
 		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AYKPlayerController::Move);
