@@ -10,7 +10,7 @@ enum class EYKStatusEffect : uint8
 	None,
 	Ragdoll,
 	Frozen,
-	Shocked,
+	Stunned,
 	Bound,
 	Dancing
 };
@@ -38,6 +38,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Status Effect")
 	FYKOnStatusChanged OnStatusChanged;
 
+	//상태이상 지속시간에 곱함. 경찰처럼 더 빨리 풀려야 하는 대상은 1보다 작게 둠
+	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
+	float StatusDurationMultiplier = 1.0f;
+
 private:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -52,7 +56,7 @@ private:
 
 	//시험용 값임. 데미지 1당 수평으로 날아가는 속도임. 단위는 cm/s임
 	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
-	float LaunchSpeedPerDamage = 24.0f;
+	float LaunchSpeedPerDamage = 12.0f;
 
 	//시험용 값임. 수평 속도에 이 비율을 곱해 위로 띄움
 	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
@@ -60,7 +64,7 @@ private:
 
 	//시험용 값임. 쓰러진 뒤 일어나기까지 걸리는 시간임. 단위는 초임
 	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
-	float RagdollRecoverTime = 3.0f;
+	float RagdollRecoverTime = 1.5f;
 
 	//래그돌 물리는 복제되지 않아서 같은 시작 속도를 각 클라이언트에 넘김
 	UPROPERTY(Replicated)
