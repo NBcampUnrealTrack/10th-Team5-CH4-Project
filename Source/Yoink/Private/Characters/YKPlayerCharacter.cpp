@@ -12,6 +12,7 @@
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
+#include "Components/YKSoundComponent.h"
 #include "Components/YKStaminaComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/YKStatusEffectComponent.h"
@@ -36,6 +37,8 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 
 	//아이템 들기·내려놓기와 쓰러질 때 떨어뜨리기를 처리함
 	CarryComponent = CreateDefaultSubobject<UYKCarryComponent>(TEXT("CarryComponent"));
+
+	SoundComponent = CreateDefaultSubobject<UYKSoundComponent>(TEXT("SoundComponent"));
 
 	//몸체가 시점 회전을 따라가지 않고 이동 입력 방향을 향하도록 설정함
 	bUseControllerRotationYaw = false;
