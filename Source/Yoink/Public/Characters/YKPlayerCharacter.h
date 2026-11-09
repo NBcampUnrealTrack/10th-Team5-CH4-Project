@@ -11,6 +11,7 @@ class AYKPlayerCharacter;
 class UCameraComponent;
 class USpringArmComponent;
 class UYKCarryComponent;
+class UYKSoundComponent;
 class UYKStaminaComponent;
 class UYKStatusEffectComponent;
 
@@ -62,6 +63,10 @@ private:
 	void DrawInteractLog(AHUD* HUD, UCanvas* Canvas);
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void UnPossessed() override;
+
+	//발소리처럼 경찰이 들을 수 있는 소리를 냄
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UYKSoundComponent> SoundComponent;
 
 	//현재는 공격 요청 수신만 확인하며 피해·애니메이션은 후속 연결함
 	UFUNCTION(Server, Reliable)
