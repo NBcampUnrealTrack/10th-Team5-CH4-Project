@@ -1,10 +1,15 @@
 #include "Characters/YKPlayerCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
 #include "Components/YKStaminaComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Components/YKStatusEffectComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -18,10 +23,36 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	//캐릭터 생성 시 공용 스태미나도 함께 생성함
 	StaminaComponent = CreateDefaultSubobject<UYKStaminaComponent>(TEXT("StaminaComponent"));
 
+	//맞았을 때 쓰러짐과 회복을 처리함
+	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
+
 	//몸체가 시점 회전을 따라가지 않고 이동 입력 방향을 향하도록 설정함
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	GetCharacterMovement()->bOrientRotationToMovement = true;
+
+	//기본 외형과 AnimBP를 연결함. 파생 BP에 저장된 외형 설정은 BP에서 별도로 확인함
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> CatMesh(
+		TEXT("/Game/AYoink/Characters/Meshs/Cat/cat_base_white_cm.cat_base_white_cm"));
+	if (CatMesh.Succeeded())
+	{
+		GetMesh()->SetSkeletalMeshAsset(CatMesh.Object);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Character] Default cat mesh could not be loaded."));
+	}
+
+	static ConstructorHelpers::FClassFinder<UAnimInstance> CatAnimClass(
+		TEXT("/Game/AYoink/Characters/Animations/ABP_Cat"));
+	if (CatAnimClass.Succeeded())
+	{
+		GetMesh()->SetAnimInstanceClass(CatAnimClass.Class);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Character] ABP_Cat could not be loaded."));
+	}
 
 	//캐릭터의 루트를 기준으로 스프링암이 따라가도록 연결함
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
@@ -68,6 +99,12 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 {
 	//서버에서 현재 조작 중인 캐릭터의 요청인지 확인함
 	if (!Controller)
+	{
+		return;
+	}
+
+	//상태이상 중에는 공격 요청을 받지 않음
+	if (StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
 	{
 		return;
 	}

@@ -39,3 +39,23 @@ ATargetPoint* UYKAIPatrolComponent::GetNextPatrolPoint()
 
 	return nullptr;
 }
+
+void UYKAIPatrolComponent::SelectNearestPatrolPoint(const FVector& Location)
+{
+	float NearestDistanceSquared = TNumericLimits<float>::Max();
+	for (int32 PointIndex = 0; PointIndex < PatrolPoints.Num(); ++PointIndex)
+	{
+		const ATargetPoint* PatrolPoint = PatrolPoints[PointIndex].Get();
+		if (!IsValid(PatrolPoint))
+		{
+			continue;
+		}
+
+		const float DistanceSquared = FVector::DistSquared(Location, PatrolPoint->GetActorLocation());
+		if (DistanceSquared < NearestDistanceSquared)
+		{
+			NextPatrolPointIndex = PointIndex;
+			NearestDistanceSquared = DistanceSquared;
+		}
+	}
+}
