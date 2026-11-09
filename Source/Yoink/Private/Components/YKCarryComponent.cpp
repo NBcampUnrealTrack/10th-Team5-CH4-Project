@@ -26,6 +26,13 @@ namespace
 	//래그돌 낙하 속도를 읽을 골반 역할의 뼈 이름임
 	const FName PelvisBoneName(TEXT("spine"));
 
+	//후보 선택과 부착 직전에 같은 기준을 사용함. 물리로 떨어지는 중인 아이템은 멈춘 뒤에 주움
+	bool IsPickupEligible(const AYKBaseItem* Item)
+	{
+		return IsValid(Item) && Item->CanBePickedUp() && IsValid(Item->ItemMesh)
+			&& Item->ItemMesh->Mobility == EComponentMobility::Movable && !Item->ItemMesh->IsSimulatingPhysics();
+	}
+
 	//낙하한 아이템만 검사하며, 떨어뜨린 캐릭터가 사라져도 아이템이 멈출 때까지 확인함
 	void CheckDroppedItemRest(AYKBaseItem* Item)
 	{
@@ -164,7 +171,6 @@ AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
 	}
 
 	//아이템의 상호작용 영역이 캐릭터 캡슐과 겹치는 경우만 후보로 삼음.
-	//아직 물리로 떨어지는 중인 아이템은 멈춘 뒤에 주울 수 있음
 	UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
 	TArray<AActor*> Nearby;
 	Capsule->GetOverlappingActors(Nearby, AYKBaseItem::StaticClass());
@@ -174,8 +180,7 @@ AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
 	for (AActor* Actor : Nearby)
 	{
 		AYKBaseItem* Item = Cast<AYKBaseItem>(Actor);
-		if (!IsValid(Item) || !IsValid(Item->InteractionCollision) || !IsValid(Item->ItemMesh) ||
-			!Item->CanBePickedUp() || Item->ItemMesh->IsSimulatingPhysics() ||
+		if (!IsPickupEligible(Item) || !IsValid(Item->InteractionCollision) ||
 			!Item->InteractionCollision->IsOverlappingComponent(Capsule))
 		{
 			continue;
@@ -199,14 +204,7 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		return false;
 	}
 
-	if (!IsValid(Item) || !Item->CanBePickedUp() || !IsValid(Item->ItemMesh) ||
-		Item->ItemMesh->Mobility != EComponentMobility::Movable)
-	{
-		return false;
-	}
-
-	//물리 중인 아이템을 바로 붙이면 클라이언트에서 부착이 물리보다 먼저 적용되어 바닥에 남을 수 있음
-	if (Item->ItemMesh->IsSimulatingPhysics())
+	if (!IsPickupEligible(Item))
 	{
 		return false;
 	}
