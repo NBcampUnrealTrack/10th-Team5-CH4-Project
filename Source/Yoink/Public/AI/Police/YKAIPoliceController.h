@@ -15,11 +15,22 @@ class YOINK_API AYKAIPoliceController : public AAIController
 public:
 	AYKAIPoliceController();
 
-	//시야 안이거나 DetectionRadius 안인 플레이어 중 가장 가까운 대상을 찾음. 없으면 nullptr임
+	//시야 안이거나 소리가 들리거나 DetectionRadius 안인 플레이어 중 가장 가까운 대상을 찾음. 없으면 nullptr임
 	AActor* FindNearestDetectedPlayer() const;
+
+	//서버에서 낮밤이 바뀔 때 시야 거리와 좌우 각도를 바꿈
+	void SetSight(float SightRadius, float SightAngle);
+
+	//상태이상 중이면 쫓지 않음
+	static bool CanTarget(const AActor* Actor);
+
+	float GetDetectionRadius() const { return DetectionRadius; }
 
 private:
 	virtual void OnPossess(APawn* InPawn) override;
+
+	//플레이어 한 명을 경찰 여러 명이 쫓지 않게 다른 경찰의 대상을 확인함
+	bool IsTargetedByOtherPolice(const AActor* Actor) const;
 
 	//Blackboard가 연결된 경찰 행동 트리임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|AI")
