@@ -38,6 +38,10 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "1.0"))
 	float SprintSpeedMultiplier = 1.5f;
 
+	//아이템 운반 중 지상 이동에 적용할 속도 배율
+	UPROPERTY(EditDefaultsOnly, Category = "Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CarrySpeedMultiplier = 0.75f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "0.0"))
 	float SprintStaminaCostPerSecond = 100.0f / 4.2f;
 
