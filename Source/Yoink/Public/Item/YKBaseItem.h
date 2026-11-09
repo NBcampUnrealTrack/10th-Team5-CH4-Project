@@ -4,18 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Core/YKTypes.h"
 #include "YKBaseItem.generated.h"
 
 class USphereComponent;
-
-UENUM(BlueprintType)
-enum class EItemState : uint8
-{
-	World,      // 맵에 배치된 상태
-	Carried,    // 플레이어가 운반 중
-	Dropped,    // 플레이어가 떨어뜨린 상태
-	Deposited   // 기지에 반납된 상태
-};
 
 UCLASS(BlueprintType, Blueprintable)
 class YOINK_API AYKBaseItem : public AActor
@@ -44,7 +36,7 @@ public:
 
     // 아이템 현재 상태
     UPROPERTY(ReplicatedUsing = OnRep_ItemState, VisibleInstanceOnly, BlueprintReadOnly, Category = "Item")
-    EItemState ItemState = EItemState::World;
+    EYKItemState ItemState = EYKItemState::World;
 
     // 반납된 팀 ID
     UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Item")
