@@ -80,6 +80,7 @@ AYKPlayerController::AYKPlayerController()
 	{
 		AttackAction = AttackActionAsset.Object;
 	}
+	InteractAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Interact.IA_Interact"));
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	DebugRagdollAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_DebugRagdoll.IA_DebugRagdoll"));
 #endif
@@ -201,6 +202,14 @@ void AYKPlayerController::SetupInputComponent()
 		UE_LOG(LogTemp, Warning, TEXT("[DebugRagdoll] Missing IA_DebugRagdoll."));
 	}
 #endif
+	if (UInputAction* Action = InteractAction.LoadSynchronous())
+	{
+		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::Interact);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ItemInteract] Missing IA_Interact."));
+	}
 	if (MoveAction)
 	{
 		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AYKPlayerController::Move);
@@ -293,6 +302,14 @@ void AYKPlayerController::StopJump()
 	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
 	{
 		PlayerCharacter->StopJumping();
+	}
+}
+
+void AYKPlayerController::Interact()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
+	{
+		PlayerCharacter->CTS_Interact();
 	}
 }
 

@@ -4,12 +4,18 @@
 #include "GameFramework/Character.h"
 #include "YKPlayerCharacter.generated.h"
 
+class AHUD;
+class UCanvas;
+class AYKBaseItem;
+class AYKPlayerCharacter;
 class UCameraComponent;
 class USpringArmComponent;
 class UYKStaminaComponent;
 class UYKStatusEffectComponent;
 
 //플레이어 몸체 기반 클래스임. 이동·카메라·외형은 여기에 이어서 구현함
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FYKItemInteractRequested, AYKPlayerCharacter*, Carrier, AYKBaseItem*, Candidate, FName, CarrySocket);
+
 UCLASS()
 class YOINK_API AYKPlayerCharacter : public ACharacter
 {
@@ -24,7 +30,33 @@ public:
 	//소유 플레이어의 공격 입력을 서버로 전달함
 	void RequestAttack();
 
+	UFUNCTION(Server, Reliable)
+	void CTS_Interact();
+
+	// Broadcast on the server even when there is no nearby candidate, to allow dropping.
+	UPROPERTY(BlueprintAssignable, Category = "Interaction")
+	FYKItemInteractRequested OnItemInteractRequested;
+
 private:
+	UFUNCTION(Client, Unreliable)
+	void ClientShowInteractLog(const FString& Message, FColor Color);
+
+	struct FInteractLogLine
+	{
+		FString Message;
+		FColor Color;
+	};
+	TArray<FInteractLogLine> InteractLogLines;
+	FDelegateHandle InteractLogDrawHandle;
+
+	virtual void PawnClientRestart() override;
+	FTimerHandle InteractRangeTimer;
+	TWeakObjectPtr<AYKBaseItem> LastRangeCandidate;
+	AYKBaseItem* FindInteractCandidate() const;
+	void UpdateInteractRangeLog();
+	void AppendInteractLog(const FString& Message, FColor Color);
+	void DrawInteractLog(AHUD* HUD, UCanvas* Canvas);
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void UnPossessed() override;
 
 	//현재는 공격 요청 수신만 확인하며 피해·애니메이션은 후속 연결함

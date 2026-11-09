@@ -1,6 +1,14 @@
 #include "Characters/YKPlayerCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SphereComponent.h"
+#include "Item/YKBaseItem.h"
+#include "TimerManager.h"
+#include "GameFramework/HUD.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "GameFramework/PlayerController.h"
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
@@ -85,6 +93,133 @@ void AYKPlayerCharacter::UnPossessed()
 	SetSprintRequested(false);
 	StopJumping();
 	Super::UnPossessed();
+}
+
+void AYKPlayerCharacter::CTS_Interact_Implementation()
+{
+	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
+	{
+		return;
+	}
+
+	static const FName CarrySocket(TEXT("Carry_Head"));
+	if (!GetMesh()->DoesSocketExist(CarrySocket))
+	{
+		const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Missing Carry_Head on %s."), *GetName());
+		UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		ClientShowInteractLog(Message, FColor::Red);
+#endif
+		return;
+	}
+
+	AYKBaseItem* Candidate = FindInteractCandidate();
+	const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s Candidate=%s Socket=%s"),
+		*GetName(), *GetNameSafe(Candidate), *CarrySocket.ToString());
+	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	ClientShowInteractLog(Message, Candidate ? FColor::Green : FColor::Yellow);
+#endif
+	OnItemInteractRequested.Broadcast(this, Candidate, CarrySocket);
+}
+
+AYKBaseItem* AYKPlayerCharacter::FindInteractCandidate() const
+{
+	// Select only items whose interaction sphere overlaps the player's capsule.
+	TArray<AActor*> Nearby;
+	GetCapsuleComponent()->GetOverlappingActors(Nearby, AYKBaseItem::StaticClass());
+	AYKBaseItem* Candidate = nullptr;
+	double BestDistanceSq = TNumericLimits<double>::Max();
+	for (AActor* Actor : Nearby)
+	{
+		AYKBaseItem* Item = Cast<AYKBaseItem>(Actor);
+		if (!IsValid(Item) || !Item->CanBePickedUp() ||
+			!Item->InteractionCollision->IsOverlappingComponent(GetCapsuleComponent()))
+		{
+			continue;
+		}
+
+		const double DistanceSq = FVector::DistSquared(GetActorLocation(), Item->InteractionCollision->GetComponentLocation());
+		if (DistanceSq < BestDistanceSq)
+		{
+			BestDistanceSq = DistanceSq;
+			Candidate = Item;
+		}
+	}
+	return Candidate;
+}
+
+void AYKPlayerCharacter::PawnClientRestart()
+{
+	Super::PawnClientRestart();
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (IsLocallyControlled())
+	{
+		GetWorldTimerManager().SetTimer(InteractRangeTimer, this, &AYKPlayerCharacter::UpdateInteractRangeLog, 0.1f, true);
+	}
+#endif
+}
+
+void AYKPlayerCharacter::UpdateInteractRangeLog()
+{
+	if (!IsLocallyControlled())
+	{
+		GetWorldTimerManager().ClearTimer(InteractRangeTimer);
+		LastRangeCandidate.Reset();
+		return;
+	}
+
+	AYKBaseItem* Candidate = StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None
+		? FindInteractCandidate() : nullptr;
+	if (Candidate != LastRangeCandidate.Get() && Candidate)
+	{
+		const FString Message = FString::Printf(TEXT("[ItemInteract][Local] In range: %s"), *Candidate->GetName());
+		UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
+		AppendInteractLog(Message, FColor::Cyan);
+	}
+	LastRangeCandidate = Candidate;
+}
+
+void AYKPlayerCharacter::ClientShowInteractLog_Implementation(const FString& Message, FColor Color)
+{
+	AppendInteractLog(Message, Color);
+}
+
+void AYKPlayerCharacter::AppendInteractLog(const FString& Message, FColor Color)
+{
+	constexpr int32 MaxLines = 8;
+	if (InteractLogLines.Num() >= MaxLines)
+	{
+		InteractLogLines.RemoveAt(0);
+	}
+	InteractLogLines.Add(FInteractLogLine{Message, Color});
+	if (!InteractLogDrawHandle.IsValid())
+	{
+		InteractLogDrawHandle = AHUD::OnHUDPostRender.AddUObject(this, &AYKPlayerCharacter::DrawInteractLog);
+	}
+}
+
+void AYKPlayerCharacter::DrawInteractLog(AHUD* HUD, UCanvas* Canvas)
+{
+	if (!HUD || !Canvas || !IsLocallyControlled() || HUD->GetOwningPlayerController() != GetController())
+	{
+		return;
+	}
+
+	float Y = 48.f;
+	for (const FInteractLogLine& Line : InteractLogLines)
+	{
+		Canvas->K2_DrawText(GEngine->GetSmallFont(), Line.Message, FVector2D(16.f, Y),
+			FVector2D::UnitVector, FLinearColor(Line.Color));
+		Y += 20.f;
+	}
+}
+
+void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
+	AHUD::OnHUDPostRender.Remove(InteractLogDrawHandle);
+	Super::EndPlay(EndPlayReason);
 }
 
 void AYKPlayerCharacter::RequestAttack()

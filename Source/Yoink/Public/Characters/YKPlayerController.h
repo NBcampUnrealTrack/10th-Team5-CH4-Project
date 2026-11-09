@@ -49,6 +49,10 @@ private:
 	void StartJump();
 	void StopJump();
 	void Attack();
+	void Interact();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TSoftObjectPtr<UInputAction> InteractAction;
 
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugRagdoll();
