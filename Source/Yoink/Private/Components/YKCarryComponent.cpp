@@ -10,6 +10,48 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Item/YKBaseItem.h"
 #include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
+
+namespace
+{
+	//내려놓을 위치를 캐릭터 캡슐 바깥으로 더 띄우는 여유 거리임. 단위는 cm
+	constexpr float DropForwardMargin = 5.0f;
+
+	//바닥을 찾을 때 캡슐 아래로 더 내려가 확인하는 거리임. 단위는 cm
+	constexpr float DropTraceExtraDepth = 180.0f;
+
+	//내려놓은 아이템이 바닥과 겹치지 않도록 띄우는 높이임. 단위는 cm
+	constexpr float DropFloorClearance = 2.0f;
+
+	//래그돌 낙하 속도를 읽을 골반 역할의 뼈 이름임
+	const FName PelvisBoneName(TEXT("spine"));
+
+	//낙하한 아이템만 검사하며, 떨어뜨린 캐릭터가 사라져도 아이템이 멈출 때까지 확인함
+	void CheckDroppedItemRest(AYKBaseItem* Item)
+	{
+		if (!IsValid(Item) || !Item->HasAuthority() || Item->ItemState != EItemState::Dropped ||
+			!IsValid(Item->ItemMesh) || !Item->ItemMesh->IsSimulatingPhysics())
+		{
+			return;
+		}
+
+		if (Item->ItemMesh->IsAnyRigidBodyAwake())
+		{
+			//움직이고 있으면 물리를 유지하고 다시 확인함. 아이템이 삭제되면 예약도 끝남
+			constexpr float RestCheckInterval = 0.25f;
+			FTimerHandle NextCheck;
+			Item->GetWorldTimerManager().SetTimer(NextCheck, FTimerDelegate::CreateWeakLambda(Item, [Item]()
+			{
+				CheckDroppedItemRest(Item);
+			}), RestCheckInterval, false);
+			return;
+		}
+
+		Item->ItemMesh->SetSimulatePhysics(false);
+		Item->ForceNetUpdate();
+		UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] Settled=%s Location=%s"), *Item->GetName(), *Item->GetActorLocation().ToCompactString());
+	}
+}
 
 UYKCarryComponent::UYKCarryComponent()
 {
@@ -24,12 +66,14 @@ void UYKCarryComponent::BeginPlay()
 
 	//쓰러짐은 서버에서 판정하므로 서버에서만 상태 변화를 구독함
 	AActor* Owner = GetOwner();
-	if (Owner && Owner->HasAuthority())
+	if (!Owner || !Owner->HasAuthority())
 	{
-		if (UYKStatusEffectComponent* StatusEffect = Owner->FindComponentByClass<UYKStatusEffectComponent>())
-		{
-			StatusEffect->OnStatusChanged.AddUniqueDynamic(this, &UYKCarryComponent::HandleStatusChanged);
-		}
+		return;
+	}
+
+	if (UYKStatusEffectComponent* StatusEffect = Owner->FindComponentByClass<UYKStatusEffectComponent>())
+	{
+		StatusEffect->OnStatusChanged.AddUniqueDynamic(this, &UYKCarryComponent::HandleStatusChanged);
 	}
 }
 
@@ -58,14 +102,24 @@ void UYKCarryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(UYKCarryComponent, CarriedItem);
 }
 
-ACharacter* UYKCarryComponent::GetOwnerCharacter() const
+AYKBaseItem* UYKCarryComponent::GetCarriedItem() const
 {
-	return Cast<ACharacter>(GetOwner());
+	return CarriedItem;
 }
 
 bool UYKCarryComponent::IsCarrying() const
 {
 	return IsValid(CarriedItem);
+}
+
+FName UYKCarryComponent::GetCarrySocketName() const
+{
+	return CarrySocketName;
+}
+
+ACharacter* UYKCarryComponent::GetOwnerCharacter() const
+{
+	return Cast<ACharacter>(GetOwner());
 }
 
 bool UYKCarryComponent::HasCarrySocket() const
@@ -109,7 +163,8 @@ AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
 		return nullptr;
 	}
 
-	//아이템의 상호작용 영역이 캐릭터 캡슐과 겹치는 경우만 후보로 삼음
+	//아이템의 상호작용 영역이 캐릭터 캡슐과 겹치는 경우만 후보로 삼음.
+	//아직 물리로 떨어지는 중인 아이템은 멈춘 뒤에 주울 수 있음
 	UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
 	TArray<AActor*> Nearby;
 	Capsule->GetOverlappingActors(Nearby, AYKBaseItem::StaticClass());
@@ -119,7 +174,8 @@ AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
 	for (AActor* Actor : Nearby)
 	{
 		AYKBaseItem* Item = Cast<AYKBaseItem>(Actor);
-		if (!IsValid(Item) || !IsValid(Item->InteractionCollision) || !Item->CanBePickedUp() ||
+		if (!IsValid(Item) || !IsValid(Item->InteractionCollision) || !IsValid(Item->ItemMesh) ||
+			!Item->CanBePickedUp() || Item->ItemMesh->IsSimulatingPhysics() ||
 			!Item->InteractionCollision->IsOverlappingComponent(Capsule))
 		{
 			continue;
@@ -149,18 +205,28 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		return false;
 	}
 
-	//소켓에 붙었을 때만 아이템 상태를 운반 중으로 바꿈. 실패하면 원래 위치와 물리 상태로 되돌림
+	//물리 중인 아이템을 바로 붙이면 클라이언트에서 부착이 물리보다 먼저 적용되어 바닥에 남을 수 있음
+	if (Item->ItemMesh->IsSimulatingPhysics())
+	{
+		return false;
+	}
+
+	//소켓에 붙었을 때만 아이템 상태를 운반 중으로 바꿈. 실패하면 원래 위치와 회전으로 되돌림
 	const FTransform Before = Item->GetActorTransform();
-	const bool bSimulated = Item->ItemMesh->IsSimulatingPhysics();
-	Item->ItemMesh->SetSimulatePhysics(false);
-	//소켓에는 위치만 맞추고, 의자가 향하던 방향은 유지함
+
+	//아이템의 수평 방향을 유지하고, 앞 방향이 거의 수직이면 캐릭터 방향으로 세움
+	FVector Forward = Item->GetActorForwardVector();
+	Forward.Z = 0.0f;
+	const float UprightYaw = Forward.Normalize() ? Forward.Rotation().Yaw : Character->GetActorRotation().Yaw;
+	Item->SetActorRotation(FRotator(0.0f, UprightYaw, 0.0f), ETeleportType::TeleportPhysics);
+
+	//소켓에는 위치만 맞추고, 세운 뒤의 방향은 유지함
 	const FAttachmentTransformRules CarryRules(EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false);
 	if (!Item->AttachToComponent(Character->GetMesh(), CarryRules, CarrySocketName) ||
 		!Item->PickupItem())
 	{
 		Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		Item->SetActorTransform(Before, false, nullptr, ETeleportType::TeleportPhysics);
-		Item->ItemMesh->SetSimulatePhysics(bSimulated);
 		return false;
 	}
 
@@ -187,10 +253,10 @@ bool UYKCarryComponent::FindDropTransform(AYKBaseItem* Item, FTransform& OutTran
 
 	//아이템 메시의 크기를 기준으로 밑면이 바닥에 닿을 위치를 구함
 	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
-	OutTransform = FTransform(FRotator(0.f, Item->GetActorRotation().Yaw, 0.f), FVector::ZeroVector, Item->GetActorScale3D());
+	OutTransform = FTransform(FRotator(0.0f, Item->GetActorRotation().Yaw, 0.0f), FVector::ZeroVector, Item->GetActorScale3D());
 	const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(OutTransform);
 	const FVector Center = Character->GetActorLocation() + Character->GetActorForwardVector() *
-		(Capsule->GetScaledCapsuleRadius() + Bounds.BoxExtent.Size2D() + 5.f);
+		(Capsule->GetScaledCapsuleRadius() + Bounds.BoxExtent.Size2D() + DropForwardMargin);
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ItemDrop), false, Character);
 	Params.AddIgnoredActor(Item);
@@ -199,13 +265,13 @@ bool UYKCarryComponent::FindDropTransform(AYKBaseItem* Item, FTransform& OutTran
 	//캐릭터와 내려놓을 위치 사이에 벽이 있으면 벽 너머에 아이템을 놓을 수 없음
 	if (GetWorld()->LineTraceTestByChannel(Character->GetActorLocation(), Center, ECC_Visibility, Params) ||
 		!GetWorld()->LineTraceSingleByChannel(Hit, Center, Center - FVector::UpVector *
-			(Capsule->GetScaledCapsuleHalfHeight() + 180.f), ECC_Visibility, Params) ||
+			(Capsule->GetScaledCapsuleHalfHeight() + DropTraceExtraDepth), ECC_Visibility, Params) ||
 		!Character->GetCharacterMovement()->IsWalkable(Hit))
 	{
 		return false;
 	}
 
-	const FVector BoxCenter = Hit.ImpactPoint + FVector::UpVector * (Bounds.BoxExtent.Z + 2.f);
+	const FVector BoxCenter = Hit.ImpactPoint + FVector::UpVector * (Bounds.BoxExtent.Z + DropFloorClearance);
 	OutTransform.SetLocation(BoxCenter - Bounds.Origin);
 	return !GetWorld()->OverlapBlockingTestByChannel(BoxCenter, FQuat::Identity, ECC_Pawn,
 		FCollisionShape::MakeBox(Bounds.BoxExtent), Params);
@@ -247,29 +313,7 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 		if (bFall)
 		{
 			//바닥으로 옮기지 않고 머리 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
-			static const FName PelvisBone(TEXT("spine"));
-			const FVector Velocity = Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBone);
-			if (!Item->ItemMesh->IsPhysicsCollisionEnabled())
-			{
-				Item->ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-			}
-			Item->ItemMesh->SetEnableGravity(true);
-			Item->ItemMesh->SetSimulatePhysics(true);
-			if (Item->ItemMesh->IsSimulatingPhysics())
-			{
-				Item->ItemMesh->SetPhysicsLinearVelocity(Velocity);
-				Item->ItemMesh->WakeAllRigidBodies();
-				UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] RagdollDrop=%s Velocity=%s"), *Item->GetName(), *Velocity.ToCompactString());
-			}
-			else
-			{
-				UE_LOG(LogTemp, Warning, TEXT("[ItemCarry][Server] %s cannot simulate physics; check mesh collision."), *Item->GetName());
-				FTransform FloorTransform;
-				if (FindDropTransform(Item, FloorTransform))
-				{
-					Item->SetActorTransform(FloorTransform, false, nullptr, ETeleportType::TeleportPhysics);
-				}
-			}
+			LaunchDroppedItem(Item, Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName));
 		}
 		else
 		{
@@ -283,4 +327,33 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 	OnRep_CarriedItem(Item);
 	Character->ForceNetUpdate();
 	return true;
+}
+
+void UYKCarryComponent::LaunchDroppedItem(AYKBaseItem* Item, const FVector& Velocity)
+{
+	if (!Item->ItemMesh->IsPhysicsCollisionEnabled())
+	{
+		Item->ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
+	Item->ItemMesh->SetEnableGravity(true);
+
+	Item->ItemMesh->SetSimulatePhysics(true);
+
+	if (Item->ItemMesh->IsSimulatingPhysics())
+	{
+		Item->ItemMesh->SetPhysicsLinearVelocity(Velocity);
+		Item->ItemMesh->WakeAllRigidBodies();
+		UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] RagdollDrop=%s Velocity=%s"), *Item->GetName(), *Velocity.ToCompactString());
+
+		CheckDroppedItemRest(Item);
+		return;
+	}
+
+	//물리를 켤 수 없는 메시는 공중에 남지 않도록 앞쪽 바닥에 내려놓음
+	UE_LOG(LogTemp, Warning, TEXT("[ItemCarry][Server] %s cannot simulate physics; check mesh collision."), *Item->GetName());
+	FTransform FloorTransform;
+	if (FindDropTransform(Item, FloorTransform))
+	{
+		Item->SetActorTransform(FloorTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	}
 }

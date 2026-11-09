@@ -28,12 +28,14 @@ class YOINK_API UYKCarryComponent : public UActorComponent
 public:
 	UYKCarryComponent();
 
+	//현재 운반 중인 아이템을 돌려줌. 운반 중이 아니면 nullptr임
 	UFUNCTION(BlueprintPure, Category = "Carry")
-	AYKBaseItem* GetCarriedItem() const { return CarriedItem; }
+	AYKBaseItem* GetCarriedItem() const;
 
 	bool IsCarrying() const;
 
-	FName GetCarrySocketName() const { return CarrySocketName; }
+	//아이템을 붙이는 캐릭터 메시 소켓 이름을 돌려줌
+	FName GetCarrySocketName() const;
 
 	//소유 캐릭터의 메시에 운반 소켓이 있는지 확인함
 	bool HasCarrySocket() const;
@@ -64,6 +66,9 @@ private:
 	//아이템 밑면이 캐릭터 앞의 걸을 수 있는 바닥에 닿는 위치를 구함
 	bool FindDropTransform(AYKBaseItem* Item, FTransform& OutTransform) const;
 
+	//분리한 아이템에 물리를 켜고 쓰러진 캐릭터의 속도로 떨어뜨림. 멈추면 다시 주울 수 있음
+	void LaunchDroppedItem(AYKBaseItem* Item, const FVector& Velocity);
+
 	ACharacter* GetOwnerCharacter() const;
 
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedItem)
@@ -72,5 +77,4 @@ private:
 	//아이템을 붙일 캐릭터 메시 소켓 이름임
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
 	FName CarrySocketName = TEXT("Carry_Head");
-
 };
