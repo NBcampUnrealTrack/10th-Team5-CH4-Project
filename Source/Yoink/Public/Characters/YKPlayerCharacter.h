@@ -10,6 +10,7 @@ class AYKBaseItem;
 class AYKPlayerCharacter;
 class UCameraComponent;
 class USpringArmComponent;
+class UYKCarryComponent;
 class UYKStaminaComponent;
 class UYKStatusEffectComponent;
 
@@ -30,10 +31,14 @@ public:
 	//소유 플레이어의 공격 입력을 서버로 전달함
 	void RequestAttack();
 
+	//기존 BP 호출을 유지하기 위해 운반 컴포넌트의 값을 그대로 돌려줌
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	AYKBaseItem* GetCarriedItem() const;
+
 	UFUNCTION(Server, Reliable)
 	void CTS_Interact();
 
-	// Broadcast on the server even when there is no nearby candidate, to allow dropping.
+	// 서버는 주변에 아이템 후보가 없어도 내려놓기 요청을 알린다.
 	UPROPERTY(BlueprintAssignable, Category = "Interaction")
 	FYKItemInteractRequested OnItemInteractRequested;
 
@@ -52,7 +57,6 @@ private:
 	virtual void PawnClientRestart() override;
 	FTimerHandle InteractRangeTimer;
 	TWeakObjectPtr<AYKBaseItem> LastRangeCandidate;
-	AYKBaseItem* FindInteractCandidate() const;
 	void UpdateInteractRangeLog();
 	void AppendInteractLog(const FString& Message, FColor Color);
 	void DrawInteractLog(AHUD* HUD, UCanvas* Canvas);
@@ -66,6 +70,10 @@ private:
 	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UYKStaminaComponent> StaminaComponent;
+
+	//아이템을 소켓에 붙여 운반하고 내려놓는 과정을 관리함
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Carry", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UYKCarryComponent> CarryComponent;
 
 	//래그돌과 상태이상의 시작·회복을 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Status Effect", meta = (AllowPrivateAccess = "true"))

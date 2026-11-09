@@ -1,10 +1,10 @@
 #include "Characters/YKPlayerCharacter.h"
 
 #include "Camera/CameraComponent.h"
-#include "Components/CapsuleComponent.h"
-#include "Components/SphereComponent.h"
+#include "Components/YKCarryComponent.h"
 #include "Item/YKBaseItem.h"
 #include "TimerManager.h"
+#include "Engine/World.h"
 #include "GameFramework/HUD.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -33,6 +33,9 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 
 	//맞았을 때 쓰러짐과 회복을 처리함
 	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
+
+	//아이템 들기·내려놓기와 쓰러질 때 떨어뜨리기를 처리함
+	CarryComponent = CreateDefaultSubobject<UYKCarryComponent>(TEXT("CarryComponent"));
 
 	//몸체가 시점 회전을 따라가지 않고 이동 입력 방향을 향하도록 설정함
 	bUseControllerRotationYaw = false;
@@ -87,11 +90,20 @@ void AYKPlayerCharacter::SetSprintRequested(bool bRequested)
 	}
 }
 
+AYKBaseItem* AYKPlayerCharacter::GetCarriedItem() const
+{
+	return CarryComponent ? CarryComponent->GetCarriedItem() : nullptr;
+}
+
 void AYKPlayerCharacter::UnPossessed()
 {
 	//조작자가 사라질 때 누르고 있던 달리기·점프 요청을 남기지 않음
 	SetSprintRequested(false);
 	StopJumping();
+	if (HasAuthority())
+	{
+		CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Cleanup);
+	}
 	Super::UnPossessed();
 }
 
@@ -102,10 +114,11 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
-	static const FName CarrySocket(TEXT("Carry_Head"));
-	if (!GetMesh()->DoesSocketExist(CarrySocket))
+	const FName CarrySocket = CarryComponent->GetCarrySocketName();
+	const bool bDropping = CarryComponent->IsCarrying();
+	if (!bDropping && !CarryComponent->HasCarrySocket())
 	{
-		const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Missing Carry_Head on %s."), *GetName());
+		const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Missing %s on %s."), *CarrySocket.ToString(), *GetName());
 		UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 		ClientShowInteractLog(Message, FColor::Red);
@@ -113,40 +126,17 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
-	AYKBaseItem* Candidate = FindInteractCandidate();
-	const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s Candidate=%s Socket=%s"),
-		*GetName(), *GetNameSafe(Candidate), *CarrySocket.ToString());
+	AYKBaseItem* Candidate = bDropping ? nullptr : CarryComponent->FindPickupCandidate();
+	const FString ItemName = GetNameSafe(bDropping ? CarryComponent->GetCarriedItem() : Candidate);
+	const bool bSuccess = bDropping ? CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place) : CarryComponent->TryCarry(Candidate);
+	const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s %s=%s Socket=%s Result=%s"),
+		*GetName(), bDropping ? TEXT("Drop") : TEXT("Pickup"), *ItemName, *CarrySocket.ToString(),
+		bSuccess ? TEXT("OK") : TEXT("Skipped"));
 	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	ClientShowInteractLog(Message, Candidate ? FColor::Green : FColor::Yellow);
+	ClientShowInteractLog(Message, bSuccess ? FColor::Green : FColor::Yellow);
 #endif
 	OnItemInteractRequested.Broadcast(this, Candidate, CarrySocket);
-}
-
-AYKBaseItem* AYKPlayerCharacter::FindInteractCandidate() const
-{
-	// Select only items whose interaction sphere overlaps the player's capsule.
-	TArray<AActor*> Nearby;
-	GetCapsuleComponent()->GetOverlappingActors(Nearby, AYKBaseItem::StaticClass());
-	AYKBaseItem* Candidate = nullptr;
-	double BestDistanceSq = TNumericLimits<double>::Max();
-	for (AActor* Actor : Nearby)
-	{
-		AYKBaseItem* Item = Cast<AYKBaseItem>(Actor);
-		if (!IsValid(Item) || !Item->CanBePickedUp() ||
-			!Item->InteractionCollision->IsOverlappingComponent(GetCapsuleComponent()))
-		{
-			continue;
-		}
-
-		const double DistanceSq = FVector::DistSquared(GetActorLocation(), Item->InteractionCollision->GetComponentLocation());
-		if (DistanceSq < BestDistanceSq)
-		{
-			BestDistanceSq = DistanceSq;
-			Candidate = Item;
-		}
-	}
-	return Candidate;
 }
 
 void AYKPlayerCharacter::PawnClientRestart()
@@ -169,8 +159,8 @@ void AYKPlayerCharacter::UpdateInteractRangeLog()
 		return;
 	}
 
-	AYKBaseItem* Candidate = StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None
-		? FindInteractCandidate() : nullptr;
+	AYKBaseItem* Candidate = !CarryComponent->IsCarrying() && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None
+		? CarryComponent->FindPickupCandidate() : nullptr;
 	if (Candidate != LastRangeCandidate.Get() && Candidate)
 	{
 		const FString Message = FString::Printf(TEXT("[ItemInteract][Local] In range: %s"), *Candidate->GetName());
@@ -217,6 +207,7 @@ void AYKPlayerCharacter::DrawInteractLog(AHUD* HUD, UCanvas* Canvas)
 
 void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	//들고 있던 아이템 정리는 운반 컴포넌트의 EndPlay에서 처리함
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
 	AHUD::OnHUDPostRender.Remove(InteractLogDrawHandle);
 	Super::EndPlay(EndPlayReason);
