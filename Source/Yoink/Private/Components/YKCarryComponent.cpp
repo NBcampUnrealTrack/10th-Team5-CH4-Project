@@ -214,6 +214,15 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 	//소켓에 붙었을 때만 아이템 상태를 운반 중으로 바꿈. 실패하면 원래 위치와 회전으로 되돌림
 	const FTransform Before = Item->GetActorTransform();
 
+	//밟고 있는 아이템을 머리로 옮길 때 캐릭터까지 따라 올라가지 않도록 발판 연결을 먼저 끊음
+	UPrimitiveComponent* PreviousBase = Character->GetMovementBase();
+	const FName PreviousBaseBone = Character->GetBasedMovement().BoneName;
+	const bool bStandingOnItem = PreviousBase && PreviousBase->GetOwner() == Item;
+	if (bStandingOnItem)
+	{
+		Character->SetBase(nullptr);
+	}
+
 	//아이템의 수평 방향을 유지하고, 앞 방향이 거의 수직이면 캐릭터 방향으로 세움
 	FVector Forward = Item->GetActorForwardVector();
 	Forward.Z = 0.0f;
@@ -227,6 +236,10 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 	{
 		Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		Item->SetActorTransform(Before, false, nullptr, ETeleportType::TeleportPhysics);
+		if (bStandingOnItem && IsValid(PreviousBase))
+		{
+			Character->SetBase(PreviousBase, PreviousBaseBone);
+		}
 		return false;
 	}
 
