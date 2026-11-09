@@ -25,7 +25,7 @@ void UYKStatusEffectComponent::ApplyStatus(EYKStatusEffect NewStatus, float Dura
 
 	CurrentStatus = NewStatus;
 	HandleStatusChanged(EYKStatusEffect::None);
-	GetWorld()->GetTimerManager().SetTimer(RecoverTimer, this, &UYKStatusEffectComponent::ClearStatus, Duration);
+	GetWorld()->GetTimerManager().SetTimer(RecoverTimer, this, &UYKStatusEffectComponent::ClearStatus, Duration * StatusDurationMultiplier);
 }
 
 void UYKStatusEffectComponent::ApplyRagdoll(const FVector& HitDirection, float Damage)
@@ -43,7 +43,9 @@ void UYKStatusEffectComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const ACharacter* Character = GetOwner<ACharacter>();
 	if (Character)
 	{
-		GetOwner()->SetActorLocation(Character->GetMesh()->GetComponentLocation());
+		const FVector CapsuleLocation = Character->GetMesh()->GetComponentLocation() + FVector::UpVector * Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		//벽 안으로 들어가지 않게 충돌을 검사하며 옮김
+		GetOwner()->SetActorLocation(CapsuleLocation, true);
 	}
 }
 
@@ -116,15 +118,11 @@ void UYKStatusEffectComponent::ExitRagdoll()
 	ACharacter* Character = GetOwner<ACharacter>();
 	USkeletalMeshComponent* Mesh = Character->GetMesh();
 	UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
-	const FVector StandLocation = Mesh->GetComponentLocation() + FVector::UpVector * Capsule->GetScaledCapsuleHalfHeight();
 
 	Mesh->SetSimulatePhysics(false);
 	Mesh->SetCollisionProfileName(MeshCollisionProfile);
 	Mesh->AttachToComponent(Capsule, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	Mesh->SetRelativeLocationAndRotation(Character->GetBaseTranslationOffset(), Character->GetBaseRotationOffset());
-
-	//바닥이나 벽에 끼지 않는 가까운 위치로 세움
-	Character->TeleportTo(StandLocation, Character->GetActorRotation());
 }
 
 void UYKStatusEffectComponent::ClearStatus()

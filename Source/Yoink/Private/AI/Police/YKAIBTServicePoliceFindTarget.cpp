@@ -1,6 +1,5 @@
 #include "AI/Police/YKAIBTServicePoliceFindTarget.h"
 
-#include "AI/Base/YKAIPatrolComponent.h"
 #include "AI/Police/YKAIPoliceController.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
@@ -49,7 +48,7 @@ void UYKAIBTServicePoliceFindTarget::TickNode(UBehaviorTreeComponent& OwnerComp,
 		const bool bHidden = !SeenActors.Contains(CurrentTarget)
 			&& FVector::DistSquared(ControlledPawn->GetActorLocation(), CurrentTarget->GetActorLocation()) > FMath::Square(ReleaseDistance);
 		Memory->HiddenTime = bHidden ? Memory->HiddenTime + DeltaSeconds : 0.0f;
-		if (Memory->HiddenTime < HiddenTimeToRelease)
+		if (AYKAIPoliceController::CanTarget(CurrentTarget) && Memory->HiddenTime < HiddenTimeToRelease)
 		{
 			return;
 		}
@@ -59,11 +58,4 @@ void UYKAIBTServicePoliceFindTarget::TickNode(UBehaviorTreeComponent& OwnerComp,
 	Memory->HiddenTime = 0.0f;
 	AActor* NewTarget = PoliceController->FindNearestDetectedPlayer();
 	BlackboardComponent->SetValueAsObject(BlackboardKey.SelectedKeyName, NewTarget);
-
-	//추격이 끝나면 가장 가까운 순찰 지점부터 다시 돎
-	UYKAIPatrolComponent* PatrolComponent = ControlledPawn->FindComponentByClass<UYKAIPatrolComponent>();
-	if (CurrentTarget && !NewTarget && PatrolComponent)
-	{
-		PatrolComponent->SelectNearestPatrolPoint(ControlledPawn->GetActorLocation());
-	}
 }
