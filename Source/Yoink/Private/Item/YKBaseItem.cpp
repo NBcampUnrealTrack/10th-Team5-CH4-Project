@@ -5,6 +5,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SphereComponent.h"
+#include "Core/YKTypes.h"
 
 // Sets default values
 AYKBaseItem::AYKBaseItem()
@@ -38,8 +39,8 @@ AYKBaseItem::AYKBaseItem()
 
 bool AYKBaseItem::CanBePickedUp() const
 {
-	return ItemState == EItemState::World ||
-		ItemState == EItemState::Dropped;
+	return ItemState == EYKItemState::World ||
+		ItemState == EYKItemState::Dropped;
 }
 
 bool AYKBaseItem::PickupItem()
@@ -50,7 +51,7 @@ bool AYKBaseItem::PickupItem()
 	if (!CanBePickedUp())
 		return false;
 
-	ItemState = EItemState::Carried;
+	ItemState = EYKItemState::Carried;
 
 	ForceNetUpdate();
 
@@ -62,10 +63,10 @@ bool AYKBaseItem::DropItem()
 	if (!HasAuthority())
 		return false;
 
-	if (ItemState != EItemState::Carried)
+	if (ItemState != EYKItemState::Carried)
 		return false;
 
-	ItemState = EItemState::Dropped;
+	ItemState = EYKItemState::Dropped;
 	DepositedTeamID = INDEX_NONE;
 
 	ForceNetUpdate();
@@ -73,18 +74,19 @@ bool AYKBaseItem::DropItem()
 	return true;
 }
 
+//플레이어가 호출하면 아이템이 기지boxactor에 반납됨
 bool AYKBaseItem::DepositItem(int32 TeamID)
 {
 	if (!HasAuthority())
 		return false;
 
-	if (ItemState != EItemState::Carried)
+	if (ItemState != EYKItemState::Carried)
 		return false;
 
 	if (TeamID == INDEX_NONE)
 		return false;
 
-	ItemState = EItemState::Deposited;
+	ItemState = EYKItemState::Deposited;
 	DepositedTeamID = TeamID;
 
 	ForceNetUpdate();

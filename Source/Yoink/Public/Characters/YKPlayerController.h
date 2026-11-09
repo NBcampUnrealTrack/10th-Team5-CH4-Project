@@ -49,6 +49,17 @@ private:
 	void StartJump();
 	void StopJump();
 	void Attack();
+	void Interact();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TSoftObjectPtr<UInputAction> InteractAction;
+
+	UFUNCTION(Server, Reliable)
+	void CTS_DebugRagdoll();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Debug")
+	TSoftObjectPtr<UInputAction> DebugRagdollAction;
+
 
 	//일반 시점 조작은 유지하고 폰 재시작 직후 한 번만 초기화함
 	bool bPendingInitialCameraRotation = false;
