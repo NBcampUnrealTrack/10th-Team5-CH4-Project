@@ -11,6 +11,7 @@ class AYKPlayerCharacter;
 class UCameraComponent;
 class USpringArmComponent;
 class UYKCarryComponent;
+class UYKOcclusionComponent;
 class UYKSoundComponent;
 class UYKStaminaComponent;
 class UYKStatusEffectComponent;
@@ -67,6 +68,10 @@ private:
 	//발소리처럼 경찰이 들을 수 있는 소리를 냄
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UYKSoundComponent> SoundComponent;
+
+	//카메라와 플레이어 사이 벽을 뚫어 보이게 함
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UYKOcclusionComponent> OcclusionComponent;
 
 	//현재는 공격 요청 수신만 확인하며 피해·애니메이션은 후속 연결함
 	UFUNCTION(Server, Reliable)
