@@ -11,9 +11,9 @@ enum class EYKPhase : uint8
 {
     NotStarted UMETA(DisplayName = "Not Started"),
 
-    FirstNight UMETA(DisplayName = "First Day"),
+    FirstDay UMETA(DisplayName = "First Day"),
 
-    FirstDay UMETA(DisplayName = "First Night"),
+    FirstNight UMETA(DisplayName = "First Night"),
 
     SecondNight UMETA(DisplayName = "Second Day"),
 
@@ -38,10 +38,15 @@ enum class EYKTeam : uint8
 UENUM(BlueprintType)
 enum class EYKItemState : uint8
 {
-    Idle,
-    BeingStolen,
-    Carried,
-    Deposited
+    //Idle,
+    //BeingStolen,
+    //Carried,
+    //Deposited,
+    World,          // 월드에 배치된 상태
+    BeingStolen,    // 누군가 훔치는 중
+    Carried,        // 플레이어가 운반 중
+    Dropped,        // 플레이어가 떨어뜨린 상태
+    Deposited       // 기지에 반납된 상태
 };
 
 UENUM(BlueprintType)
