@@ -142,7 +142,6 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	ClientShowInteractLog(Message, bSuccess ? FColor::Green : FColor::Yellow);
 #endif
-	OnItemInteractRequested.Broadcast(this, Candidate, CarrySocket);
 }
 
 void AYKPlayerCharacter::PawnClientRestart()

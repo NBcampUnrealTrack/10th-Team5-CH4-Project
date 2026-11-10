@@ -17,11 +17,50 @@ public:
 
 	void SetSprintRequested(bool bRequested);
 	bool IsSprintRequested() const;
+	void RequestWallJump();
+
+	UFUNCTION(BlueprintPure, Category = "Wall Movement")
+	bool IsLedgeHanging() const;
+
+	UFUNCTION(BlueprintPure, Category = "Wall Movement")
+	bool IsLedgeClimbing() const;
 
 	UFUNCTION(BlueprintPure, Category = "Sprint")
 	bool IsSprinting() const;
 
 private:
+	friend class FYKSavedMove;
+	bool FindInputWall(const FVector& Direction, FHitResult& Hit) const;
+	bool FindLedgeTop(const FHitResult& Wall, FHitResult& Top) const;
+	bool TryClimbLedge(const FHitResult& Wall, const FHitResult& Top);
+	void AdvanceLedgeClimb(float DeltaTime);
+	FVector ClimbStart = FVector::ZeroVector;
+	FVector ClimbEnd = FVector::ZeroVector;
+	float ClimbElapsed = 0.0f;
+	TWeakObjectPtr<UPrimitiveComponent> ClimbSupport;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.10", Units = "s"))
+	float LedgeClimbDuration = 0.45f;
+	virtual void PhysCustom(float DeltaTime, int32 Iterations) override;
+	virtual void PhysicsRotation(float DeltaTime) override;
+	virtual FVector NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const override;
+	virtual FVector GetAirControl(float DeltaTime, float TickAirControl, const FVector& FallAcceleration) override;
+
+	//벽을 향해 입력하는 동안의 최대 하강 속도(cm/s)
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "1"))
+	float WallSlideSpeed = 140.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "1"))
+	float WallJumpOutSpeed = 180.0f;
+
+	//일반 점프 속도에 곱하는 수직 배율
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.01"))
+	float WallJumpUpSpeedMultiplier = 1.4f;
+
+	bool bWallJumpRequested = false;
+	bool bNearInputWall = false;
+	bool bTouchingInputWall = false;
+
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
@@ -37,6 +76,10 @@ private:
 	//기존 MaxWalkSpeed에 곱하며 단위는 배율임
 	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "1.0"))
 	float SprintSpeedMultiplier = 1.5f;
+
+	//아이템 운반 중 지상 이동에 적용할 속도 배율
+	UPROPERTY(EditDefaultsOnly, Category = "Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CarrySpeedMultiplier = 0.75f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "0.0"))
 	float SprintStaminaCostPerSecond = 100.0f / 4.2f;
