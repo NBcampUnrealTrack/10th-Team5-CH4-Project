@@ -113,7 +113,7 @@ UYKCharacterMovementComponent::UYKCharacterMovementComponent()
 {
 	SetIsReplicatedByDefault(true);
 	GravityScale = 2.0f;
-	JumpZVelocity = 800.0f;
+	JumpZVelocity = 900.0f;
 	AirControl = 1.0f;
 	FallingLateralFriction = 4.0f;
 }
