@@ -83,4 +83,9 @@ public:
     virtual void GetLifetimeReplicatedProps(
         TArray<FLifetimeProperty>& OutLifetimeProps
     ) const override;
+protected:
+    virtual void OnRep_ItemState() override;
+
+private:
+    TOptional<ECollisionResponse> PawnResponseBeforeCarry;
 };

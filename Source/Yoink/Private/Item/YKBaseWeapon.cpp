@@ -3,10 +3,31 @@
 
 #include "Item/YKBaseWeapon.h"
 #include "Net/UnrealNetwork.h"
+#include "Components/StaticMeshComponent.h"
 
 AYKBaseWeapon::AYKBaseWeapon()
 {
     PrimaryActorTick.bCanEverTick = false;
+}
+
+void AYKBaseWeapon::OnRep_ItemState()
+{
+    Super::OnRep_ItemState();
+
+    //손에 든 무기가 다른 캐릭터의 이동을 막지 않도록 메시의 Pawn 응답만 바꾼다.
+    if (ItemState == EYKItemState::Carried)
+    {
+        if (!PawnResponseBeforeCarry.IsSet())
+        {
+            PawnResponseBeforeCarry = ItemMesh->GetCollisionResponseToChannel(ECC_Pawn);
+            ItemMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+        }
+    }
+    else if (PawnResponseBeforeCarry.IsSet())
+    {
+        ItemMesh->SetCollisionResponseToChannel(ECC_Pawn, PawnResponseBeforeCarry.GetValue());
+        PawnResponseBeforeCarry.Reset();
+    }
 }
 
 bool AYKBaseWeapon::CanAttack() const

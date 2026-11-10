@@ -2,6 +2,7 @@
 
 #include "Characters/YKPlayerCharacter.h"
 #include "Components/YKStaminaComponent.h"
+#include "Item/YKBaseWeapon.h"
 #include "GameFramework/Character.h"
 #include "Net/UnrealNetwork.h"
 
@@ -332,7 +333,8 @@ float UYKCharacterMovementComponent::GetMaxSpeed() const
 	const float GroundSpeed = bIsSprinting && !IsCrouching() ? BaseSpeed * SprintSpeedMultiplier : BaseSpeed;
 	const AYKPlayerCharacter* Player = Cast<AYKPlayerCharacter>(CharacterOwner);
 	//서버에서 복제되는 운반 대상을 기준으로 들기와 놓기 모두 같은 계산을 사용함
-	return Player && Player->GetCarriedItem() ? GroundSpeed * CarrySpeedMultiplier : GroundSpeed;
+	const AYKBaseItem* Item = Player ? Player->GetCarriedItem() : nullptr;
+	return IsValid(Item) && !Item->IsA<AYKBaseWeapon>() ? GroundSpeed * CarrySpeedMultiplier : GroundSpeed;
 }
 
 void UYKCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

@@ -9,6 +9,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Item/YKBaseItem.h"
+#include "Item/YKBaseWeapon.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -119,9 +120,9 @@ bool UYKCarryComponent::IsCarrying() const
 	return IsValid(CarriedItem);
 }
 
-FName UYKCarryComponent::GetCarrySocketName() const
+FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 {
-	return CarrySocketName;
+	return IsValid(Item) && Item->IsA<AYKBaseWeapon>() ? WeaponSocketName : CarrySocketName;
 }
 
 ACharacter* UYKCarryComponent::GetOwnerCharacter() const
@@ -129,10 +130,10 @@ ACharacter* UYKCarryComponent::GetOwnerCharacter() const
 	return Cast<ACharacter>(GetOwner());
 }
 
-bool UYKCarryComponent::HasCarrySocket() const
+bool UYKCarryComponent::HasCarrySocket(FName SocketName) const
 {
 	const ACharacter* Character = GetOwnerCharacter();
-	return Character && Character->GetMesh() && Character->GetMesh()->DoesSocketExist(CarrySocketName);
+	return Character && Character->GetMesh() && Character->GetMesh()->DoesSocketExist(SocketName);
 }
 
 void UYKCarryComponent::OnRep_CarriedItem(AYKBaseItem* PreviousItem)
@@ -199,12 +200,13 @@ AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
 bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 {
 	ACharacter* Character = GetOwnerCharacter();
-	if (!Character || !Character->HasAuthority() || IsCarrying() || !HasCarrySocket())
+	if (!Character || !Character->HasAuthority() || IsCarrying())
 	{
 		return false;
 	}
 
-	if (!IsPickupEligible(Item))
+	const FName SocketName = GetCarrySocketName(Item);
+	if (!IsPickupEligible(Item) || !HasCarrySocket(SocketName))
 	{
 		return false;
 	}
@@ -212,7 +214,7 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 	//소켓에 붙었을 때만 아이템 상태를 운반 중으로 바꿈. 실패하면 원래 위치와 회전으로 되돌림
 	const FTransform Before = Item->GetActorTransform();
 
-	//밟고 있는 아이템을 머리로 옮길 때 캐릭터까지 따라 올라가지 않도록 발판 연결을 먼저 끊음
+	//밟고 있는 아이템을 소켓으로 옮길 때 캐릭터까지 따라 올라가지 않도록 발판 연결을 먼저 끊음
 	UPrimitiveComponent* PreviousBase = Character->GetMovementBase();
 	const FName PreviousBaseBone = Character->GetBasedMovement().BoneName;
 	const bool bStandingOnItem = PreviousBase && PreviousBase->GetOwner() == Item;
@@ -221,15 +223,20 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		Character->SetBase(nullptr);
 	}
 
-	//아이템의 수평 방향을 유지하고, 앞 방향이 거의 수직이면 캐릭터 방향으로 세움
-	FVector Forward = Item->GetActorForwardVector();
-	Forward.Z = 0.0f;
-	const float UprightYaw = Forward.Normalize() ? Forward.Rotation().Yaw : Character->GetActorRotation().Yaw;
-	Item->SetActorRotation(FRotator(0.0f, UprightYaw, 0.0f), ETeleportType::TeleportPhysics);
+	const bool bWeapon = Item->IsA<AYKBaseWeapon>();
+	if (!bWeapon)
+	{
+		//아이템의 수평 방향을 유지하고, 앞 방향이 거의 수직이면 캐릭터 방향으로 세움
+		FVector Forward = Item->GetActorForwardVector();
+		Forward.Z = 0.0f;
+		const float UprightYaw = Forward.Normalize() ? Forward.Rotation().Yaw : Character->GetActorRotation().Yaw;
+		Item->SetActorRotation(FRotator(0.0f, UprightYaw, 0.0f), ETeleportType::TeleportPhysics);
+	}
 
-	//소켓에는 위치만 맞추고, 세운 뒤의 방향은 유지함
-	const FAttachmentTransformRules CarryRules(EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false);
-	if (!Item->AttachToComponent(Character->GetMesh(), CarryRules, CarrySocketName) ||
+	//무기는 손 소켓의 회전까지 따르고, 일반 운반물은 세운 방향을 유지한다.
+	const FAttachmentTransformRules CarryRules(EAttachmentRule::SnapToTarget,
+		bWeapon ? EAttachmentRule::SnapToTarget : EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false);
+	if (!Item->AttachToComponent(Character->GetMesh(), CarryRules, SocketName) ||
 		!Item->PickupItem())
 	{
 		Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
@@ -241,11 +248,14 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		return false;
 	}
 
-	//메시 피벗 대신 현재 자세에서의 밑면 중앙을 머리 소켓에 맞춤
-	const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(Item->GetActorTransform());
-	const FVector BottomCenter = Bounds.Origin - FVector::UpVector * Bounds.BoxExtent.Z;
-	const FVector SocketLocation = Character->GetMesh()->GetSocketLocation(CarrySocketName);
-	Item->AddActorWorldOffset(SocketLocation - BottomCenter, false, nullptr, ETeleportType::TeleportPhysics);
+	if (!bWeapon)
+	{
+		//메시 피벗 대신 현재 자세에서의 밑면 중앙을 머리 소켓에 맞춤
+		const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(Item->GetActorTransform());
+		const FVector BottomCenter = Bounds.Origin - FVector::UpVector * Bounds.BoxExtent.Z;
+		const FVector SocketLocation = Character->GetMesh()->GetSocketLocation(SocketName);
+		Item->AddActorWorldOffset(SocketLocation - BottomCenter, false, nullptr, ETeleportType::TeleportPhysics);
+	}
 	Item->ForceNetUpdate();
 
 	CarriedItem = Item;
@@ -323,7 +333,7 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 		Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		if (bFall)
 		{
-			//바닥으로 옮기지 않고 머리 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
+			//바닥으로 옮기지 않고 부착 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
 			LaunchDroppedItem(Item, Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName));
 		}
 		else

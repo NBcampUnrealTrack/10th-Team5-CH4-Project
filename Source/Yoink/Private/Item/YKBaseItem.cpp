@@ -53,6 +53,7 @@ bool AYKBaseItem::PickupItem()
 
 	ItemState = EYKItemState::Carried;
 
+	OnRep_ItemState();
 	ForceNetUpdate();
 
 	return true;
@@ -69,6 +70,7 @@ bool AYKBaseItem::DropItem()
 	ItemState = EYKItemState::Dropped;
 	DepositedTeamID = INDEX_NONE;
 
+	OnRep_ItemState();
 	ForceNetUpdate();
 
 	return true;
@@ -89,6 +91,7 @@ bool AYKBaseItem::DepositItem(int32 TeamID)
 	ItemState = EYKItemState::Deposited;
 	DepositedTeamID = TeamID;
 
+	OnRep_ItemState();
 	ForceNetUpdate();
 
 	return true;

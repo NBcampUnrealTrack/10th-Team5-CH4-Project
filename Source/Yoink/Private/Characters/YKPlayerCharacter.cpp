@@ -3,6 +3,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/YKCarryComponent.h"
 #include "Item/YKBaseItem.h"
+#include "Item/YKBaseWeapon.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
@@ -120,9 +121,10 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
-	const FName CarrySocket = CarryComponent->GetCarrySocketName();
 	const bool bDropping = CarryComponent->IsCarrying();
-	if (!bDropping && !CarryComponent->HasCarrySocket())
+	AYKBaseItem* Item = bDropping ? CarryComponent->GetCarriedItem() : CarryComponent->FindPickupCandidate();
+	const FName CarrySocket = CarryComponent->GetCarrySocketName(Item);
+	if (!bDropping && Item && !CarryComponent->HasCarrySocket(CarrySocket))
 	{
 		const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Missing %s on %s."), *CarrySocket.ToString(), *GetName());
 		UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
@@ -132,9 +134,8 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
-	AYKBaseItem* Candidate = bDropping ? nullptr : CarryComponent->FindPickupCandidate();
-	const FString ItemName = GetNameSafe(bDropping ? CarryComponent->GetCarriedItem() : Candidate);
-	const bool bSuccess = bDropping ? CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place) : CarryComponent->TryCarry(Candidate);
+	const FString ItemName = GetNameSafe(Item);
+	const bool bSuccess = bDropping ? CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place) : CarryComponent->TryCarry(Item);
 	const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s %s=%s Socket=%s Result=%s"),
 		*GetName(), bDropping ? TEXT("Drop") : TEXT("Pickup"), *ItemName, *CarrySocket.ToString(),
 		bSuccess ? TEXT("OK") : TEXT("Skipped"));
@@ -240,5 +241,16 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 		return;
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("[Attack][Server] %s attacked (request only)."), *GetName());
+	//서버가 보관한 운반 아이템으로 공격하고 내구도 소모는 무기가 처리한다.
+	AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(GetCarriedItem());
+	if (!IsValid(Weapon) || Weapon->ItemState != EYKItemState::Carried)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[Attack][Server] %s attacked (request only)."), *GetName());
+		return;
+	}
+
+	const float DurabilityBefore = Weapon->GetCurrentDurability();
+	Weapon->Attack();
+	UE_LOG(LogTemp, Log, TEXT("[Attack][Server] Weapon=%s Durability=%.1f -> %.1f"),
+		*GetNameSafe(Weapon), DurabilityBefore, Weapon->GetCurrentDurability());
 }

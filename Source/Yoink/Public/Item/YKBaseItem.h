@@ -56,7 +56,7 @@ protected:
 	virtual void BeginPlay() override;
 
     UFUNCTION()
-    void OnRep_ItemState();
+    virtual void OnRep_ItemState();
 
 
 public:	
