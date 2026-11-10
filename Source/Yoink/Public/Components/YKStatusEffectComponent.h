@@ -2,18 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Core/YKDataTables.h"
 #include "YKStatusEffectComponent.generated.h"
 
-UENUM(BlueprintType)
-enum class EYKStatusEffect : uint8
-{
-	None,
-	Ragdoll,
-	Frozen,
-	Stunned,
-	Bound,
-	Dancing
-};
+class UDataTable;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FYKOnStatusChanged, EYKStatusEffect, NewStatus);
 
@@ -26,8 +18,8 @@ class YOINK_API UYKStatusEffectComponent : public UActorComponent
 public:
 	UYKStatusEffectComponent();
 
-	//서버에서 호출함. 이미 상태이상이면 무시함. 래그돌은 ApplyRagdoll을 씀
-	void ApplyStatus(EYKStatusEffect NewStatus, float Duration);
+	//서버에서 호출함. 이미 상태이상이면 무시함. 지속시간은 DT_YKStatusEffect에서 읽음. 래그돌은 ApplyRagdoll을 씀
+	void ApplyStatus(EYKStatusEffect NewStatus);
 
 	//서버에서 호출함. Damage가 클수록 멀리 날아감
 	void ApplyRagdoll(const FVector& HitDirection, float Damage);
@@ -54,17 +46,12 @@ private:
 	void ExitRagdoll();
 	void ClearStatus();
 
-	//시험용 값임. 데미지 1당 수평으로 날아가는 속도임. 단위는 cm/s임
-	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
-	float LaunchSpeedPerDamage = 12.0f;
+	//상태 이름과 같은 행을 찾음. 없으면 경고를 남기고 nullptr을 돌려줌
+	const FYKStatusEffectRow* FindStatusRow(EYKStatusEffect Status) const;
 
-	//시험용 값임. 수평 속도에 이 비율을 곱해 위로 띄움
-	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
-	float LaunchUpRatio = 0.25f;
-
-	//시험용 값임. 쓰러진 뒤 일어나기까지 걸리는 시간임. 단위는 초임
-	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
-	float RagdollRecoverTime = 1.5f;
+	//상태이상별 지속시간·날아가는 값을 담은 표임
+	UPROPERTY(EditDefaultsOnly, Category = "Status Effect")
+	TObjectPtr<UDataTable> StatusEffectTable;
 
 	//래그돌 물리는 복제되지 않아서 같은 시작 속도를 각 클라이언트에 넘김
 	UPROPERTY(Replicated)

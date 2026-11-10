@@ -7,7 +7,6 @@
 class AHUD;
 class UCanvas;
 class AYKBaseItem;
-class AYKPlayerCharacter;
 class UCameraComponent;
 class USpringArmComponent;
 class UYKCarryComponent;
@@ -17,8 +16,6 @@ class UYKStaminaComponent;
 class UYKStatusEffectComponent;
 
 //플레이어 몸체 기반 클래스임. 이동·카메라·외형은 여기에 이어서 구현함
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FYKItemInteractRequested, AYKPlayerCharacter*, Carrier, AYKBaseItem*, Candidate, FName, CarrySocket);
-
 UCLASS()
 class YOINK_API AYKPlayerCharacter : public ACharacter
 {
@@ -39,10 +36,6 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void CTS_Interact();
-
-	// 서버는 주변에 아이템 후보가 없어도 내려놓기 요청을 알린다.
-	UPROPERTY(BlueprintAssignable, Category = "Interaction")
-	FYKItemInteractRequested OnItemInteractRequested;
 
 private:
 	UFUNCTION(Client, Unreliable)
