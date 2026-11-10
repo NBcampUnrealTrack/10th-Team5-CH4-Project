@@ -11,6 +11,8 @@
 #include "Item/YKBaseItem.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
+#include "Item/Steal/YKStealDepositPoint.h"
+#include "EngineUtils.h"
 
 namespace
 {
@@ -56,6 +58,22 @@ namespace
 
 		Item->ItemMesh->SetSimulatePhysics(false);
 		Item->ForceNetUpdate();
+		// 아이템을 내려놓은 직후 Overlap 정보를 갱신
+		if (IsValid(Item->InteractionCollision))
+		{
+			Item->InteractionCollision->UpdateOverlaps();
+		}
+
+		// 현재 월드에 존재하는 DepositPoint 검사
+		for (TActorIterator<AYKStealDepositPoint> It(Item->GetWorld()); It; ++It)
+		{
+			AYKStealDepositPoint* DepositPoint = *It;
+
+			if (IsValid(DepositPoint))
+			{
+				DepositPoint->TryScoreItemIfOverlapping(Item);
+			}
+		}
 		UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] Settled=%s Location=%s"), *Item->GetName(), *Item->GetActorLocation().ToCompactString());
 	}
 }
@@ -331,12 +349,76 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 			//일반 내려놓기는 바닥에 정지시킴. 이전 래그돌의 물리를 다시 켜지 않음
 			Item->SetActorTransform(Destination, false, nullptr, ETeleportType::TeleportPhysics);
 		}
-		Item->ForceNetUpdate();
+		// 내려놓은 직후 Overlap 정보 갱신
+		if (IsValid(Item->InteractionCollision))
+		{
+			Item->InteractionCollision->UpdateOverlaps();
+		}
+
+		// 현재 월드에 존재하는 DepositPoint 검사
+		for (TActorIterator<AYKStealDepositPoint> It(GetWorld()); It; ++It)
+		{
+			AYKStealDepositPoint* DepositPoint = *It;
+
+			if (IsValid(DepositPoint))
+			{
+				DepositPoint->TryScoreItemIfOverlapping(Item);
+			}
+		}
 	}
 
 	CarriedItem = nullptr;
 	OnRep_CarriedItem(Item);
 	Character->ForceNetUpdate();
+	return true;
+}
+
+bool UYKCarryComponent::DepositCarriedItem(int32 TeamID, int32& OutItemValue)
+{
+	OutItemValue = 0;
+
+	ACharacter* Character = GetOwnerCharacter();
+	AYKBaseItem* Item = CarriedItem;
+
+	// 서버에서만 처리
+	if (!Character || !Character->HasAuthority() || !IsValid(Item))
+	{
+		return false;
+	}
+
+	// 실제로 이 캐릭터가 운반 중인 아이템인지 확인
+	if (Item->GetAttachParentActor() != Character ||
+		Item->ItemState != EYKItemState::Carried)
+	{
+		return false;
+	}
+
+	// 현재 아이템 가치 확인
+	const int32 ItemValue = Item->GetCurrentItemValue();
+
+	if (ItemValue <= 0)
+	{
+		return false;
+	}
+
+	// 아이템 상태를 반납 완료로 변경
+	if (!Item->DepositItem(TeamID))
+	{
+		return false;
+	}
+
+	// 캐릭터와 아이템의 연결 해제
+	Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+
+	// 운반 상태 해제
+	CarriedItem = nullptr;
+	OnRep_CarriedItem(Item);
+
+	// 점수로 반환할 가치 저장
+	OutItemValue = ItemValue;
+
+	Character->ForceNetUpdate();
+
 	return true;
 }
 

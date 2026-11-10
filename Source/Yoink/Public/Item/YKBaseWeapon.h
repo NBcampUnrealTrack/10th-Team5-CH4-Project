@@ -61,6 +61,8 @@ public:
     UFUNCTION(BlueprintPure, Category = "Weapon")
     int32 CalculateCurrentItemValue() const;
 
+    virtual int32 GetCurrentItemValue() const override;
+
     // 내구도 확인
     UFUNCTION(BlueprintPure, Category = "Weapon")
     float GetCurrentDurability() const;

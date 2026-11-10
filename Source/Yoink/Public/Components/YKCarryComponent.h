@@ -49,6 +49,9 @@ public:
 	//서버에서 호출함. 이유에 따라 바닥에 놓거나 물리로 떨어뜨림
 	bool ReleaseCarriedItem(EYKItemReleaseReason Reason);
 
+	// 서버에서 호출함. 운반 중인 아이템을 반납하고 점수를 반환함
+	bool DepositCarriedItem(int32 TeamID, int32& OutItemValue);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

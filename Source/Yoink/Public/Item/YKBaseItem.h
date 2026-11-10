@@ -4,11 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-//#include "Core/YKTypes.h"
 #include "Core/YKDataTables.h"
 #include "YKBaseItem.generated.h"
 
 class USphereComponent;
+class UDataTable;
 
 UCLASS(BlueprintType, Blueprintable)
 class YOINK_API AYKBaseItem : public AActor
@@ -56,6 +56,11 @@ public:
     bool DropItem();
     bool DepositItem(int32 TeamID);
 
+
+    // 현재 아이템 가치 반환
+    UFUNCTION(BlueprintPure, Category = "Item")
+    virtual int32 GetCurrentItemValue() const;
+
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
@@ -63,7 +68,12 @@ protected:
     UFUNCTION()
     void OnRep_ItemState();
 
+    // 아이템 정보를 읽어올 데이터테이블
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Data")
+    TObjectPtr<UDataTable> ItemDataTable;
 
+    // DataTable에서 아이템 정보 초기화
+    virtual void InitializeItemData();
 public:	
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
@@ -71,4 +81,6 @@ public:
     virtual void GetLifetimeReplicatedProps(
         TArray<FLifetimeProperty>& OutLifetimeProps
     ) const override;
+
+    
 };
