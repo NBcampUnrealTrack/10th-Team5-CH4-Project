@@ -83,7 +83,15 @@ void UYKStatusEffectComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		const FVector CapsuleLocation = Character->GetMesh()->GetComponentLocation() + FVector::UpVector * Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		//벽 안으로 들어가지 않게 충돌을 검사하며 옮김
-		GetOwner()->SetActorLocation(CapsuleLocation, true);
+		FHitResult SweepHit;
+		GetOwner()->SetActorLocation(CapsuleLocation, true, &SweepHit);
+
+		//창틀 같은 모서리에 걸리면 계속 막혀서 캡슐이 맞은 자리에 남음. 메시 근처의 빈 자리를 찾아 바로 옮김
+		FVector FreeLocation = CapsuleLocation;
+		if (SweepHit.bBlockingHit && GetWorld()->FindTeleportSpot(GetOwner(), FreeLocation, GetOwner()->GetActorRotation()))
+		{
+			GetOwner()->SetActorLocation(FreeLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		}
 	}
 }
 

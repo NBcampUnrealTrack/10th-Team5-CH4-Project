@@ -133,7 +133,7 @@ void AYKPlayerCharacter::UnPossessed()
 	StopJumping();
 	if (HasAuthority())
 	{
-		StopMeleeHitWindow();
+		GetWorldTimerManager().ClearTimer(MeleeHitTimer);
 		CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Cleanup);
 	}
 	Super::UnPossessed();
@@ -240,7 +240,7 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	//들고 있던 아이템 정리는 운반 컴포넌트의 EndPlay에서 처리함
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
-	StopMeleeHitWindow();
+	GetWorldTimerManager().ClearTimer(MeleeHitTimer);
 	AHUD::OnHUDPostRender.Remove(InteractLogDrawHandle);
 	Super::EndPlay(EndPlayReason);
 }
@@ -275,7 +275,6 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 		return;
 	}
 
-	const float DurabilityBefore = Weapon->GetCurrentDurability();
 	if (AYKMeleeWeapon* Melee = Cast<AYKMeleeWeapon>(Weapon))
 	{
 		const double Now = GetWorld()->GetTimeSeconds();
@@ -299,80 +298,29 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 		const float AssetRate = FMath::IsNearlyZero(Clip->RateScale) ? 1.f : FMath::Abs(Clip->RateScale);
 		const float Duration = Clip->GetPlayLength() / (AssetRate * Rate);
 		NextMeleeAttackTime = Now + FMath::Max(Duration * MeleeChainStartFraction, Melee->GetAttackInterval());
-		Melee->Attack();
 		MC_PlayCombatAnimation(Clip, Rate);
 
-		//타격 구간이 시작되면 끝날 때까지 일정 간격으로 전방을 반복해서 판정함
-		const bool bSlash = Clip == SwordSlashAnimation;
-		const float HitStart = bSlash ? SwordSlashHitStartFraction : SwordAttackHitStartFraction;
-		const float HitEnd = FMath::Max(HitStart, bSlash ? SwordSlashHitEndFraction : SwordAttackHitEndFraction);
-		StopMeleeHitWindow();
-		SwingingMeleeWeapon = Melee;
-		MeleeHitWindowEndTime = Now + Duration * HitEnd;
-		GetWorldTimerManager().SetTimer(MeleeHitTimer, this, &AYKPlayerCharacter::CheckMeleeHit,
-			FMath::Max(0.01f, MeleeHitCheckInterval), true, Duration * HitStart);
+		//한 번의 휘두르기에 한 번만 호출한다. 명중 판정과 내구도 소모는 무기가 처리함
+		const float HitFraction = Clip == SwordSlashAnimation ? SwordSlashHitFraction : SwordAttackHitFraction;
+		const FTimerDelegate Hit = FTimerDelegate::CreateUObject(this, &AYKPlayerCharacter::PerformMeleeAttack, TWeakObjectPtr<AYKMeleeWeapon>(Melee));
+		GetWorldTimerManager().SetTimer(MeleeHitTimer, Hit, Duration * HitFraction, false);
 	}
 	else
 	{
 		Weapon->Attack();
 	}
-	UE_LOG(LogTemp, Log, TEXT("[Attack][Server] Weapon=%s Durability=%.1f -> %.1f"),
-		*GetNameSafe(Weapon), DurabilityBefore, Weapon->GetCurrentDurability());
 }
 
-void AYKPlayerCharacter::CheckMeleeHit()
+void AYKPlayerCharacter::PerformMeleeAttack(TWeakObjectPtr<AYKMeleeWeapon> ExpectedWeapon)
 {
-	//공격자가 쓰러졌거나 무기를 놓았으면 남은 타격 구간을 취소함
-	AYKMeleeWeapon* Weapon = SwingingMeleeWeapon.Get();
-	if (GetWorld()->GetTimeSeconds() > MeleeHitWindowEndTime ||
-		!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None ||
-		!Weapon || Weapon != GetCarriedItem() || Weapon->ItemState != EYKItemState::Carried)
-	{
-		StopMeleeHitWindow();
-		return;
-	}
-
-	//이미 맞은 대상은 통과하고, 먼저 막는 벽이나 다른 물체 뒤까지는 맞히지 않음
-	const FVector Start = GetActorLocation();
-	const FVector End = Start + GetActorForwardVector() * Weapon->GetAttackRange();
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(PlayerMeleeHit), false, this);
-	Params.AddIgnoredActor(Weapon);
-	for (const TWeakObjectPtr<AActor>& HitActor : MeleeHitActors)
-	{
-		if (AActor* Actor = HitActor.Get())
-		{
-			Params.AddIgnoredActor(Actor);
-		}
-	}
-	FHitResult Hit;
-	GetWorld()->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECC_Pawn,
-		FCollisionShape::MakeSphere(Weapon->GetAttackRadius()), Params);
-
-	//맞지 않는 상태의 대상도 목록에 넣어 그 뒤의 대상을 가리지 않게 함
-	AYKPlayerCharacter* Target = Cast<AYKPlayerCharacter>(Hit.GetActor());
-	if (!Target)
-	{
-		return;
-	}
-	MeleeHitActors.Add(Target);
-	if (!Target->ReceiveMeleeHit())
+	AYKMeleeWeapon* Weapon = ExpectedWeapon.Get();
+	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None ||
+		!Weapon || GetCarriedItem() != Weapon || Weapon->ItemState != EYKItemState::Carried)
 	{
 		return;
 	}
 
-	const FString Message = FString::Printf(TEXT("[MeleeHit][Server] %s -> %s (%s)"),
-		*GetName(), *Target->GetName(), *Weapon->GetName());
-	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	ClientShowInteractLog(Message, FColor::Green);
-#endif
-}
-
-void AYKPlayerCharacter::StopMeleeHitWindow()
-{
-	GetWorldTimerManager().ClearTimer(MeleeHitTimer);
-	SwingingMeleeWeapon.Reset();
-	MeleeHitActors.Reset();
+	Weapon->Attack();
 }
 
 bool AYKPlayerCharacter::ReceiveMeleeHit()
@@ -382,8 +330,7 @@ bool AYKPlayerCharacter::ReceiveMeleeHit()
 		return false;
 	}
 
-	//피격 모션이 공격 모션을 끊으므로 아직 남은 내 타격 구간도 취소함
-	StopMeleeHitWindow();
+	GetWorldTimerManager().ClearTimer(MeleeHitTimer);
 	if (LightHitAnimation)
 	{
 		MC_PlayCombatAnimation(LightHitAnimation, 1.f);
@@ -398,7 +345,7 @@ void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* An
 		return;
 	}
 
-	//공격과 피격은 같은 슬롯을 사용해 가장 최근 동작으로 전환함
+	//서버가 고른 공격 클립을 상체 슬롯에서 재생함
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
 		AnimInstance->PlaySlotAnimationAsDynamicMontage(Animation, TEXT("DefaultSlot"), 0.05f, 0.08f, PlayRate);
