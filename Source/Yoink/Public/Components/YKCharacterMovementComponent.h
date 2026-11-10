@@ -74,7 +74,7 @@ private:
 
 	//일반 점프 속도에 곱하는 수직 배율
 	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.01"))
-	float WallJumpUpSpeedMultiplier = 1.4f;
+	float WallJumpUpSpeedMultiplier = 0.9f;
 
 	bool bWallJumpRequested = false;
 	bool bNearInputWall = false;

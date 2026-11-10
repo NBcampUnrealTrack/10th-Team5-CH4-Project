@@ -107,7 +107,7 @@ UYKCharacterMovementComponent::UYKCharacterMovementComponent()
 {
 	SetIsReplicatedByDefault(true);
 	GravityScale = 2.0f;
-	JumpZVelocity = 594.0f;
+	JumpZVelocity = 800.0f;
 }
 
 void UYKCharacterMovementComponent::SetSprintRequested(bool bRequested)
