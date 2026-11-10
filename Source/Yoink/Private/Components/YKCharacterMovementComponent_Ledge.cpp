@@ -45,10 +45,35 @@ bool UYKCharacterMovementComponent::FindLedgeTop(const FHitResult& Wall, FHitRes
 	FVector Probe = Wall.ImpactPoint - Outward * 8.0f;
 	Probe.Z = Center.Z;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKLedgeTop), false, CharacterOwner);
-	return GetWorld()->LineTraceSingleByChannel(Top, Probe + FVector::UpVector * HalfHeight,
-		Probe + FVector::UpVector * (HalfHeight * 0.1f), Capsule->GetCollisionObjectType(), Params,
-		FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()))
-		&& !Top.bStartPenetrating && Top.GetComponent() == Wall.GetComponent() && IsWalkable(Top);
+	const FVector ProbeStart = Probe + FVector::UpVector * HalfHeight;
+	if (!GetWorld()->LineTraceSingleByChannel(Top, ProbeStart, Probe + FVector::UpVector * (HalfHeight * 0.1f),
+		Capsule->GetCollisionObjectType(), Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()))
+		|| Top.bStartPenetrating || !IsWalkable(Top))
+	{
+		return false;
+	}
+	UPrimitiveComponent* TopComponent = Top.GetComponent();
+	if (!IsValid(TopComponent))
+	{
+		return false;
+	}
+	if (TopComponent == Wall.GetComponent())
+	{
+		return true;
+	}
+	if (TopComponent->GetCollisionObjectType() != ECC_WorldStatic)
+	{
+		return false;
+	}
+
+	//별도 덮개인 경우 벽 자체의 윗끝을 찾고, 그 자리에서 덮개의 충돌 형상이 맞닿는지 확인한다.
+	constexpr float SeamTolerance = 2.0f;
+	const FVector SeamStart = FVector(Wall.ImpactPoint.X, Wall.ImpactPoint.Y, ProbeStart.Z) - Outward * 1.0f;
+	const FVector SeamEnd(SeamStart.X, SeamStart.Y, Wall.ImpactPoint.Z - SeamTolerance);
+	FHitResult WallRim;
+	return Wall.GetComponent()->LineTraceComponent(WallRim, SeamStart, SeamEnd, Params)
+		&& !WallRim.bStartPenetrating && WallRim.ImpactNormal.Z > 0.0f
+		&& TopComponent->OverlapComponent(WallRim.ImpactPoint, FQuat::Identity, FCollisionShape::MakeSphere(SeamTolerance));
 }
 
 bool UYKCharacterMovementComponent::TryClimbLedge(const FHitResult& Wall, const FHitResult& Top)
@@ -100,8 +125,11 @@ bool UYKCharacterMovementComponent::TryClimbLedge(const FHitResult& Wall, const 
 	{
 		FindFloor(UpdatedComponent->GetComponentLocation(), Floor, false);
 	}
-	if (!Floor.IsWalkableFloor() || Floor.GetDistanceToFloor() > MaxStepHeight
-		|| Floor.HitResult.GetComponent() != Top.GetComponent())
+	//목표 지점은 잡은 턱의 윗면에서 찾되, 경계에서는 인접한 고정 바닥이 캡슐을 받칠 수 있다.
+	UPrimitiveComponent* LandingFloor = Floor.HitResult.GetComponent();
+	const bool bSupportedFloor = IsValid(LandingFloor) && (LandingFloor == Top.GetComponent()
+		|| LandingFloor->GetCollisionObjectType() == ECC_WorldStatic);
+	if (Hit.bBlockingHit || !Floor.IsWalkableFloor() || Floor.GetDistanceToFloor() > MaxStepHeight || !bSupportedFloor)
 	{
 		if (Hit.bBlockingHit)
 		{
@@ -111,10 +139,10 @@ bool UYKCharacterMovementComponent::TryClimbLedge(const FHitResult& Wall, const 
 		else
 		{
 			//착지 거부 조건이 겹칠 수 있어 각 검사 결과를 같은 줄에 기록함
-			UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] LandingRejected Walkable=%d FloorHit=%d NormalZ=%.3f Distance=%.2f MaxStep=%.2f TooFar=%d SameComponent=%d Edge=%s Floor=%s"),
+			UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] LandingRejected Walkable=%d FloorHit=%d NormalZ=%.3f Distance=%.2f MaxStep=%.2f TooFar=%d SupportedFloor=%d Edge=%s Floor=%s"),
 				Floor.IsWalkableFloor(), Floor.bBlockingHit, Floor.HitResult.ImpactNormal.Z,
 				Floor.GetDistanceToFloor(), MaxStepHeight, Floor.GetDistanceToFloor() > MaxStepHeight,
-				Floor.HitResult.GetComponent() == Top.GetComponent(), *GetPathNameSafe(Top.GetComponent()),
+				bSupportedFloor, *GetPathNameSafe(Top.GetComponent()),
 				*GetPathNameSafe(Floor.HitResult.GetComponent()));
 		}
 		Climb.RevertMove();
@@ -124,10 +152,11 @@ bool UYKCharacterMovementComponent::TryClimbLedge(const FHitResult& Wall, const 
 	Climb.RevertMove();
 	ClimbStart = Start;
 	ClimbEnd = Destination;
-	ClimbSupport = Landing.GetComponent();
+	ClimbSupport = LandingFloor;
 	ClimbElapsed = 0.0f;
 	SetMovementMode(MOVE_Custom, LedgeClimbMode);
-	UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] ClimbStarted"));
+	UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] ClimbStarted Edge=%s Floor=%s"),
+		*GetPathNameSafe(Top.GetComponent()), *GetPathNameSafe(LandingFloor));
 	return true;
 }
 
@@ -297,7 +326,7 @@ void UYKCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iterations
 		{
 			AdvanceCornerTurn(DeltaTime);
 		}
-		else if (!FMath::IsNearlyZero(Side) && LedgeShimmySpeed > 0.0f && !TryStartCornerTurn(Side))
+		else if (FMath::Abs(Side) > 0.1f && LedgeShimmySpeed > 0.0f && !TryStartCornerTurn(Side))
 		{
 			MoveAlongLedge(Side * LedgeShimmySpeed * DeltaTime);
 		}

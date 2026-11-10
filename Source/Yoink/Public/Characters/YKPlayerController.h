@@ -40,6 +40,7 @@ private:
 
 	//시점의 좌우 방향을 기준으로 소유한 폰에 이동 입력을 전달함
 	void Move(const FInputActionValue& Value);
+	void StopMove();
 
 	//마우스의 두 축 값을 컨트롤러 시점 회전에 전달함
 	void Look(const FInputActionValue& Value);

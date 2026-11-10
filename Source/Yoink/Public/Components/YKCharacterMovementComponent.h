@@ -18,6 +18,7 @@ public:
 	void SetSprintRequested(bool bRequested);
 	bool IsSprintRequested() const;
 	void RequestWallJump();
+	void UpdateLedgeInput(const FVector2D& Axes, const FVector& CameraForward, const FVector& CameraRight);
 
 	UFUNCTION(BlueprintPure, Category = "Wall Movement")
 	bool IsLedgeHanging() const;
@@ -76,9 +77,19 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.01"))
 	float WallJumpUpSpeedMultiplier = 0.9f;
 
+	//0이면 정점·하강 중에만, 양수이면 그 속도 이하의 상승 중에도 턱을 잡는다.
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
+	float MaxGrabRiseSpeed = 100.0f;
+
+	FVector2D HeldInputSigns = FVector2D::ZeroVector;
+	FVector2D ReleaseInputAxis = FVector2D::ZeroVector;
+	bool bWantsLedgeRelease = false;
 	bool bWallJumpRequested = false;
 	bool bNearInputWall = false;
 	bool bTouchingInputWall = false;
+
+	//로컬 진단용으로 직전 턱 잡기 결과만 보관함
+	FName LastLedgeGrabReason = NAME_None;
 
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
