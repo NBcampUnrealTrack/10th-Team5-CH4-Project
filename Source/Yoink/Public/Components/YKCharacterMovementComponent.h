@@ -34,6 +34,15 @@ private:
 	bool FindLedgeTop(const FHitResult& Wall, FHitResult& Top) const;
 	bool TryClimbLedge(const FHitResult& Wall, const FHitResult& Top);
 	void AdvanceLedgeClimb(float DeltaTime);
+	bool MoveAlongLedge(float Distance);
+	bool TryStartCornerTurn(float Side);
+	void AdvanceCornerTurn(float DeltaTime);
+	float CornerElapsed = 0.0f;
+	float CornerTravel = 0.0f;
+
+	//초반에는 잠시 손을 고정하고, 옆면에 가까워지면 다시 감속함
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.1", Units = "s"))
+	float LedgeCornerDuration = 0.45f;
 	FVector ClimbStart = FVector::ZeroVector;
 	FVector ClimbEnd = FVector::ZeroVector;
 	float ClimbElapsed = 0.0f;
@@ -41,6 +50,11 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.10", Units = "s"))
 	float LedgeClimbDuration = 0.45f;
+
+	//매달린 채 턱을 따라 이동하는 속도(cm/s)
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
+	float LedgeShimmySpeed = 80.0f;
+
 	virtual void PhysCustom(float DeltaTime, int32 Iterations) override;
 	virtual void PhysicsRotation(float DeltaTime) override;
 	virtual FVector NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const override;

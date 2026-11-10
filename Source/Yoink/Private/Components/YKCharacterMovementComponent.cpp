@@ -12,6 +12,7 @@ namespace
 {
 	constexpr uint8 LedgeHangMode = 1;
 	constexpr uint8 LedgeClimbMode = 2;
+	constexpr uint8 LedgeCornerMode = 3;
 }
 
 //달리기 입력을 이동 기록에 보존해 서버 전달과 보정 후 재실행에 사용함
@@ -24,6 +25,7 @@ public:
 		bSavedWantsToSprint = false;
 		bSavedWallJump = false;
 		bSavedClimbing = false;
+		bSavedTurning = false;
 		SavedSupport.Reset();
 	}
 
@@ -37,7 +39,7 @@ public:
 	{
 		//누르기/떼기 경계의 이동을 합치면 입력 전환 시점이 사라지므로 분리함
 		const FYKSavedMove* OtherMove = static_cast<const FYKSavedMove*>(NewMove.Get());
-		return !bSavedClimbing && !OtherMove->bSavedClimbing && !bSavedWallJump && !OtherMove->bSavedWallJump && bSavedWantsToSprint == OtherMove->bSavedWantsToSprint
+		return !bSavedTurning && !OtherMove->bSavedTurning && !bSavedClimbing && !OtherMove->bSavedClimbing && !bSavedWallJump && !OtherMove->bSavedWallJump && bSavedWantsToSprint == OtherMove->bSavedWantsToSprint
 			&& FSavedMove_Character::CanCombineWith(NewMove, InCharacter, MaxDelta);
 	}
 
@@ -48,6 +50,12 @@ public:
 		bSavedWantsToSprint = Movement->IsSprintRequested();
 		bSavedWallJump = Movement->bWallJumpRequested;
 		bSavedClimbing = Movement->IsLedgeClimbing();
+		bSavedTurning = Movement->MovementMode == MOVE_Custom && Movement->CustomMovementMode == LedgeCornerMode;
+		if (bSavedTurning)
+		{
+			SavedCornerElapsed = Movement->CornerElapsed;
+			SavedCornerTravel = Movement->CornerTravel;
+		}
 		if (bSavedClimbing)
 		{
 			SavedStart = Movement->ClimbStart;
@@ -64,6 +72,11 @@ public:
 		Movement->SetSprintRequested(bSavedWantsToSprint);
 		Movement->bWallJumpRequested = bSavedWallJump;
 		//서버 보정 뒤에도 해당 이동이 시작된 시점의 등반 경로와 진행 시간을 사용함
+		if (bSavedTurning && Movement->MovementMode == MOVE_Custom && Movement->CustomMovementMode == LedgeCornerMode)
+		{
+			Movement->CornerElapsed = SavedCornerElapsed;
+			Movement->CornerTravel = SavedCornerTravel;
+		}
 		if (bSavedClimbing && Movement->IsLedgeClimbing())
 		{
 			Movement->ClimbStart = SavedStart;
@@ -77,6 +90,9 @@ private:
 	bool bSavedWantsToSprint = false;
 	bool bSavedWallJump = false;
 	bool bSavedClimbing = false;
+	bool bSavedTurning = false;
+	float SavedCornerElapsed = 0.0f;
+	float SavedCornerTravel = 0.0f;
 	FVector SavedStart = FVector::ZeroVector;
 	FVector SavedEnd = FVector::ZeroVector;
 	float SavedElapsed = 0.0f;
@@ -144,7 +160,7 @@ void UYKCharacterMovementComponent::RequestWallJump()
 
 bool UYKCharacterMovementComponent::IsLedgeHanging() const
 {
-	return MovementMode == MOVE_Custom && CustomMovementMode == LedgeHangMode;
+	return MovementMode == MOVE_Custom && (CustomMovementMode == LedgeHangMode || CustomMovementMode == LedgeCornerMode);
 }
 
 bool UYKCharacterMovementComponent::IsLedgeClimbing() const
@@ -169,7 +185,7 @@ bool UYKCharacterMovementComponent::FindInputWall(const FVector& Direction, FHit
 		Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()));
 	return bHit && !Hit.bStartPenetrating && Hit.GetComponent()
 		&& Hit.GetComponent()->GetCollisionObjectType() == ECC_WorldStatic
-		&& FMath::Abs(Hit.ImpactNormal.Z) <= 0.2f && FVector::DotProduct(Direction, Hit.ImpactNormal) < -0.5f;
+		&& FMath::Abs(Hit.ImpactNormal.Z) <= 0.2f && FVector::DotProduct(Direction, IsLedgeHanging() ? Hit.Normal : Hit.ImpactNormal) < -0.5f;
 }
 
 bool UYKCharacterMovementComponent::FindLedgeTop(const FHitResult& Wall, FHitResult& Top) const
@@ -178,7 +194,9 @@ bool UYKCharacterMovementComponent::FindLedgeTop(const FHitResult& Wall, FHitRes
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
 	const FVector Center = UpdatedComponent->GetComponentLocation();
 	//벽 안쪽 가장자리에서 아래로 검사해 허리와 머리 사이에 잡을 수 있는 윗면이 있는지 확인함
-	FVector Probe = Wall.ImpactPoint - Wall.ImpactNormal.GetSafeNormal2D() * 8.0f;
+	//바깥 코너에서는 구 중심에서 접점 쪽으로 들어가야 윗면 안쪽을 검사할 수 있음
+	const FVector Outward = IsLedgeHanging() ? Wall.Normal.GetSafeNormal2D() : Wall.ImpactNormal.GetSafeNormal2D();
+	FVector Probe = Wall.ImpactPoint - Outward * 8.0f;
 	Probe.Z = Center.Z;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKLedgeTop), false, CharacterOwner);
 	return GetWorld()->LineTraceSingleByChannel(Top, Probe + FVector::UpVector * HalfHeight,
@@ -239,9 +257,20 @@ bool UYKCharacterMovementComponent::TryClimbLedge(const FHitResult& Wall, const 
 	if (!Floor.IsWalkableFloor() || Floor.GetDistanceToFloor() > MaxStepHeight
 		|| Floor.HitResult.GetComponent() != Top.GetComponent())
 	{
-		UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] %s Hit=%s Floor=%s"),
-			bBlockedAbove ? TEXT("BlockedAbove") : (Hit.bBlockingHit ? TEXT("BlockedInward") : TEXT("NoWalkableFloor")),
-			*GetNameSafe(Hit.GetComponent()), *GetNameSafe(Floor.HitResult.GetComponent()));
+		if (Hit.bBlockingHit)
+		{
+			UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] %s Hit=%s"),
+				bBlockedAbove ? TEXT("BlockedAbove") : TEXT("BlockedInward"), *GetPathNameSafe(Hit.GetComponent()));
+		}
+		else
+		{
+			//착지 거부 조건이 겹칠 수 있어 각 검사 결과를 같은 줄에 기록함
+			UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] LandingRejected Walkable=%d FloorHit=%d NormalZ=%.3f Distance=%.2f MaxStep=%.2f TooFar=%d SameComponent=%d Edge=%s Floor=%s"),
+				Floor.IsWalkableFloor(), Floor.bBlockingHit, Floor.HitResult.ImpactNormal.Z,
+				Floor.GetDistanceToFloor(), MaxStepHeight, Floor.GetDistanceToFloor() > MaxStepHeight,
+				Floor.HitResult.GetComponent() == Top.GetComponent(), *GetPathNameSafe(Top.GetComponent()),
+				*GetPathNameSafe(Floor.HitResult.GetComponent()));
+		}
 		Climb.RevertMove();
 		return false;
 	}
@@ -302,6 +331,107 @@ void UYKCharacterMovementComponent::AdvanceLedgeClimb(float DeltaTime)
 	}
 }
 
+bool UYKCharacterMovementComponent::TryStartCornerTurn(float Side)
+{
+	const FVector Facing = UpdatedComponent->GetForwardVector().GetSafeNormal2D();
+	const FVector Along = UpdatedComponent->GetRightVector().GetSafeNormal2D() * FMath::Sign(Side);
+	FHitResult Wall, Adjacent;
+	if (!FindInputWall(Facing, Wall))
+	{
+		return false;
+	}
+
+	//현재 면의 끝에서만 옆면을 짧게 역추적한다. 평평한 벽에서는 턴을 시작하지 않는다.
+	const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+	const FVector Probe = Wall.ImpactPoint + Facing * 8.0f + Along * 8.0f;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKLedgeCorner), false, CharacterOwner);
+	if (!GetWorld()->LineTraceSingleByChannel(Adjacent, Probe, Probe - Along * 16.0f,
+		Capsule->GetCollisionObjectType(), Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()))
+		|| Adjacent.bStartPenetrating || !Adjacent.GetComponent() || Adjacent.GetComponent()->GetCollisionObjectType() != ECC_WorldStatic
+		|| FVector::DotProduct(Adjacent.ImpactNormal, Along) < 0.95f)
+	{
+		return false;
+	}
+
+	//직각 모서리까지 남은 거리와 캡슐 중심이 돌아가는 사분원 길이, 옆면 안착 여유를 합산한다.
+	const float Radius = FVector::Dist2D(UpdatedComponent->GetComponentLocation(), Wall.ImpactPoint);
+	const float ToEdge = FVector::DotProduct(Adjacent.ImpactPoint - Wall.ImpactPoint, Along);
+	CornerTravel = FMath::Sign(Side) * (FMath::Max(0.0f, ToEdge) + HALF_PI * Radius + 8.0f);
+	CornerElapsed = 0.0f;
+	SetMovementMode(MOVE_Custom, LedgeCornerMode);
+	return true;
+}
+
+bool UYKCharacterMovementComponent::MoveAlongLedge(float Distance)
+{
+	const FVector Facing = UpdatedComponent->GetForwardVector().GetSafeNormal2D();
+	FHitResult Wall, OldTop, NewTop, Hit;
+	if (!FindInputWall(Facing, Wall) || !FindLedgeTop(Wall, OldTop))
+	{
+		return false;
+	}
+
+	//이동한 자리에서도 손을 걸 수 있어야 한다. 턱이 끊기면 직전 위치에 머문다.
+	const float PreviousGap = Wall.Distance;
+	const FQuat Rotation = UpdatedComponent->GetComponentQuat();
+	FScopedMovementUpdate Shimmy(UpdatedComponent, EScopedUpdate::DeferredUpdates);
+	MoveUpdatedComponent(UpdatedComponent->GetRightVector().GetSafeNormal2D() * Distance, Rotation, true, &Hit);
+	if (Hit.bStartPenetrating || !FindInputWall(Facing, Wall) || Wall.Distance > 7.0f || !FindLedgeTop(Wall, NewTop))
+	{
+		Shimmy.RevertMove();
+		return false;
+	}
+
+	//구 스윕의 접촉 방향은 바깥 코너를 돌 때 두 벽 사이에서 연속적으로 바뀐다.
+	//새 접선으로 다음 옆걸음을 이어가고, 직선으로 내디딘 만큼 벌어진 틈만 되돌린다.
+	const FVector NextFacing = -Wall.Normal.GetSafeNormal2D();
+	const FQuat NextRotation = NextFacing.Rotation().Quaternion();
+	const float GapCorrection = FMath::Max(0.0f, Wall.Distance - PreviousGap);
+	MoveUpdatedComponent(NextFacing * GapCorrection, NextRotation, true, &Hit);
+	if (Hit.bStartPenetrating || !FindInputWall(NextFacing, Wall) || Wall.Distance > 7.0f || !FindLedgeTop(Wall, NewTop))
+	{
+		Shimmy.RevertMove();
+		return false;
+	}
+
+	//경사진 윗면에서는 손과 턱의 높이 차이를 유지한다.
+	const float HeightChange = NewTop.ImpactPoint.Z - OldTop.ImpactPoint.Z;
+	if (!FMath::IsNearlyZero(HeightChange))
+	{
+		MoveUpdatedComponent(FVector::UpVector * HeightChange, NextRotation, true, &Hit);
+		if (Hit.bBlockingHit)
+		{
+			Shimmy.RevertMove();
+			return false;
+		}
+	}
+	return true;
+}
+
+void UYKCharacterMovementComponent::AdvanceCornerTurn(float DeltaTime)
+{
+	const float Duration = FMath::Max(0.1f, LedgeCornerDuration);
+	const float Before = FMath::SmoothStep(0.18f, 1.0f, CornerElapsed / Duration);
+	CornerElapsed = FMath::Min(CornerElapsed + DeltaTime, Duration);
+	const float After = FMath::SmoothStep(0.18f, 1.0f, CornerElapsed / Duration);
+	const float Distance = CornerTravel * (After - Before);
+
+	//낮은 프레임률에서도 매 구간의 벽과 윗면을 검사해 빈 공간을 건너뛰지 않는다.
+	const int32 Steps = FMath::CeilToInt(FMath::Abs(Distance) / 2.0f);
+	for (int32 Step = 0; Step < Steps; ++Step)
+	{
+		if (!MoveAlongLedge(Distance / Steps))
+		{
+			SetMovementMode(MOVE_Custom, LedgeHangMode);
+			return;
+		}
+	}
+	if (CornerElapsed >= Duration)
+	{
+		SetMovementMode(MOVE_Custom, LedgeHangMode);
+	}
+}
+
 void UYKCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iterations)
 {
 	if (IsLedgeClimbing())
@@ -311,7 +441,21 @@ void UYKCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iterations
 	}
 	if (IsLedgeHanging())
 	{
-		Velocity = FVector::ZeroVector;
+		if (CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy || DeltaTime < MIN_TICK_TIME)
+		{
+			return;
+		}
+		const FVector Start = UpdatedComponent->GetComponentLocation();
+		const float Side = FVector::DotProduct(Acceleration.GetSafeNormal2D(), UpdatedComponent->GetRightVector());
+		if (CustomMovementMode == LedgeCornerMode)
+		{
+			AdvanceCornerTurn(DeltaTime);
+		}
+		else if (!FMath::IsNearlyZero(Side) && LedgeShimmySpeed > 0.0f && !TryStartCornerTurn(Side))
+		{
+			MoveAlongLedge(Side * LedgeShimmySpeed * DeltaTime);
+		}
+		Velocity = (UpdatedComponent->GetComponentLocation() - Start) / DeltaTime;
 		return;
 	}
 	Super::PhysCustom(DeltaTime, Iterations);
@@ -369,7 +513,7 @@ void UYKCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float Del
 		{
 			SetMovementMode(MOVE_Falling);
 		}
-		else if (bWallJumpRequested)
+		else if (bWallJumpRequested && CustomMovementMode == LedgeHangMode)
 		{
 			TryClimbLedge(WallHit, Top);
 		}

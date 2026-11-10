@@ -254,6 +254,22 @@ void AYKPlayerController::Move(const FInputActionValue& Value)
 
 	//Pitch를 제외해 위아래를 바라봐도 지면 기준 방향으로 이동함
 	const FVector2D MovementInput = Value.Get<FVector2D>();
+	const AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(ControlledPawn);
+	const auto* Movement = PlayerCharacter ? Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()) : nullptr;
+	if (Movement && Movement->IsLedgeHanging())
+	{
+		//매달린 동안에는 잡은 벽이 입력 기준이다. 뒤 입력은 손 놓기를 우선한다.
+		if (MovementInput.Y < -0.1f)
+		{
+			ControlledPawn->AddMovementInput(-ControlledPawn->GetActorForwardVector());
+		}
+		else if (FMath::Abs(MovementInput.X) > 0.1f)
+		{
+			ControlledPawn->AddMovementInput(ControlledPawn->GetActorRightVector(), FMath::Sign(MovementInput.X));
+		}
+		return;
+	}
+
 	const FRotator YawRotation(0.0f, GetControlRotation().Yaw, 0.0f);
 	const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
 	const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
