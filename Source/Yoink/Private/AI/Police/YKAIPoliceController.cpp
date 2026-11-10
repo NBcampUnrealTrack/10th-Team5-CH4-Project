@@ -1,14 +1,18 @@
 #include "AI/Police/YKAIPoliceController.h"
 
-#include "AI/Base/YKAIPatrolComponent.h"
 #include "BehaviorTree/BehaviorTree.h"
+#include "BehaviorTree/BlackboardComponent.h"
 #include "BehaviorTree/BlackboardData.h"
 #include "Characters/YKPlayerCharacter.h"
+#include "Components/YKStatusEffectComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Perception/AIPerceptionComponent.h"
+#include "Perception/AISenseConfig_Hearing.h"
 #include "Perception/AISenseConfig_Sight.h"
+#include "Perception/AISense_Hearing.h"
 #include "Perception/AISense_Sight.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogYKAIPolice, Log, All);
@@ -18,16 +22,49 @@ AYKAIPoliceController::AYKAIPoliceController()
 	UAIPerceptionComponent* SightPerception = CreateDefaultSubobject<UAIPerceptionComponent>(TEXT("AIPerception"));
 	UAISenseConfig_Sight* SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(TEXT("SightConfig"));
 
-	//시험용 시야 값임. BP의 AIPerception에서 조정할 수 있음
-	SightConfig->SightRadius = 1500.0f;
-	SightConfig->LoseSightRadius = 1800.0f;
-	SightConfig->PeripheralVisionAngleDegrees = 60.0f;
+	//시작값임. 빙의하면 경찰 캐릭터의 낮밤 시야 값으로 바뀜
+	SightConfig->SightRadius = 2000.0f;
+	SightConfig->LoseSightRadius = 2200.0f;
+	SightConfig->PeripheralVisionAngleDegrees = 75.0f;
 	//팀 설정이 없어서 플레이어가 Neutral로 분류됨
 	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;
 
+	UAISenseConfig_Hearing* HearingConfig = CreateDefaultSubobject<UAISenseConfig_Hearing>(TEXT("HearingConfig"));
+	//시험용 값임. 벽 너머와 등 뒤의 소리도 이 거리 안이면 들음. 단위는 cm임
+	HearingConfig->HearingRange = 1000.0f;
+	//소리는 순간 이벤트라 1초 뒤 잊게 함. 기본값이면 계속 들린 상태로 남음
+	HearingConfig->SetMaxAge(1.0f);
+	HearingConfig->DetectionByAffiliation.bDetectNeutrals = true;
+	//소리는 팀 ID끼리 비교함. 경찰과 플레이어가 둘 다 NoTeam이면 Friendly로 판정돼서 같이 켬
+	HearingConfig->DetectionByAffiliation.bDetectFriendlies = true;
+
 	SightPerception->ConfigureSense(*SightConfig);
+	SightPerception->ConfigureSense(*HearingConfig);
 	SightPerception->SetDominantSense(SightConfig->GetSenseImplementation());
 	SetPerceptionComponent(*SightPerception);
+}
+
+void AYKAIPoliceController::SetSight(float SightRadius, float SightAngle)
+{
+	UAIPerceptionComponent* SightPerception = GetAIPerceptionComponent();
+	UAISenseConfig_Sight* SightConfig = SightPerception ? SightPerception->GetSenseConfig<UAISenseConfig_Sight>() : nullptr;
+	if (!SightConfig)
+	{
+		return;
+	}
+
+	SightConfig->SightRadius = SightRadius;
+	//놓치는 거리는 찾는 거리보다 길어야 경계에서 깜빡이지 않음
+	SightConfig->LoseSightRadius = SightRadius + 200.0f;
+	SightConfig->PeripheralVisionAngleDegrees = SightAngle;
+	//값을 바꾼 뒤 다시 등록해야 감지 시스템에 반영됨
+	SightPerception->ConfigureSense(*SightConfig);
+}
+
+bool AYKAIPoliceController::CanTarget(const AActor* Actor)
+{
+	const UYKStatusEffectComponent* StatusEffectComponent = Actor ? Actor->FindComponentByClass<UYKStatusEffectComponent>() : nullptr;
+	return StatusEffectComponent && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None;
 }
 
 AActor* AYKAIPoliceController::FindNearestDetectedPlayer() const
@@ -42,19 +79,22 @@ AActor* AYKAIPoliceController::FindNearestDetectedPlayer() const
 	TArray<AActor*> SeenActors;
 	SightPerception->GetCurrentlyPerceivedActors(UAISense_Sight::StaticClass(), SeenActors);
 
+	TArray<AActor*> HeardActors;
+	SightPerception->GetCurrentlyPerceivedActors(UAISense_Hearing::StaticClass(), HeardActors);
+
 	AActor* NearestPlayer = nullptr;
 	float NearestDistanceSquared = TNumericLimits<float>::Max();
 	for (FConstPlayerControllerIterator Iterator = GetWorld()->GetPlayerControllerIterator(); Iterator; ++Iterator)
 	{
 		const APlayerController* PlayerController = Iterator->Get();
 		AYKPlayerCharacter* PlayerCharacter = PlayerController ? Cast<AYKPlayerCharacter>(PlayerController->GetPawn()) : nullptr;
-		if (!PlayerCharacter)
+		if (!CanTarget(PlayerCharacter) || IsTargetedByOtherPolice(PlayerCharacter))
 		{
 			continue;
 		}
 
 		const float DistanceSquared = FVector::DistSquared(ControlledPawn->GetActorLocation(), PlayerCharacter->GetActorLocation());
-		const bool bDetected = SeenActors.Contains(PlayerCharacter) || DistanceSquared <= FMath::Square(DetectionRadius);
+		const bool bDetected = SeenActors.Contains(PlayerCharacter) || HeardActors.Contains(PlayerCharacter) || DistanceSquared <= FMath::Square(DetectionRadius);
 		if (bDetected && DistanceSquared < NearestDistanceSquared)
 		{
 			NearestPlayer = PlayerCharacter;
@@ -63,6 +103,20 @@ AActor* AYKAIPoliceController::FindNearestDetectedPlayer() const
 	}
 
 	return NearestPlayer;
+}
+
+bool AYKAIPoliceController::IsTargetedByOtherPolice(const AActor* Actor) const
+{
+	for (TActorIterator<AYKAIPoliceController> Iterator(GetWorld()); Iterator; ++Iterator)
+	{
+		const UBlackboardComponent* OtherBlackboard = *Iterator != this ? Iterator->GetBlackboardComponent() : nullptr;
+		if (OtherBlackboard && OtherBlackboard->GetValueAsObject(TEXT("TargetActor")) == Actor)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void AYKAIPoliceController::OnPossess(APawn* InPawn)
@@ -74,20 +128,12 @@ void AYKAIPoliceController::OnPossess(APawn* InPawn)
 		return;
 	}
 
-	UYKAIPatrolComponent* PatrolComponent = InPawn->FindComponentByClass<UYKAIPatrolComponent>();
-	if (!IsValid(PatrolComponent))
-	{
-		UE_LOG(LogYKAIPolice, Warning, TEXT("Police pawn needs a YKAIPatrolComponent."));
-		return;
-	}
-
 	if (!IsValid(BehaviorTreeAsset) || !IsValid(BehaviorTreeAsset->BlackboardAsset))
 	{
 		UE_LOG(LogYKAIPolice, Warning, TEXT("Police controller needs a Behavior Tree with a Blackboard asset."));
 		return;
 	}
 
-	PatrolComponent->ResetPatrolRoute();
 	//RunBehaviorTree가 트리에 연결된 Blackboard 컴포넌트도 준비함
 	if (!RunBehaviorTree(BehaviorTreeAsset))
 	{

@@ -28,9 +28,9 @@ protected:
 private:
 	//이 거리 밖이면서 시야 밖이어야 숨은 시간이 쌓임. DetectionRadius보다 길어야 함. 단위는 cm임
 	UPROPERTY(EditAnywhere, Category = "Police|Target", meta = (ClampMin = "0.0"))
-	float ReleaseDistance = 1500.0f;
+	float ReleaseDistance = 600.0f;
 
 	//숨은 상태가 이 시간만큼 이어지면 대상을 해제함. 단위는 초임
 	UPROPERTY(EditAnywhere, Category = "Police|Target", meta = (ClampMin = "0.0"))
-	float HiddenTimeToRelease = 3.0f;
+	float HiddenTimeToRelease = 1.5f;
 };
