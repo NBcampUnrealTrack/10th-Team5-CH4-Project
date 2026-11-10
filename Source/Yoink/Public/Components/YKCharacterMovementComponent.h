@@ -30,6 +30,11 @@ public:
 
 private:
 	friend class FYKSavedMove;
+	static constexpr uint8 LedgeHangMode = 1;
+	static constexpr uint8 LedgeClimbMode = 2;
+	static constexpr uint8 LedgeCornerMode = 3;
+
+
 	bool FindInputWall(const FVector& Direction, FHitResult& Hit) const;
 	bool FindLedgeTop(const FHitResult& Wall, FHitResult& Top) const;
 	bool TryClimbLedge(const FHitResult& Wall, const FHitResult& Top);
