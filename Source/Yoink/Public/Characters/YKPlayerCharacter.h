@@ -5,8 +5,10 @@
 #include "YKPlayerCharacter.generated.h"
 
 class AHUD;
+class UAnimSequence;
 class UCanvas;
 class AYKBaseItem;
+class AYKMeleeWeapon;
 class UCameraComponent;
 class USpringArmComponent;
 class UYKCarryComponent;
@@ -37,6 +39,9 @@ public:
 	UFUNCTION(Server, Reliable)
 	void CTS_Interact();
 
+	//서버에서 호출함. 근접 공격에 맞았을 때의 반응을 피격자 쪽에서 처리하고, 맞았으면 true를 돌려줌
+	bool ReceiveMeleeHit();
+
 private:
 	UFUNCTION(Client, Unreliable)
 	void ClientShowInteractLog(const FString& Message, FColor Color);
@@ -66,9 +71,52 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UYKOcclusionComponent> OcclusionComponent;
 
-	//현재는 공격 요청 수신만 확인하며 피해·애니메이션은 후속 연결함
+	//서버가 장착 무기와 캐릭터 상태를 확인하고 공격을 처리함
 	UFUNCTION(Server, Reliable)
 	void CTS_Attack();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimSequence> SwordAttackAnimation;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimSequence> SwordSlashAnimation;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimSequence> LightHitAnimation;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation", meta = (ClampMin = "0.1"))
+	float MeleePlayRate = 0.8f;
+
+	//클립 길이 대비 타격 판정 구간임. 오른손이 빠르게 휘둘러지는 동안 반복해서 판정함
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Timing", meta = (ClampMin = "0.01", ClampMax = "0.99"))
+	float SwordAttackHitStartFraction = 0.4f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Timing", meta = (ClampMin = "0.01", ClampMax = "0.99"))
+	float SwordAttackHitEndFraction = 0.55f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Timing", meta = (ClampMin = "0.01", ClampMax = "0.99"))
+	float SwordSlashHitStartFraction = 0.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Timing", meta = (ClampMin = "0.01", ClampMax = "0.99"))
+	float SwordSlashHitEndFraction = 0.45f;
+
+	//타격 구간 동안 전방을 다시 훑는 간격임. 단위는 초임
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Timing", meta = (ClampMin = "0.01", Units = "s"))
+	float MeleeHitCheckInterval = 1.0f / 30.0f;
+
+	double NextMeleeAttackTime = 0.0;
+	double MeleeHitWindowEndTime = 0.0;
+	FTimerHandle MeleeHitTimer;
+	TWeakObjectPtr<AYKMeleeWeapon> SwingingMeleeWeapon;
+
+	//한 번 휘두르는 동안 이미 맞은 대상임. 같은 대상을 두 번 맞히지 않음
+	TArray<TWeakObjectPtr<AActor>> MeleeHitActors;
+
+	void CheckMeleeHit();
+	void StopMeleeHitWindow();
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MC_PlayCombatAnimation(UAnimSequence* Animation, float PlayRate);
 
 	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
