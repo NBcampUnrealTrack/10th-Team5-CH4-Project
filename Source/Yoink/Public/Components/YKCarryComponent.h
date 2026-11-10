@@ -33,6 +33,8 @@ public:
 	AYKBaseItem* GetCarriedItem() const;
 
 	bool IsCarrying() const;
+	float GetGroundSpeedMultiplier(float ItemSpeedMultiplier) const;
+	bool AllowsWallJump() const;
 
 	//아이템을 붙이는 캐릭터 메시 소켓 이름을 돌려줌
 	FName GetCarrySocketName(const AYKBaseItem* Item) const;

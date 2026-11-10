@@ -120,6 +120,17 @@ bool UYKCarryComponent::IsCarrying() const
 	return IsValid(CarriedItem);
 }
 
+float UYKCarryComponent::GetGroundSpeedMultiplier(float ItemSpeedMultiplier) const
+{
+	return IsCarrying() && !CarriedItem->IsA<AYKBaseWeapon>() ? ItemSpeedMultiplier : 1.0f;
+}
+
+bool UYKCarryComponent::AllowsWallJump() const
+{
+	//무기도 손에 든 아이템이므로 빈손일 때만 벽점프를 허용함
+	return GetCarriedItem() == nullptr;
+}
+
 FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 {
 	return IsValid(Item) && Item->IsA<AYKBaseWeapon>() ? WeaponSocketName : CarrySocketName;
