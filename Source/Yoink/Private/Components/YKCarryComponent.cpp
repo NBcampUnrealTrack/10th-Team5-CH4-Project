@@ -1,4 +1,4 @@
-#include "Components/YKCarryComponent.h"
+﻿#include "Components/YKCarryComponent.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -36,7 +36,7 @@ namespace
 	//낙하한 아이템만 검사하며, 떨어뜨린 캐릭터가 사라져도 아이템이 멈출 때까지 확인함
 	void CheckDroppedItemRest(AYKBaseItem* Item)
 	{
-		if (!IsValid(Item) || !Item->HasAuthority() || Item->ItemState != EItemState::Dropped ||
+		if (!IsValid(Item) || !Item->HasAuthority() || Item->ItemState != EYKItemState::Dropped ||
 			!IsValid(Item->ItemMesh) || !Item->ItemMesh->IsSimulatingPhysics())
 		{
 			return;
@@ -298,7 +298,7 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 	}
 
 	//이미 반납한 아이템을 다시 옮기지 않도록 이 캐릭터가 아직 들고 있는지 확인함
-	if (Item->GetAttachParentActor() == Character && Item->ItemState == EItemState::Carried)
+	if (Item->GetAttachParentActor() == Character && Item->ItemState == EYKItemState::Carried)
 	{
 		const bool bFall = Reason == EYKItemReleaseReason::Ragdoll;
 		FTransform Destination = Item->GetActorTransform();
