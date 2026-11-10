@@ -4,6 +4,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "YKCharacterMovementComponent.generated.h"
 
+class UYKCarryComponent;
 class UYKStaminaComponent;
 
 //기본 이동 기능을 유지하면서 달리기 입력과 속도 판정을 확장함
@@ -31,6 +32,15 @@ public:
 
 private:
 	friend class FYKSavedMove;
+	struct FLedgeMove;
+	void UpdateWallAndLedgeMovement();
+	void UpdateWallContact(FLedgeMove& Move);
+	void UpdateHanging(FLedgeMove& Move);
+	void TryWallJumpOrGrab(FLedgeMove& Move);
+	void LogLedgeGrab(const FLedgeMove& Move);
+	void LogLedgeRelease(const FLedgeMove& Move, const TCHAR* ReleaseReason) const;
+	void UpdateSprintState();
+
 	static constexpr uint8 LedgeHangMode = 1;
 	static constexpr uint8 LedgeClimbMode = 2;
 	static constexpr uint8 LedgeCornerMode = 3;
@@ -81,6 +91,16 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
 	float MaxGrabRiseSpeed = 100.0f;
 
+	//턱 진입과 옆이동에서 같은 벽 접촉 거리를 사용함
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", Units = "cm"))
+	float WallContactDistance = 7.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", ClampMax = "1"))
+	float MinAirControlNearWall = 0.65f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", ClampMax = "1"))
+	double LedgeReleaseMinDot = 0.4;
+
 	FVector2D HeldInputSigns = FVector2D::ZeroVector;
 	FVector2D ReleaseInputAxis = FVector2D::ZeroVector;
 	bool bWantsLedgeRelease = false;
@@ -102,6 +122,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UYKStaminaComponent> StaminaComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UYKCarryComponent> CarryComponent;
 
 	//기존 MaxWalkSpeed에 곱하며 단위는 배율임
 	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "1.0"))

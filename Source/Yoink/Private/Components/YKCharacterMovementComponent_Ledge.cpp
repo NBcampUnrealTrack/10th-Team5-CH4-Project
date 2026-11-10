@@ -251,7 +251,7 @@ bool UYKCharacterMovementComponent::MoveAlongLedge(float Distance)
 	const FQuat Rotation = UpdatedComponent->GetComponentQuat();
 	FScopedMovementUpdate Shimmy(UpdatedComponent, EScopedUpdate::DeferredUpdates);
 	MoveUpdatedComponent(UpdatedComponent->GetRightVector().GetSafeNormal2D() * Distance, Rotation, true, &Hit);
-	if (Hit.bStartPenetrating || !FindInputWall(Facing, Wall) || Wall.Distance > 7.0f || !FindLedgeTop(Wall, NewTop))
+	if (Hit.bStartPenetrating || !FindInputWall(Facing, Wall) || Wall.Distance > WallContactDistance || !FindLedgeTop(Wall, NewTop))
 	{
 		Shimmy.RevertMove();
 		return false;
@@ -263,7 +263,7 @@ bool UYKCharacterMovementComponent::MoveAlongLedge(float Distance)
 	const FQuat NextRotation = NextFacing.Rotation().Quaternion();
 	const float GapCorrection = FMath::Max(0.0f, Wall.Distance - PreviousGap);
 	MoveUpdatedComponent(NextFacing * GapCorrection, NextRotation, true, &Hit);
-	if (Hit.bStartPenetrating || !FindInputWall(NextFacing, Wall) || Wall.Distance > 7.0f || !FindLedgeTop(Wall, NewTop))
+	if (Hit.bStartPenetrating || !FindInputWall(NextFacing, Wall) || Wall.Distance > WallContactDistance || !FindLedgeTop(Wall, NewTop))
 	{
 		Shimmy.RevertMove();
 		return false;
