@@ -4,7 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "Core/YKTypes.h"
+//#include "Core/YKTypes.h"
+#include "Core/YKDataTables.h"
 #include "YKBaseItem.generated.h"
 
 class USphereComponent;
@@ -33,6 +34,10 @@ public:
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
     int32 ItemValue = 0;
+
+    // 아이템 무게
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+    int32 ItemWeight = 0;
 
     // 아이템 현재 상태
     UPROPERTY(ReplicatedUsing = OnRep_ItemState, VisibleInstanceOnly, BlueprintReadOnly, Category = "Item")

@@ -47,7 +47,7 @@ struct FYKStatusEffectRow : public FTableRowBase
 
 // 게임 진행 날짜
 UENUM(BlueprintType)
-enum class EYKPhaseTemp : uint8
+enum class EYKPhase : uint8
 {
     NotStarted UMETA(DisplayName = "Not Started"),
 
@@ -68,7 +68,7 @@ enum class EYKPhaseTemp : uint8
 
 // 팀 구분
 UENUM(BlueprintType)
-enum class EYKTeamTemp : uint8
+enum class EYKTeam : uint8
 {
     Team0,
     Team1
@@ -76,7 +76,7 @@ enum class EYKTeamTemp : uint8
 
 // 아이템 상태
 UENUM(BlueprintType)
-enum class EYKItemStateTemp : uint8
+enum class EYKItemState : uint8
 {
     //Idle,
     //BeingStolen,
@@ -90,10 +90,68 @@ enum class EYKItemStateTemp : uint8
 };
 
 UENUM(BlueprintType)
-enum class EYKMatchResultTemp : uint8
+enum class EYKMatchResult : uint8
 {
     Undecided UMETA(DisplayName = "Undecided"),
     Team0Win UMETA(DisplayName = "Team 0 Win"),
     Team1Win UMETA(DisplayName = "Team 1 Win"),
     Draw UMETA(DisplayName = "Draw")
+};
+
+// 무기 종류
+UENUM(BlueprintType)
+enum class EYKWeaponType : uint8
+{
+    None UMETA(DisplayName = "None"),
+    Melee UMETA(DisplayName = "Melee"),
+    Ranged UMETA(DisplayName = "Ranged")
+};
+
+// 아이템 및 무기 통합 데이터
+USTRUCT(BlueprintType)
+struct FYKItemData : public FTableRowBase
+{
+    GENERATED_BODY()
+
+public:
+
+    // 아이템 이름
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    FText ItemName;
+
+    // 기본 아이템 가치
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 ItemValue = 0;
+
+    // 기본 아이템 무게
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 ItemWeight = 0;
+
+    // 무기 종류
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    EYKWeaponType WeaponType = EYKWeaponType::None;
+
+    // 무기 공격력
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 WeaponDamage = 0;
+
+    // 공격 간격
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 AttackInterval = 0;
+
+    // 최대 내구도
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 MaxDurability = 0;
+
+    // 공격당 내구도 소모량
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 DurabilityCost = 0;
+
+    // 공격 사거리
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 AttackRange = 0;
+
+    // 공격 판정 반경
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 AttackRadius = 0;
 };
