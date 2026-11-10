@@ -137,7 +137,7 @@ public:
 
     // 공격 간격
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
-    int32 AttackInterval = 0;
+    float AttackInterval = 0.0f;
 
     // 최대 내구도
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
@@ -154,4 +154,8 @@ public:
     // 공격 판정 반경
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     int32 AttackRadius = 0;
+
+    //맞은 대상에게 거는 상태이상임. None이면 맞아도 아무 일이 없음
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    EYKStatusEffect HitStatusEffect = EYKStatusEffect::None;
 };

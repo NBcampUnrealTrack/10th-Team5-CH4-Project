@@ -3,26 +3,61 @@
 
 #include "Item/YKMeleeWeapon.h"
 
+#include "Engine/World.h"
+
 AYKMeleeWeapon::AYKMeleeWeapon()
 {
     PrimaryActorTick.bCanEverTick = false;
 }
 
-void AYKMeleeWeapon::Attack()
+void AYKMeleeWeapon::ApplyWeaponData(const FYKItemData& Data)
 {
-    if (!HasAuthority())
+    Super::ApplyWeaponData(Data);
+
+    AttackRange = Data.AttackRange;
+    AttackRadius = Data.AttackRadius;
+}
+
+void AYKMeleeWeapon::PerformAttack()
+{
+    AActor* Wielder = GetWielder();
+    if (!Wielder)
     {
         return;
     }
 
-    if (!CanAttack())
+    const FVector Start = Wielder->GetActorLocation();
+    const FVector Forward = Wielder->GetActorForwardVector();
+
+    FCollisionQueryParams Params;
+    Params.AddIgnoredActor(this);
+    Params.AddIgnoredActor(Wielder);
+
+    const FVector End = Start + Forward * AttackRange;
+    bool bHit = false;
+
+    //ë°ë”” ì„œë²„ëŠ” ë¼ˆ ìœ„ì¹˜ë¥¼ ê°±ì‹ í•˜ì§€ ì•Šì•„ ë¬´ê¸° ì½œë¦¬ì „ ëŒ€ì‹  ì•ìª½ì˜ í°ì„ í›‘ì–´ì„œ ì°¾ìŒ. ë²½ ì˜†ì—ì„œ íœ˜ë‘˜ëŸ¬ë„ êµ¬ê°€ ë²½ì— ê±¸ë¦¬ì§€ ì•Šê²Œ í°ë§Œ ì°¾ìŒ
+    TArray<FHitResult> Hits;
+    GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackRadius), Params);
+    for (const FHitResult& Hit : Hits)
     {
-        return;
+        AActor* HitActor = Hit.GetActor();
+        if (!HitActor)
+        {
+            continue;
+        }
+
+        //ë²½ ë„ˆë¨¸ ëŒ€ìƒì€ ë§ì§€ ì•Šê²Œ ë“  ì‚¬ëŒê³¼ ëŒ€ìƒ ì‚¬ì´ê°€ ë§‰í˜”ëŠ”ì§€ í™•ì¸í•¨
+        FCollisionQueryParams SightParams = Params;
+        SightParams.AddIgnoredActor(HitActor);
+        if (!GetWorld()->LineTraceTestByChannel(Start, HitActor->GetActorLocation(), ECC_Visibility, SightParams))
+        {
+            //ê°€ì¥ ë¨¼ì € ë‹¿ì€ ëŒ€ìƒ í•˜ë‚˜ë§Œ ë§í˜
+            ApplyHitEffect(HitActor, Forward);
+            bHit = true;
+            break;
+        }
     }
 
-    // ºÎ¸ğ Å¬·¡½ºÀÇ °ø°İ Ã³¸®
-    // ÇöÀç´Â ³»±¸µµ ¼Ò¸ğ¸¦ ´ã´ç
-    Super::Attack();
-
-    // ½ÇÁ¦ ±ÙÁ¢ °ø°İ ÆÇÁ¤Àº ÃßÈÄ ±¸Çö
+    MC_DrawAttackDebug(Start, End, AttackRadius, bHit);
 }

@@ -72,6 +72,10 @@ private:
 	//분리한 아이템에 물리를 켜고 쓰러진 캐릭터의 속도로 떨어뜨림. 멈추면 다시 주울 수 있음
 	void LaunchDroppedItem(AYKBaseItem* Item, const FVector& Velocity);
 
+	//떨어뜨린 아이템이 바닥에 처음 닿으면 1초 뒤에 물리를 끄도록 예약함
+	UFUNCTION()
+	void HandleDroppedItemHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+
 	ACharacter* GetOwnerCharacter() const;
 
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedItem)

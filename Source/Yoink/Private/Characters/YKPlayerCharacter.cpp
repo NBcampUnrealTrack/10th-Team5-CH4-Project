@@ -3,6 +3,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/YKCarryComponent.h"
 #include "Item/YKBaseItem.h"
+#include "Item/YKBaseWeapon.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
@@ -241,4 +242,10 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("[Attack][Server] %s attacked (request only)."), *GetName());
+
+	//들고 있는 아이템이 무기일 때만 공격함. 공격 간격과 내구도는 무기가 확인함
+	if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(GetCarriedItem()))
+	{
+		Weapon->Attack();
+	}
 }

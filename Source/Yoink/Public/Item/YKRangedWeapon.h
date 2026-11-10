@@ -19,16 +19,18 @@ public:
 
 protected:
 
-    // ¿ø°Å¸® °ø°İ ÃÖ´ë »ç°Å¸®
+    // ì›ê±°ë¦¬ ê³µê²© ìµœëŒ€ ì‚¬ê±°ë¦¬
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Ranged")
     float AttackRange = 1000.0f;
 
+    virtual void ApplyWeaponData(const FYKItemData& Data) override;
+
+    //íŒì • ì°¨ë¡€ê°€ ì˜¤ë©´ Fireë¥¼ ë¶€ë¦„
+    virtual void PerformAttack() override;
+
 public:
 
-    // ¿ø°Å¸® °ø°İ
-    virtual void Attack() override;
-
-    // ½ÇÁ¦ ¹ß»ç µ¿ÀÛ
+    // ì‹¤ì œ ë°œì‚¬ ë™ì‘
     UFUNCTION(BlueprintCallable, Category = "Weapon|Ranged")
     virtual void Fire();
 
