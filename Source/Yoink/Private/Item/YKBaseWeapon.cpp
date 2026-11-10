@@ -65,6 +65,11 @@ int32 AYKBaseWeapon::CalculateCurrentItemValue() const
     return FMath::RoundToInt(ItemValue * DurabilityRatio);
 }
 
+int32 AYKBaseWeapon::GetCurrentItemValue() const
+{
+    return CalculateCurrentItemValue();
+}
+
 float AYKBaseWeapon::GetCurrentDurability() const
 {
     return CurrentDurability;
