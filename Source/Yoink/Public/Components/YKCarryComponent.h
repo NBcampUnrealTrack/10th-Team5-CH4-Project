@@ -15,7 +15,7 @@ enum class EYKItemReleaseReason : uint8
 	Place,
 	//조작 해제·파괴 시 정리함. 놓을 바닥이 없으면 현재 위치에 놓음
 	Cleanup,
-	//쓰러질 때 머리 위치에서 분리해 물리로 떨어뜨림
+	//쓰러질 때 부착 위치에서 분리해 물리로 떨어뜨림
 	Ragdoll
 };
 
@@ -33,12 +33,14 @@ public:
 	AYKBaseItem* GetCarriedItem() const;
 
 	bool IsCarrying() const;
+	float GetGroundSpeedMultiplier(float ItemSpeedMultiplier) const;
+	bool AllowsWallJump() const;
 
 	//아이템을 붙이는 캐릭터 메시 소켓 이름을 돌려줌
-	FName GetCarrySocketName() const;
+	FName GetCarrySocketName(const AYKBaseItem* Item) const;
 
 	//소유 캐릭터의 메시에 운반 소켓이 있는지 확인함
-	bool HasCarrySocket() const;
+	bool HasCarrySocket(FName SocketName) const;
 
 	//캐릭터 캡슐과 상호작용 영역이 겹치는 아이템 중 가장 가까운 것을 찾음
 	AYKBaseItem* FindPickupCandidate() const;
@@ -84,4 +86,7 @@ private:
 	//아이템을 붙일 캐릭터 메시 소켓 이름임
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
 	FName CarrySocketName = TEXT("Carry_Head");
+
+	UPROPERTY(EditDefaultsOnly, Category = "Carry")
+	FName WeaponSocketName = TEXT("Weapon_R");
 };
