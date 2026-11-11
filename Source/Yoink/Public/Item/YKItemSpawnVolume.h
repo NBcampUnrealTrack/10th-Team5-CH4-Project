@@ -19,12 +19,17 @@ public:
 	// Sets default values for this actor's properties
 	AYKItemSpawnVolume();
 
+
+    // 초기 아이템 스폰
+    void SpawnInitialItems(AYKItemSpawnManager* InSpawnManager);
+
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
+
     // 아이템 스폰 영역
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Spawn")
+    UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Spawn",  meta = (AllowPrivateAccess = "true"))
     TObjectPtr<UBoxComponent> SpawnCollision;
 
     // 스폰 가능한 아이템 블루프린트 목록
@@ -45,8 +50,13 @@ protected:
     UPROPERTY(Transient)
     TObjectPtr<AYKItemSpawnManager> SpawnManager;
 
-    // 스폰 관리자 탐색
-    void FindSpawnManager();
+    // 스폰 관리자 탐색(1개 생성이라 필요없음)
+    //void FindSpawnManager();
+
+    // 바닥 탐색 최대 거리
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn",
+        meta = (ClampMin = "100"))
+    float FloorTraceDistance = 5000.0f;
 public:	
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
