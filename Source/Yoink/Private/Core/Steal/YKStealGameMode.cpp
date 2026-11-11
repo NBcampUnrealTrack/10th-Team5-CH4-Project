@@ -19,6 +19,14 @@ void AYKStealGameMode::StartPlay()
 {
     Super::StartPlay();
 
+    UE_LOG(LogTemp, Warning,
+        TEXT("Current GameMode: %s"),
+        *GetClass()->GetName());
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("PhaseData: %s"),
+        *GetNameSafe(PhaseData));
+
     if (!ValidatePhaseData())
     {
         return;
