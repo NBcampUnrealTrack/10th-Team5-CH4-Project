@@ -5,8 +5,10 @@
 
 #include "Animation/AnimInstance.h"
 #include "Components/BoxComponent.h"
+#include "Components/YKStatusEffectComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 
@@ -22,6 +24,19 @@ AYKMeleeWeapon::AYKMeleeWeapon()
     HitCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
     HitCollision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
     HitCollision->SetGenerateOverlapEvents(true);
+}
+
+void AYKMeleeWeapon::OnConstruction(const FTransform& Transform)
+{
+    Super::OnConstruction(Transform);
+
+    //무기마다 박스를 손으로 맞추지 않게 메시 바운드로 맞춤. 박스가 메시에 붙어 있어서 메시 기준 좌표를 그대로 씀
+    if (const UStaticMesh* Mesh = ItemMesh->GetStaticMesh())
+    {
+        const FBox Bounds = Mesh->GetBoundingBox();
+        HitCollision->SetRelativeLocation(Bounds.GetCenter());
+        HitCollision->SetBoxExtent(Bounds.GetExtent());
+    }
 }
 
 void AYKMeleeWeapon::BeginPlay()
@@ -57,8 +72,17 @@ void AYKMeleeWeapon::PerformAttack()
 
 void AYKMeleeWeapon::OnHitCollisionBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
-    AActor* Wielder = GetWielder();
-    if (!Wielder || !OtherActor || OtherActor == Wielder || OtherActor == this || ItemState != EYKItemState::Carried)
+    //휘두르던 사람이 무기를 놓았거나 상태이상에 걸렸으면 남은 판정을 끝냄. 다른 사람이 주우면 모션 주인이 달라져서 같이 걸림
+    const ACharacter* Wielder = Cast<ACharacter>(GetWielder());
+    const UYKStatusEffectComponent* WielderStatus = Wielder ? Wielder->FindComponentByClass<UYKStatusEffectComponent>() : nullptr;
+    if (ItemState != EYKItemState::Carried || !Wielder || Wielder->GetMesh()->GetAnimInstance() != WielderAnimInstance.Get() ||
+        (WielderStatus && WielderStatus->GetCurrentStatus() != EYKStatusEffect::None))
+    {
+        FinishSwing();
+        return;
+    }
+
+    if (!OtherActor || OtherActor == Wielder || OtherActor == this)
     {
         return;
     }
@@ -100,6 +124,11 @@ void AYKMeleeWeapon::BreakWeapon()
 }
 
 void AYKMeleeWeapon::OnWielderMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+    FinishSwing();
+}
+
+void AYKMeleeWeapon::FinishSwing()
 {
     EndHitWindow();
 

@@ -27,6 +27,9 @@ protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Melee")
     TObjectPtr<UBoxComponent> HitCollision;
 
+    //칼날 박스를 칼 메시를 감싸는 상자 크기로 맞춤. 에디터 뷰포트에서도 맞춰진 크기가 보임
+    virtual void OnConstruction(const FTransform& Transform) override;
+
     virtual void BeginPlay() override;
 
     //칼날 콜리전을 켜고 든 사람의 휘두르는 모션이 끝나면 끔. 켜져 있는 동안 닿은 대상을 모두 맞힘
@@ -43,6 +46,9 @@ private:
     //든 사람의 모션이 끝나거나 끊기면 판정을 끝냄
     UFUNCTION()
     void OnWielderMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+
+    //판정을 끝내고, 내구도가 다 닳았으면 미뤄 둔 부수기를 함
+    void FinishSwing();
 
     //칼날 콜리전을 끄고 맞힌 대상 목록과 모션 알림 연결을 비움
     void EndHitWindow();
