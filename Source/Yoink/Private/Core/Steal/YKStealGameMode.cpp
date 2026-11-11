@@ -4,6 +4,7 @@
 #include "Core/Steal/YKStealGameMode.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Core/Steal/YKStealPhaseData.h"
+#include "Core/YKDataTables.h"
 
 
 AYKStealGameMode::AYKStealGameMode()
@@ -146,9 +147,9 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
     {
         return;
     }
-
-    // 음수 또는 0점은 무시
-    if (Points <= 0)
+    
+    // 0점은 무시
+    if (Points == 0)
     {
         return;
     }
@@ -162,6 +163,7 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
     }
 
     TeamScores[TeamIndex] += Points;
+    TeamScores[TeamIndex] = FMath::Max(0, TeamScores[TeamIndex] + Points);
 
     UE_LOG(
         LogTemp,

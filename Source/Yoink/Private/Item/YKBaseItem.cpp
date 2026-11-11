@@ -48,7 +48,8 @@ AYKBaseItem::AYKBaseItem()
 bool AYKBaseItem::CanBePickedUp() const
 {
 	return ItemState == EYKItemState::World ||
-		ItemState == EYKItemState::Dropped;
+		ItemState == EYKItemState::Dropped ||
+		ItemState == EYKItemState::Deposited;
 }
 
 bool AYKBaseItem::PickupItem()
