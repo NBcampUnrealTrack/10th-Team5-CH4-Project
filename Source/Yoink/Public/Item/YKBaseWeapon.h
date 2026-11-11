@@ -19,49 +19,80 @@ public:
 
 protected:
 
-    // ���� ���ݷ�
+    // 무기 공격력
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
     float WeaponDamage = 0.0f;
 
-    // ���� ����
+    // 공격 간격
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
     float AttackInterval = 1.0f;
 
-    // ���� ���� ����
+    // 공격 가능 여부
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
     bool bCanAttack = true;
 
-    // �ִ� ������
+    // 최대 내구도
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Durability")
     float MaxDurability = 100.0f;
 
-    // ���� ������
+    // 현재 내구도
     UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Weapon|Durability")
     float CurrentDurability = 100.0f;
 
-    // ���� �� ���� �Ҹ�Ǵ� ������
+    // 공격 한 번당 소모되는 내구도
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Durability")
     float DurabilityCost = 1.0f;
 
+    //맞은 대상에게 거는 상태이상임. 표에서 읽음
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+    EYKStatusEffect HitStatusEffect = EYKStatusEffect::None;
+
+    //표의 무기 값을 변수에 옮김. 내구도는 서버에서만 가득 채움
+    virtual void InitializeItemData() override;
+
+    //표에서 읽은 행을 변수에 옮김. 사거리처럼 자식에만 있는 값은 자식이 이어서 읽음
+    virtual void ApplyWeaponData(const FYKItemData& Data);
+
+    //맞았는지 판정함. 확인·내구도·공격 간격은 Attack에서 끝낸 뒤에 불림
+    virtual void PerformAttack() PURE_VIRTUAL(AYKBaseWeapon::PerformAttack, );
+
+    //무기를 든 액터임. 운반 컴포넌트가 캐릭터 메시에 붙여 두므로 붙은 대상을 찾음
+    AActor* GetWielder() const;
+
+    //맞은 대상에게 HitStatusEffect를 검. 상태이상 컴포넌트가 없는 대상은 무시함
+    void ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const;
+
+    //판정 범위를 화면에 그림. 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 보냄. yk.Weapon.Debug 0으로 끔
+    UFUNCTION(NetMulticast, Unreliable)
+    void MC_DrawAttackDebug(FVector Start, FVector End, float Radius, bool bHit);
+
+private:
+    //공격 간격이 지나면 다시 공격할 수 있게 함
+    void EndAttackInterval();
+
+    FTimerHandle AttackIntervalTimer;
+
 public:
 
-    // ���� ���� ���� Ȯ��
+    // 공격 가능 여부 확인
     UFUNCTION(BlueprintCallable, Category = "Weapon")
     virtual bool CanAttack() const;
 
-    // ���� ó��
+    // 공격 처리
     UFUNCTION(BlueprintCallable, Category = "Weapon")
-    virtual void Attack();
+    void Attack();
 
-    // ������ �Ҹ�
+    // 내구도 소모
     UFUNCTION(BlueprintCallable, Category = "Weapon")
     virtual bool ConsumeDurability(float Amount);
 
-    // ���� �������� ���� ������ ���� ���
+    // 현재 내구도에 따른 아이템 가격 계산
     UFUNCTION(BlueprintPure, Category = "Weapon")
     int32 CalculateCurrentItemValue() const;
 
-    // ������ Ȯ��
+    virtual int32 GetCurrentItemValue() const override;
+
+    // 내구도 확인
     UFUNCTION(BlueprintPure, Category = "Weapon")
     float GetCurrentDurability() const;
 

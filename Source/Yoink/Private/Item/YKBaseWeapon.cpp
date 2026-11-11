@@ -2,7 +2,15 @@
 
 
 #include "Item/YKBaseWeapon.h"
+#include "Components/YKCarryComponent.h"
+#include "Components/YKStatusEffectComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/DataTable.h"
 #include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
+
+//판정 범위를 그릴지 정함. 시험용이라 켜 둠
+static TAutoConsoleVariable<int32> CVarYKWeaponDebug(TEXT("yk.Weapon.Debug"), 1, TEXT("1이면 무기 판정 범위를 화면에 그림"));
 
 AYKBaseWeapon::AYKBaseWeapon()
 {
@@ -27,6 +35,83 @@ void AYKBaseWeapon::Attack()
     }
 
     ConsumeDurability(DurabilityCost);
+
+    //간격이 0이면 타이머가 걸리지 않아서 막지 않고 바로 다시 칠 수 있게 둠
+    if (AttackInterval > 0.0f)
+    {
+        bCanAttack = false;
+        GetWorldTimerManager().SetTimer(AttackIntervalTimer, this, &AYKBaseWeapon::EndAttackInterval, AttackInterval);
+    }
+
+    PerformAttack();
+
+    //남은 내구도로 더 칠 수 없으면 손에서 놓고 없앰. 소모량이 0인 무기는 여기에 걸리지 않음
+    if (CurrentDurability < DurabilityCost)
+    {
+        //그냥 없애면 운반 컴포넌트에 들고 있는 상태가 남아서 먼저 놓게 함
+        AActor* Wielder = GetWielder();
+        if (UYKCarryComponent* CarryComponent = Wielder ? Wielder->FindComponentByClass<UYKCarryComponent>() : nullptr)
+        {
+            CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Cleanup);
+        }
+
+        Destroy();
+    }
+}
+
+void AYKBaseWeapon::EndAttackInterval()
+{
+    bCanAttack = true;
+}
+
+void AYKBaseWeapon::InitializeItemData()
+{
+    Super::InitializeItemData();
+
+    const FYKItemData* Data = ItemDataTable ? ItemDataTable->FindRow<FYKItemData>(ItemID, TEXT("InitializeWeaponData")) : nullptr;
+    if (Data)
+    {
+        ApplyWeaponData(*Data);
+    }
+}
+
+void AYKBaseWeapon::ApplyWeaponData(const FYKItemData& Data)
+{
+    WeaponDamage = Data.WeaponDamage;
+    AttackInterval = Data.AttackInterval;
+    MaxDurability = Data.MaxDurability;
+    DurabilityCost = Data.DurabilityCost;
+    HitStatusEffect = Data.HitStatusEffect;
+
+    //현재 내구도는 복제되는 값이라 서버에서만 채움
+    if (HasAuthority())
+    {
+        CurrentDurability = MaxDurability;
+    }
+}
+
+AActor* AYKBaseWeapon::GetWielder() const
+{
+    return GetAttachParentActor();
+}
+
+void AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
+{
+    UYKStatusEffectComponent* StatusEffectComponent = HitActor ? HitActor->FindComponentByClass<UYKStatusEffectComponent>() : nullptr;
+    if (!StatusEffectComponent)
+    {
+        return;
+    }
+
+    //래그돌은 날아갈 방향과 세기가 필요해서 따로 부름
+    if (HitStatusEffect == EYKStatusEffect::Ragdoll)
+    {
+        StatusEffectComponent->ApplyRagdoll(HitDirection, WeaponDamage);
+    }
+    else
+    {
+        StatusEffectComponent->ApplyStatus(HitStatusEffect);
+    }
 }
 
 bool AYKBaseWeapon::ConsumeDurability(float Amount)
@@ -52,6 +137,27 @@ bool AYKBaseWeapon::ConsumeDurability(float Amount)
     return true;
 }
 
+void AYKBaseWeapon::MC_DrawAttackDebug_Implementation(FVector Start, FVector End, float Radius, bool bHit)
+{
+#if ENABLE_DRAW_DEBUG
+    if (CVarYKWeaponDebug.GetValueOnGameThread() == 0)
+    {
+        return;
+    }
+
+    //맞았으면 초록, 안 맞았으면 빨강으로 2초 동안 보여 줌
+    const FColor Color = bHit ? FColor::Green : FColor::Red;
+    DrawDebugLine(GetWorld(), Start, End, Color, false, 2.0f, 0, 2.0f);
+    if (Radius > 0.0f)
+    {
+        //구가 지나간 범위는 눕힌 캡슐 모양임
+        const FVector Center = (Start + End) * 0.5f;
+        const float HalfHeight = FVector::Dist(Start, End) * 0.5f + Radius;
+        DrawDebugCapsule(GetWorld(), Center, HalfHeight, Radius, FRotationMatrix::MakeFromZ(End - Start).ToQuat(), Color, false, 2.0f);
+    }
+#endif
+}
+
 int32 AYKBaseWeapon::CalculateCurrentItemValue() const
 {
     if (MaxDurability <= 0.0f)
@@ -63,6 +169,11 @@ int32 AYKBaseWeapon::CalculateCurrentItemValue() const
         FMath::Clamp(CurrentDurability / MaxDurability, 0.0f, 1.0f);
 
     return FMath::RoundToInt(ItemValue * DurabilityRatio);
+}
+
+int32 AYKBaseWeapon::GetCurrentItemValue() const
+{
+    return CalculateCurrentItemValue();
 }
 
 float AYKBaseWeapon::GetCurrentDurability() const

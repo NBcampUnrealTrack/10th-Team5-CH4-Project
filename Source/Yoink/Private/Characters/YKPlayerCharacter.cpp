@@ -3,6 +3,8 @@
 #include "Camera/CameraComponent.h"
 #include "Components/YKCarryComponent.h"
 #include "Item/YKBaseItem.h"
+#include "Item/YKBaseWeapon.h"
+#include "Item/YKMeleeWeapon.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
@@ -10,6 +12,7 @@
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
 #include "Components/YKOcclusionComponent.h"
@@ -25,6 +28,9 @@ namespace
 {
 	//캐릭터 주변을 넓게 볼 수 있도록 카메라 거리를 750cm로 설정함
 	constexpr float DefaultCameraArmLength = 750.0f;
+
+	//공격 모션의 마지막 10%부터 다음 공격으로 이어갈 수 있음
+	constexpr float MeleeChainStartFraction = 0.9f;
 }
 
 AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializer)
@@ -71,6 +77,25 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 		UE_LOG(LogTemp, Error, TEXT("[Character] ABP_Cat could not be loaded."));
 	}
 
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_SwordAttack.Anim_Vexa_SwordAttack"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> SlashClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_SwordSlash.Anim_Vexa_SwordSlash"));
+	SwordAttackAnimation = AttackClip.Object;
+	SwordSlashAnimation = SlashClip.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_RecivingLightDamage.Anim_Vexa_RecivingLightDamage"));
+	LightHitAnimation = HitClip.Object;
+	if (!HitClip.Succeeded())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Attack] Default light hit animation could not be loaded."));
+	}
+	if (!AttackClip.Succeeded() || !SlashClip.Succeeded())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Attack] Missing default sword clip: Attack=%s Slash=%s"),
+			*GetNameSafe(SwordAttackAnimation), *GetNameSafe(SwordSlashAnimation));
+	}
+
 	//캐릭터의 루트를 기준으로 스프링암이 따라가도록 연결함
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
 	SpringArm->SetupAttachment(GetRootComponent());
@@ -108,6 +133,7 @@ void AYKPlayerCharacter::UnPossessed()
 	StopJumping();
 	if (HasAuthority())
 	{
+		GetWorldTimerManager().ClearTimer(MeleeHitTimer);
 		CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Cleanup);
 	}
 	Super::UnPossessed();
@@ -120,9 +146,10 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
-	const FName CarrySocket = CarryComponent->GetCarrySocketName();
 	const bool bDropping = CarryComponent->IsCarrying();
-	if (!bDropping && !CarryComponent->HasCarrySocket())
+	AYKBaseItem* Item = bDropping ? CarryComponent->GetCarriedItem() : CarryComponent->FindPickupCandidate();
+	const FName CarrySocket = CarryComponent->GetCarrySocketName(Item);
+	if (!bDropping && Item && !CarryComponent->HasCarrySocket(CarrySocket))
 	{
 		const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Missing %s on %s."), *CarrySocket.ToString(), *GetName());
 		UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
@@ -132,9 +159,8 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
-	AYKBaseItem* Candidate = bDropping ? nullptr : CarryComponent->FindPickupCandidate();
-	const FString ItemName = GetNameSafe(bDropping ? CarryComponent->GetCarriedItem() : Candidate);
-	const bool bSuccess = bDropping ? CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place) : CarryComponent->TryCarry(Candidate);
+	const FString ItemName = GetNameSafe(Item);
+	const bool bSuccess = bDropping ? CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place) : CarryComponent->TryCarry(Item);
 	const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s %s=%s Socket=%s Result=%s"),
 		*GetName(), bDropping ? TEXT("Drop") : TEXT("Pickup"), *ItemName, *CarrySocket.ToString(),
 		bSuccess ? TEXT("OK") : TEXT("Skipped"));
@@ -214,6 +240,7 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	//들고 있던 아이템 정리는 운반 컴포넌트의 EndPlay에서 처리함
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
+	GetWorldTimerManager().ClearTimer(MeleeHitTimer);
 	AHUD::OnHUDPostRender.Remove(InteractLogDrawHandle);
 	Super::EndPlay(EndPlayReason);
 }
@@ -240,5 +267,87 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 		return;
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("[Attack][Server] %s attacked (request only)."), *GetName());
+	//서버가 보관한 운반 아이템으로 공격하고 내구도 소모는 무기가 처리한다.
+	AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(GetCarriedItem());
+	if (!IsValid(Weapon) || Weapon->ItemState != EYKItemState::Carried)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[Attack][Server] %s attacked (request only)."), *GetName());
+		return;
+	}
+
+	if (AYKMeleeWeapon* Melee = Cast<AYKMeleeWeapon>(Weapon))
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (Now < NextMeleeAttackTime || !Melee->CanAttack())
+		{
+			return;
+		}
+
+		//서버에서 한 번만 선택해 공격자와 관전자에게 같은 클립을 전달함
+		UAnimSequence* Clip = SwordAttackAnimation;
+		if (SwordSlashAnimation && (!Clip || FMath::RandBool()))
+		{
+			Clip = SwordSlashAnimation;
+		}
+		if (!Clip)
+		{
+			return;
+		}
+		//동적 몽타주의 실제 길이에는 시퀀스 자체의 RateScale도 반영됨
+		const float Rate = FMath::Max(0.1f, MeleePlayRate);
+		const float AssetRate = FMath::IsNearlyZero(Clip->RateScale) ? 1.f : FMath::Abs(Clip->RateScale);
+		const float Duration = Clip->GetPlayLength() / (AssetRate * Rate);
+		NextMeleeAttackTime = Now + FMath::Max(Duration * MeleeChainStartFraction, Melee->GetAttackInterval());
+		MC_PlayCombatAnimation(Clip, Rate);
+
+		//한 번의 휘두르기에 한 번만 호출한다. 명중 판정과 내구도 소모는 무기가 처리함
+		const float HitFraction = Clip == SwordSlashAnimation ? SwordSlashHitFraction : SwordAttackHitFraction;
+		const FTimerDelegate Hit = FTimerDelegate::CreateUObject(this, &AYKPlayerCharacter::PerformMeleeAttack, TWeakObjectPtr<AYKMeleeWeapon>(Melee));
+		GetWorldTimerManager().SetTimer(MeleeHitTimer, Hit, Duration * HitFraction, false);
+	}
+	else
+	{
+		Weapon->Attack();
+	}
+}
+
+void AYKPlayerCharacter::PerformMeleeAttack(TWeakObjectPtr<AYKMeleeWeapon> ExpectedWeapon)
+{
+	AYKMeleeWeapon* Weapon = ExpectedWeapon.Get();
+	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None ||
+		!Weapon || GetCarriedItem() != Weapon || Weapon->ItemState != EYKItemState::Carried)
+	{
+		return;
+	}
+
+	Weapon->Attack();
+}
+
+bool AYKPlayerCharacter::ReceiveMeleeHit()
+{
+	if (!HasAuthority() || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
+	{
+		return false;
+	}
+
+	GetWorldTimerManager().ClearTimer(MeleeHitTimer);
+	if (LightHitAnimation)
+	{
+		MC_PlayCombatAnimation(LightHitAnimation, 1.f);
+	}
+	return true;
+}
+
+void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* Animation, float PlayRate)
+{
+	if (GetNetMode() == NM_DedicatedServer || !Animation)
+	{
+		return;
+	}
+
+	//서버가 고른 공격 클립을 상체 슬롯에서 재생함
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->PlaySlotAnimationAsDynamicMontage(Animation, TEXT("DefaultSlot"), 0.05f, 0.08f, PlayRate);
+	}
 }

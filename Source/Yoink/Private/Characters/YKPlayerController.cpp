@@ -214,6 +214,8 @@ void AYKPlayerController::SetupInputComponent()
 	if (MoveAction)
 	{
 		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AYKPlayerController::Move);
+		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Completed, this, &AYKPlayerController::StopMove);
+		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Canceled, this, &AYKPlayerController::StopMove);
 	}
 	if (LookAction)
 	{
@@ -257,8 +259,26 @@ void AYKPlayerController::Move(const FInputActionValue& Value)
 	const FRotator YawRotation(0.0f, GetControlRotation().Yaw, 0.0f);
 	const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
 	const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	const AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(ControlledPawn);
+	auto* Movement = PlayerCharacter ? Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()) : nullptr;
+	if (Movement)
+	{
+		Movement->UpdateLedgeInput(MovementInput, ForwardDirection, RightDirection);
+	}
 	ControlledPawn->AddMovementInput(ForwardDirection, MovementInput.Y);
 	ControlledPawn->AddMovementInput(RightDirection, MovementInput.X);
+}
+
+void AYKPlayerController::StopMove()
+{
+	//모든 방향키를 놓으면 Triggered가 호출되지 않으므로 매달리기 입력도 여기서 해제한다.
+	if (const auto* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		if (auto* Movement = Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()))
+		{
+			Movement->UpdateLedgeInput(FVector2D::ZeroVector, FVector::ZeroVector, FVector::ZeroVector);
+		}
+	}
 }
 
 void AYKPlayerController::Look(const FInputActionValue& Value)

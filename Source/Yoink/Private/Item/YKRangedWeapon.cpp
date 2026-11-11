@@ -3,31 +3,52 @@
 
 #include "Item/YKRangedWeapon.h"
 
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+
 AYKRangedWeapon::AYKRangedWeapon()
 {
     PrimaryActorTick.bCanEverTick = false;
 }
 
-void AYKRangedWeapon::Attack()
+void AYKRangedWeapon::ApplyWeaponData(const FYKItemData& Data)
 {
-    if (!HasAuthority())
-    {
-        return;
-    }
+    Super::ApplyWeaponData(Data);
 
-    if (!CanAttack())
-    {
-        return;
-    }
+    AttackRange = Data.AttackRange;
+}
 
-    // ºÎ¸ğ Å¬·¡½ºÀÇ ³»±¸µµ ¼Ò¸ğ
-    Super::Attack();
-
-    // ½ÇÁ¦ ¹ß»ç µ¿ÀÛ
+void AYKRangedWeapon::PerformAttack()
+{
+    // ì‹¤ì œ ë°œì‚¬ ë™ì‘
     Fire();
 }
 
 void AYKRangedWeapon::Fire()
 {
-    // °³º° ¿ø°Å¸® ¹«±â¿¡¼­ ±¸Çö
+    const APawn* Wielder = Cast<APawn>(GetWielder());
+    if (!Wielder)
+    {
+        return;
+    }
+
+    //ì¡°ì¤€ ë°©í–¥ì€ ì»¨íŠ¸ë¡¤ëŸ¬ íšŒì „ì—ì„œ ê°€ì ¸ì˜´. ìœ„ì•„ë˜ ì¡°ì¤€ë„ ì„œë²„ì— ì „ë‹¬ë¼ ìˆìŒ
+    const FVector Start = Wielder->GetActorLocation();
+    const FVector Direction = Wielder->GetBaseAimRotation().Vector();
+
+    FCollisionQueryParams Params;
+    Params.AddIgnoredActor(this);
+    Params.AddIgnoredActor(Wielder);
+
+    //ìºë¦­í„° ìº¡ìŠì€ Visibility ì±„ë„ì„ ë¬´ì‹œí•´ì„œ Pawn ì±„ë„ë¡œ ì¨
+    const FVector End = Start + Direction * AttackRange;
+    FHitResult Hit;
+    const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Pawn, Params);
+    if (bHit)
+    {
+        ApplyHitEffect(Hit.GetActor(), Direction);
+    }
+
+    //ë§‰íŒ ê³³ê¹Œì§€ë§Œ ì„ ì„ ê·¸ë¦¼. ì´ˆë¡ì´ì–´ë„ ë²½ì— ë§‰íŒ ê²ƒì¼ ìˆ˜ ìˆìŒ
+    MC_DrawAttackDebug(Start, bHit ? Hit.ImpactPoint : End, 0.0f, bHit);
 }

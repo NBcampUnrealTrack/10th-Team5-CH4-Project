@@ -5,8 +5,10 @@
 #include "YKPlayerCharacter.generated.h"
 
 class AHUD;
+class UAnimSequence;
 class UCanvas;
 class AYKBaseItem;
+class AYKMeleeWeapon;
 class UCameraComponent;
 class USpringArmComponent;
 class UYKCarryComponent;
@@ -37,6 +39,9 @@ public:
 	UFUNCTION(Server, Reliable)
 	void CTS_Interact();
 
+	//명중한 플레이어가 확인된 뒤 서버에서 호출할 피격 반응
+	bool ReceiveMeleeHit();
+
 private:
 	UFUNCTION(Client, Unreliable)
 	void ClientShowInteractLog(const FString& Message, FColor Color);
@@ -66,9 +71,35 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UYKOcclusionComponent> OcclusionComponent;
 
-	//현재는 공격 요청 수신만 확인하며 피해·애니메이션은 후속 연결함
+	//서버가 장착 무기와 캐릭터 상태를 확인하고 공격을 처리함
 	UFUNCTION(Server, Reliable)
 	void CTS_Attack();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimSequence> SwordAttackAnimation;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimSequence> SwordSlashAnimation;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimSequence> LightHitAnimation;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation", meta = (ClampMin = "0.1"))
+	float MeleePlayRate = 0.8f;
+
+	//각 클립에서 무기의 공격을 요청할 시점. 0은 시작, 1은 끝을 뜻함
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Timing", meta = (ClampMin = "0.01", ClampMax = "0.99"))
+	float SwordAttackHitFraction = 0.475f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Timing", meta = (ClampMin = "0.01", ClampMax = "0.99"))
+	float SwordSlashHitFraction = 0.375f;
+
+	double NextMeleeAttackTime = 0.0;
+	FTimerHandle MeleeHitTimer;
+	void PerformMeleeAttack(TWeakObjectPtr<AYKMeleeWeapon> ExpectedWeapon);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MC_PlayCombatAnimation(UAnimSequence* Animation, float PlayRate);
 
 	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
