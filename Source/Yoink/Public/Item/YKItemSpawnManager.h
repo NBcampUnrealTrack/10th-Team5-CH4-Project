@@ -45,7 +45,7 @@ public:
 
 private:
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn", meta = (AllowPrivateAccess = "true"))
 	TArray<FYKItemSpawnLimit> ItemSpawnLimits;
 
 	UPROPERTY(Transient)
