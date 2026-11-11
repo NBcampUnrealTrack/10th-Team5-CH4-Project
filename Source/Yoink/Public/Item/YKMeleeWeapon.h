@@ -19,17 +19,20 @@ public:
 
 protected:
 
-    // ±ÙÁ¢ °ø°İ »ç°Å¸®
+    // ê·¼ì ‘ ê³µê²© ì‚¬ê±°ë¦¬
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Melee")
     float AttackRange = 150.0f;
 
-    // ±ÙÁ¢ °ø°İ ÆÇÁ¤ ¹İ°æ
+    // ê·¼ì ‘ ê³µê²© íŒì • ë°˜ê²½
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Melee")
     float AttackRadius = 50.0f;
 
-public:
+    virtual void ApplyWeaponData(const FYKItemData& Data) override;
 
-    virtual void Attack() override;
+    //ë“  ì‚¬ëŒ ì•ìª½ì„ êµ¬ ëª¨ì–‘ìœ¼ë¡œ í›‘ì–´ ê°€ì¥ ë¨¼ì € ë‹¿ì€ ëŒ€ìƒ í•˜ë‚˜ë¥¼ ë§í˜
+    virtual void PerformAttack() override;
+
+public:
 
     FORCEINLINE float GetAttackRange() const
     {

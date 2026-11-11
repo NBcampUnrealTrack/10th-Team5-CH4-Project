@@ -9,8 +9,11 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Item/YKBaseItem.h"
+#include "Item/YKBaseWeapon.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
+#include "Item/Steal/YKStealDepositPoint.h"
+#include "EngineUtils.h"
 
 namespace
 {
@@ -33,11 +36,32 @@ namespace
 			&& Item->ItemMesh->Mobility == EComponentMobility::Movable && !Item->ItemMesh->IsSimulatingPhysics();
 	}
 
+	//바닥에 닿은 뒤 물리를 끌 때까지 기다리는 시간임. 단위는 초임. 구르거나 밀려서 잠들지 않는 아이템도 이 시간 뒤에는 멈춤
+	constexpr float DroppedItemStopDelay = 1.0f;
+
+	//부딪힌 면이 이보다 위를 향해야 바닥으로 봄. 약 45도 경사까지임. 벽에 맞은 것은 세지 않음
+	constexpr float FloorNormalMinZ = 0.7f;
+
+	//이보다 빠르게 내려가는 중이면 아직 떨어지는 것으로 봄. 단위는 cm/s임
+	constexpr float FallingSpeed = 100.0f;
+
+	//떨어진 아이템을 다시 확인하는 간격임. 단위는 초임
+	constexpr float RestCheckInterval = 0.25f;
+
+	//물리로 떨어지는 중인 아이템인지 확인함. 그사이 주웠거나 반납했으면 아님
+	bool IsDroppedItemFalling(const AYKBaseItem* Item)
+	{
+		return IsValid(Item) && Item->HasAuthority() && Item->ItemState == EYKItemState::Dropped
+			&& IsValid(Item->ItemMesh) && Item->ItemMesh->IsSimulatingPhysics();
+	}
+
+	//떨어진 아이템의 물리를 끄고 그 자리에서 다시 주울 수 있게 함
+	void StopDroppedItemPhysics(AYKBaseItem* Item);
+
 	//낙하한 아이템만 검사하며, 떨어뜨린 캐릭터가 사라져도 아이템이 멈출 때까지 확인함
 	void CheckDroppedItemRest(AYKBaseItem* Item)
 	{
-		if (!IsValid(Item) || !Item->HasAuthority() || Item->ItemState != EYKItemState::Dropped ||
-			!IsValid(Item->ItemMesh) || !Item->ItemMesh->IsSimulatingPhysics())
+		if (!IsDroppedItemFalling(Item))
 		{
 			return;
 		}
@@ -45,7 +69,6 @@ namespace
 		if (Item->ItemMesh->IsAnyRigidBodyAwake())
 		{
 			//움직이고 있으면 물리를 유지하고 다시 확인함. 아이템이 삭제되면 예약도 끝남
-			constexpr float RestCheckInterval = 0.25f;
 			FTimerHandle NextCheck;
 			Item->GetWorldTimerManager().SetTimer(NextCheck, FTimerDelegate::CreateWeakLambda(Item, [Item]()
 			{
@@ -54,9 +77,53 @@ namespace
 			return;
 		}
 
+		StopDroppedItemPhysics(Item);
+	}
+
+	void StopDroppedItemPhysics(AYKBaseItem* Item)
+	{
+		Item->ItemMesh->SetNotifyRigidBodyCollision(false);
 		Item->ItemMesh->SetSimulatePhysics(false);
 		Item->ForceNetUpdate();
+		// 아이템을 내려놓은 직후 Overlap 정보를 갱신
+		if (IsValid(Item->InteractionCollision))
+		{
+			Item->InteractionCollision->UpdateOverlaps();
+		}
+
+		// 현재 월드에 존재하는 DepositPoint 검사
+		for (TActorIterator<AYKStealDepositPoint> It(Item->GetWorld()); It; ++It)
+		{
+			AYKStealDepositPoint* DepositPoint = *It;
+
+			if (IsValid(DepositPoint))
+			{
+				DepositPoint->TryScoreItemIfOverlapping(Item);
+			}
+		}
 		UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] Settled=%s Location=%s"), *Item->GetName(), *Item->GetActorLocation().ToCompactString());
+	}
+
+	//바닥에 닿고 기다린 뒤에 불림. 구르는 중이어도 물리를 끔
+	void StopDroppedItemAfterLanding(AYKBaseItem* Item)
+	{
+		if (!IsDroppedItemFalling(Item))
+		{
+			return;
+		}
+
+		//턱에서 굴러떨어져 아직 내려가는 중이면 공중에서 멈추지 않게 조금 뒤에 다시 확인함
+		if (Item->ItemMesh->GetPhysicsLinearVelocity().Z < -FallingSpeed)
+		{
+			FTimerHandle NextCheck;
+			Item->GetWorldTimerManager().SetTimer(NextCheck, FTimerDelegate::CreateWeakLambda(Item, [Item]()
+			{
+				StopDroppedItemAfterLanding(Item);
+			}), RestCheckInterval, false);
+			return;
+		}
+
+		StopDroppedItemPhysics(Item);
 	}
 }
 
@@ -119,9 +186,20 @@ bool UYKCarryComponent::IsCarrying() const
 	return IsValid(CarriedItem);
 }
 
-FName UYKCarryComponent::GetCarrySocketName() const
+float UYKCarryComponent::GetGroundSpeedMultiplier(float ItemSpeedMultiplier) const
 {
-	return CarrySocketName;
+	return IsCarrying() && !CarriedItem->IsA<AYKBaseWeapon>() ? ItemSpeedMultiplier : 1.0f;
+}
+
+bool UYKCarryComponent::AllowsWallJump() const
+{
+	//무기도 손에 든 아이템이므로 빈손일 때만 벽점프를 허용함
+	return GetCarriedItem() == nullptr;
+}
+
+FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
+{
+	return IsValid(Item) && Item->IsA<AYKBaseWeapon>() ? WeaponSocketName : CarrySocketName;
 }
 
 ACharacter* UYKCarryComponent::GetOwnerCharacter() const
@@ -129,10 +207,10 @@ ACharacter* UYKCarryComponent::GetOwnerCharacter() const
 	return Cast<ACharacter>(GetOwner());
 }
 
-bool UYKCarryComponent::HasCarrySocket() const
+bool UYKCarryComponent::HasCarrySocket(FName SocketName) const
 {
 	const ACharacter* Character = GetOwnerCharacter();
-	return Character && Character->GetMesh() && Character->GetMesh()->DoesSocketExist(CarrySocketName);
+	return Character && Character->GetMesh() && Character->GetMesh()->DoesSocketExist(SocketName);
 }
 
 void UYKCarryComponent::OnRep_CarriedItem(AYKBaseItem* PreviousItem)
@@ -199,12 +277,13 @@ AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
 bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 {
 	ACharacter* Character = GetOwnerCharacter();
-	if (!Character || !Character->HasAuthority() || IsCarrying() || !HasCarrySocket())
+	if (!Character || !Character->HasAuthority() || IsCarrying())
 	{
 		return false;
 	}
 
-	if (!IsPickupEligible(Item))
+	const FName SocketName = GetCarrySocketName(Item);
+	if (!IsPickupEligible(Item) || !HasCarrySocket(SocketName))
 	{
 		return false;
 	}
@@ -212,7 +291,7 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 	//소켓에 붙었을 때만 아이템 상태를 운반 중으로 바꿈. 실패하면 원래 위치와 회전으로 되돌림
 	const FTransform Before = Item->GetActorTransform();
 
-	//밟고 있는 아이템을 머리로 옮길 때 캐릭터까지 따라 올라가지 않도록 발판 연결을 먼저 끊음
+	//밟고 있는 아이템을 소켓으로 옮길 때 캐릭터까지 따라 올라가지 않도록 발판 연결을 먼저 끊음
 	UPrimitiveComponent* PreviousBase = Character->GetMovementBase();
 	const FName PreviousBaseBone = Character->GetBasedMovement().BoneName;
 	const bool bStandingOnItem = PreviousBase && PreviousBase->GetOwner() == Item;
@@ -221,15 +300,20 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		Character->SetBase(nullptr);
 	}
 
-	//아이템의 수평 방향을 유지하고, 앞 방향이 거의 수직이면 캐릭터 방향으로 세움
-	FVector Forward = Item->GetActorForwardVector();
-	Forward.Z = 0.0f;
-	const float UprightYaw = Forward.Normalize() ? Forward.Rotation().Yaw : Character->GetActorRotation().Yaw;
-	Item->SetActorRotation(FRotator(0.0f, UprightYaw, 0.0f), ETeleportType::TeleportPhysics);
+	const bool bWeapon = Item->IsA<AYKBaseWeapon>();
+	if (!bWeapon)
+	{
+		//아이템의 수평 방향을 유지하고, 앞 방향이 거의 수직이면 캐릭터 방향으로 세움
+		FVector Forward = Item->GetActorForwardVector();
+		Forward.Z = 0.0f;
+		const float UprightYaw = Forward.Normalize() ? Forward.Rotation().Yaw : Character->GetActorRotation().Yaw;
+		Item->SetActorRotation(FRotator(0.0f, UprightYaw, 0.0f), ETeleportType::TeleportPhysics);
+	}
 
-	//소켓에는 위치만 맞추고, 세운 뒤의 방향은 유지함
-	const FAttachmentTransformRules CarryRules(EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false);
-	if (!Item->AttachToComponent(Character->GetMesh(), CarryRules, CarrySocketName) ||
+	//무기는 손 소켓의 회전까지 따르고, 일반 운반물은 세운 방향을 유지한다.
+	const FAttachmentTransformRules CarryRules(EAttachmentRule::SnapToTarget,
+		bWeapon ? EAttachmentRule::SnapToTarget : EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false);
+	if (!Item->AttachToComponent(Character->GetMesh(), CarryRules, SocketName) ||
 		!Item->PickupItem())
 	{
 		Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
@@ -241,11 +325,14 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		return false;
 	}
 
-	//메시 피벗 대신 현재 자세에서의 밑면 중앙을 머리 소켓에 맞춤
-	const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(Item->GetActorTransform());
-	const FVector BottomCenter = Bounds.Origin - FVector::UpVector * Bounds.BoxExtent.Z;
-	const FVector SocketLocation = Character->GetMesh()->GetSocketLocation(CarrySocketName);
-	Item->AddActorWorldOffset(SocketLocation - BottomCenter, false, nullptr, ETeleportType::TeleportPhysics);
+	if (!bWeapon)
+	{
+		//메시 피벗 대신 현재 자세에서의 밑면 중앙을 머리 소켓에 맞춤
+		const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(Item->GetActorTransform());
+		const FVector BottomCenter = Bounds.Origin - FVector::UpVector * Bounds.BoxExtent.Z;
+		const FVector SocketLocation = Character->GetMesh()->GetSocketLocation(SocketName);
+		Item->AddActorWorldOffset(SocketLocation - BottomCenter, false, nullptr, ETeleportType::TeleportPhysics);
+	}
 	Item->ForceNetUpdate();
 
 	CarriedItem = Item;
@@ -323,7 +410,7 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 		Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		if (bFall)
 		{
-			//바닥으로 옮기지 않고 머리 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
+			//바닥으로 옮기지 않고 부착 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
 			LaunchDroppedItem(Item, Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName));
 		}
 		else
@@ -331,13 +418,103 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 			//일반 내려놓기는 바닥에 정지시킴. 이전 래그돌의 물리를 다시 켜지 않음
 			Item->SetActorTransform(Destination, false, nullptr, ETeleportType::TeleportPhysics);
 		}
-		Item->ForceNetUpdate();
+		// 내려놓은 직후 Overlap 정보 갱신
+		if (IsValid(Item->InteractionCollision))
+		{
+			Item->InteractionCollision->UpdateOverlaps();
+		}
+
+		// 현재 월드에 존재하는 DepositPoint 검사
+		for (TActorIterator<AYKStealDepositPoint> It(GetWorld()); It; ++It)
+		{
+			AYKStealDepositPoint* DepositPoint = *It;
+
+			if (IsValid(DepositPoint))
+			{
+				DepositPoint->TryScoreItemIfOverlapping(Item);
+			}
+		}
 	}
 
 	CarriedItem = nullptr;
 	OnRep_CarriedItem(Item);
 	Character->ForceNetUpdate();
 	return true;
+}
+
+bool UYKCarryComponent::DepositCarriedItem(int32 TeamID, int32& OutItemValue)
+{
+	OutItemValue = 0;
+
+	ACharacter* Character = GetOwnerCharacter();
+	AYKBaseItem* Item = CarriedItem;
+
+	// 서버에서만 처리
+	if (!Character || !Character->HasAuthority() || !IsValid(Item))
+	{
+		return false;
+	}
+
+	// 실제로 이 캐릭터가 운반 중인 아이템인지 확인
+	if (Item->GetAttachParentActor() != Character ||
+		Item->ItemState != EYKItemState::Carried)
+	{
+		return false;
+	}
+
+	// 현재 아이템 가치 확인
+	const int32 ItemValue = Item->GetCurrentItemValue();
+
+	if (ItemValue <= 0)
+	{
+		return false;
+	}
+
+	// 아이템 상태를 반납 완료로 변경
+	if (!Item->DepositItem(TeamID))
+	{
+		return false;
+	}
+
+	// 캐릭터와 아이템의 연결 해제
+	Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+
+	// 운반 상태 해제
+	CarriedItem = nullptr;
+	OnRep_CarriedItem(Item);
+
+	// 점수로 반환할 가치 저장
+	OutItemValue = ItemValue;
+
+	Character->ForceNetUpdate();
+
+	return true;
+}
+
+void UYKCarryComponent::HandleDroppedItemHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	//캐릭터에 닿은 것은 세지 않음. 떨어뜨리자마자 쓰러진 몸에 닿아 공중에서 멈추는 것을 막음
+	AYKBaseItem* Item = Cast<AYKBaseItem>(HitComponent->GetOwner());
+	if (!Item || Cast<APawn>(OtherActor))
+	{
+		return;
+	}
+
+	//벽에 맞은 것은 세지 않고 바닥에 닿았을 때만 셈. 면의 방향으로 구분해서 레벨에 태그가 필요 없음
+	if (Hit.ImpactNormal.Z < FloorNormalMinZ)
+	{
+		return;
+	}
+
+	//바닥에 처음 닿은 것만 받음
+	HitComponent->OnComponentHit.RemoveDynamic(this, &UYKCarryComponent::HandleDroppedItemHit);
+	HitComponent->SetNotifyRigidBodyCollision(false);
+
+	FTimerHandle StopTimer;
+	Item->GetWorldTimerManager().SetTimer(StopTimer, FTimerDelegate::CreateWeakLambda(Item, [Item]()
+	{
+		StopDroppedItemAfterLanding(Item);
+	}), DroppedItemStopDelay, false);
 }
 
 void UYKCarryComponent::LaunchDroppedItem(AYKBaseItem* Item, const FVector& Velocity)
@@ -354,6 +531,9 @@ void UYKCarryComponent::LaunchDroppedItem(AYKBaseItem* Item, const FVector& Velo
 	{
 		Item->ItemMesh->SetPhysicsLinearVelocity(Velocity);
 		Item->ItemMesh->WakeAllRigidBodies();
+		//바닥에 닿는 순간을 받으려고 충돌 알림을 켬
+		Item->ItemMesh->SetNotifyRigidBodyCollision(true);
+		Item->ItemMesh->OnComponentHit.AddUniqueDynamic(this, &UYKCarryComponent::HandleDroppedItemHit);
 		UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] RagdollDrop=%s Velocity=%s"), *Item->GetName(), *Velocity.ToCompactString());
 
 		CheckDroppedItemRest(Item);
