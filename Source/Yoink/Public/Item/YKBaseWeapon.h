@@ -56,6 +56,9 @@ protected:
     //맞았는지 판정함. 확인·내구도·공격 간격은 Attack에서 끝낸 뒤에 불림
     virtual void PerformAttack() PURE_VIRTUAL(AYKBaseWeapon::PerformAttack, );
 
+    //내구도가 다 닳은 무기를 손에서 놓고 없앰
+    virtual void BreakWeapon();
+
     //무기를 든 액터임. 운반 컴포넌트가 캐릭터 메시에 붙여 두므로 붙은 대상을 찾음
     AActor* GetWielder() const;
 

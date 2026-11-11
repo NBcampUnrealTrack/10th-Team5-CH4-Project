@@ -48,15 +48,20 @@ void AYKBaseWeapon::Attack()
     //남은 내구도로 더 칠 수 없으면 손에서 놓고 없앰. 소모량이 0인 무기는 여기에 걸리지 않음
     if (CurrentDurability < DurabilityCost)
     {
-        //그냥 없애면 운반 컴포넌트에 들고 있는 상태가 남아서 먼저 놓게 함
-        AActor* Wielder = GetWielder();
-        if (UYKCarryComponent* CarryComponent = Wielder ? Wielder->FindComponentByClass<UYKCarryComponent>() : nullptr)
-        {
-            CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Cleanup);
-        }
-
-        Destroy();
+        BreakWeapon();
     }
+}
+
+void AYKBaseWeapon::BreakWeapon()
+{
+    //그냥 없애면 운반 컴포넌트에 들고 있는 상태가 남아서 먼저 놓게 함
+    AActor* Wielder = GetWielder();
+    if (UYKCarryComponent* CarryComponent = Wielder ? Wielder->FindComponentByClass<UYKCarryComponent>() : nullptr)
+    {
+        CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Cleanup);
+    }
+
+    Destroy();
 }
 
 void AYKBaseWeapon::EndAttackInterval()

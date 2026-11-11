@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "Core/YKTypes.h"
+#include "Core/YKDataTables.h"
 #include "YKStealPhaseData.generated.h"
 
 // 단계별 정보

@@ -3,61 +3,120 @@
 
 #include "Item/YKMeleeWeapon.h"
 
+#include "Animation/AnimInstance.h"
+#include "Components/BoxComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 
 AYKMeleeWeapon::AYKMeleeWeapon()
 {
     PrimaryActorTick.bCanEverTick = false;
+
+    //평소에는 꺼 두고 폰만 겹침으로 찾음. 벽에 걸리지 않게 다른 채널은 무시함
+    HitCollision = CreateDefaultSubobject<UBoxComponent>(TEXT("HitCollision"));
+    HitCollision->SetupAttachment(ItemMesh);
+    HitCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    HitCollision->SetCollisionObjectType(ECC_WorldDynamic);
+    HitCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
+    HitCollision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+    HitCollision->SetGenerateOverlapEvents(true);
 }
 
-void AYKMeleeWeapon::ApplyWeaponData(const FYKItemData& Data)
+void AYKMeleeWeapon::BeginPlay()
 {
-    Super::ApplyWeaponData(Data);
+    Super::BeginPlay();
 
-    AttackRange = Data.AttackRange;
-    AttackRadius = Data.AttackRadius;
+    //판정은 서버에서만 함
+    if (HasAuthority())
+    {
+        HitCollision->OnComponentBeginOverlap.AddDynamic(this, &AYKMeleeWeapon::OnHitCollisionBeginOverlap);
+    }
 }
 
 void AYKMeleeWeapon::PerformAttack()
 {
+    const ACharacter* Wielder = Cast<ACharacter>(GetWielder());
+    UAnimInstance* AnimInstance = Wielder ? Wielder->GetMesh()->GetAnimInstance() : nullptr;
+
+    //휘두르는 모션이 없으면 끌 시점을 몰라서 켜지 않음
+    if (!AnimInstance || !AnimInstance->IsAnyMontagePlaying())
+    {
+        return;
+    }
+
+    EndHitWindow();
+
+    WielderAnimInstance = AnimInstance;
+    AnimInstance->OnMontageEnded.AddDynamic(this, &AYKMeleeWeapon::OnWielderMontageEnded);
+
+    //켜는 순간 이미 칼날 안에 있는 대상도 겹침 시작으로 들어옴
+    HitCollision->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+}
+
+void AYKMeleeWeapon::OnHitCollisionBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
     AActor* Wielder = GetWielder();
-    if (!Wielder)
+    if (!Wielder || !OtherActor || OtherActor == Wielder || OtherActor == this || ItemState != EYKItemState::Carried)
+    {
+        return;
+    }
+
+    //캡슐과 메시가 따로 겹쳐도 한 번만 맞힘
+    if (HitActors.Contains(OtherActor))
     {
         return;
     }
 
     const FVector Start = Wielder->GetActorLocation();
-    const FVector Forward = Wielder->GetActorForwardVector();
 
-    FCollisionQueryParams Params;
-    Params.AddIgnoredActor(this);
-    Params.AddIgnoredActor(Wielder);
-
-    const FVector End = Start + Forward * AttackRange;
-    bool bHit = false;
-
-    //데디 서버는 뼈 위치를 갱신하지 않아 무기 콜리전 대신 앞쪽의 폰을 훑어서 찾음. 벽 옆에서 휘둘러도 구가 벽에 걸리지 않게 폰만 찾음
-    TArray<FHitResult> Hits;
-    GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackRadius), Params);
-    for (const FHitResult& Hit : Hits)
+    //벽 너머 대상은 맞지 않게 든 사람과 대상 사이가 막혔는지 확인함
+    FCollisionQueryParams SightParams;
+    SightParams.AddIgnoredActor(this);
+    SightParams.AddIgnoredActor(Wielder);
+    SightParams.AddIgnoredActor(OtherActor);
+    if (GetWorld()->LineTraceTestByChannel(Start, OtherActor->GetActorLocation(), ECC_Visibility, SightParams))
     {
-        AActor* HitActor = Hit.GetActor();
-        if (!HitActor)
-        {
-            continue;
-        }
-
-        //벽 너머 대상은 맞지 않게 든 사람과 대상 사이가 막혔는지 확인함
-        FCollisionQueryParams SightParams = Params;
-        SightParams.AddIgnoredActor(HitActor);
-        if (!GetWorld()->LineTraceTestByChannel(Start, HitActor->GetActorLocation(), ECC_Visibility, SightParams))
-        {
-            //가장 먼저 닿은 대상 하나만 맞힘
-            ApplyHitEffect(HitActor, Forward);
-            bHit = true;
-            break;
-        }
+        return;
     }
 
-    MC_DrawAttackDebug(Start, End, AttackRadius, bHit);
+    HitActors.Add(OtherActor);
+    ApplyHitEffect(OtherActor, Wielder->GetActorForwardVector());
+
+    //칼날이 서버에서 닿은 대상을 든 사람에서 이어 보여 줌
+    MC_DrawAttackDebug(Start, OtherActor->GetActorLocation(), 0.0f, true);
+}
+
+void AYKMeleeWeapon::BreakWeapon()
+{
+    //판정이 끝나는 OnWielderMontageEnded에서 다시 부름
+    if (HitCollision->IsCollisionEnabled())
+    {
+        return;
+    }
+
+    Super::BreakWeapon();
+}
+
+void AYKMeleeWeapon::OnWielderMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+    EndHitWindow();
+
+    if (CurrentDurability < DurabilityCost)
+    {
+        BreakWeapon();
+    }
+}
+
+void AYKMeleeWeapon::EndHitWindow()
+{
+    HitCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    HitActors.Reset();
+
+    if (UAnimInstance* AnimInstance = WielderAnimInstance.Get())
+    {
+        AnimInstance->OnMontageEnded.RemoveDynamic(this, &AYKMeleeWeapon::OnWielderMontageEnded);
+    }
+    WielderAnimInstance.Reset();
 }
