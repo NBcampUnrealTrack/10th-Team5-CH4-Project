@@ -199,7 +199,15 @@ bool UYKCarryComponent::AllowsWallJump() const
 
 FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 {
-	return IsValid(Item) && Item->IsA<AYKBaseWeapon>() ? WeaponSocketName : CarrySocketName;
+	const AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item);
+	if (!IsValid(Weapon))
+	{
+		return CarrySocketName;
+	}
+
+	//무기가 정한 소켓이 스켈레톤에 없으면 기본 무기 소켓에 붙여서 줍기가 막히지 않게 함
+	const FName WeaponSocket = Weapon->GetAttachSocketName();
+	return HasCarrySocket(WeaponSocket) ? WeaponSocket : WeaponSocketName;
 }
 
 ACharacter* UYKCarryComponent::GetOwnerCharacter() const
