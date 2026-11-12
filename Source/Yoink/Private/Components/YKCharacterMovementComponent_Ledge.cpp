@@ -4,6 +4,25 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 
+namespace
+{
+	constexpr float SeamTolerance = 2.0f;
+
+	//서버·클라이언트·보정 재실행 중 어느 쪽 판정인지 로그에서 구분함
+	const TCHAR* LedgeLogRole(const ACharacter* Character)
+	{
+		if (!Character)
+		{
+			return TEXT("None");
+		}
+		if (Character->GetLocalRole() == ROLE_Authority)
+		{
+			return TEXT("Server");
+		}
+		return Character->bClientUpdating ? TEXT("ClientReplay") : TEXT("Client");
+	}
+}
+
 bool UYKCharacterMovementComponent::IsLedgeHanging() const
 {
 	return MovementMode == MOVE_Custom && (CustomMovementMode == LedgeHangMode || CustomMovementMode == LedgeCornerMode);
@@ -67,7 +86,6 @@ bool UYKCharacterMovementComponent::FindLedgeTop(const FHitResult& Wall, FHitRes
 	}
 
 	//별도 덮개인 경우 벽 자체의 윗끝을 찾고, 그 자리에서 덮개의 충돌 형상이 맞닿는지 확인한다.
-	constexpr float SeamTolerance = 2.0f;
 	const FVector SeamStart = FVector(Wall.ImpactPoint.X, Wall.ImpactPoint.Y, ProbeStart.Z) - Outward * 1.0f;
 	const FVector SeamEnd(SeamStart.X, SeamStart.Y, Wall.ImpactPoint.Z - SeamTolerance);
 	FHitResult WallRim;
@@ -84,25 +102,31 @@ bool UYKCharacterMovementComponent::TryClimbLedge(const FHitResult& Wall, const 
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const FVector ProbeRange = FVector::UpVector * (Radius + MaxStepHeight);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKLedgeLanding), false, CharacterOwner);
-	FHitResult Landing;
-	//가장자리에서 잰 높이를 그대로 쓰면 경사면에서 둥근 캡슐 바닥이 파고들 수 있음
-	//깊은 지점이 턱 너머의 빈 공간이면, 같은 윗면에서 더 가까운 착지 위치를 찾음
-	bool bHasSupport = false;
-	for (const float Depth : {1.0f, 0.5f, 0.0f})
+	//안쪽에서 착지점을 찾지 못하면 FindLedgeTop에서 확인한 가장자리를 사용함
+	FHitResult Landing = Top;
+	for (const float Depth : {1.0f, 0.5f})
 	{
 		const FVector Probe = Top.ImpactPoint + Inward * (Radius * Depth);
-		if (GetWorld()->LineTraceSingleByChannel(Landing, Probe + ProbeRange, Probe - ProbeRange,
+		FHitResult Inside;
+		if (!GetWorld()->LineTraceSingleByChannel(Inside, Probe + ProbeRange, Probe - ProbeRange,
 			Capsule->GetCollisionObjectType(), Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()))
-			&& IsWalkable(Landing) && Landing.GetComponent() == Top.GetComponent())
+			|| Inside.bStartPenetrating || !IsWalkable(Inside))
 		{
-			bHasSupport = true;
-			break;
+			continue;
 		}
-	}
-	if (!bHasSupport)
-	{
-		UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] NoLandingSupport Edge=%s Inside=%s"), *GetNameSafe(Top.GetComponent()), *GetNameSafe(Landing.GetComponent()));
-		return false;
+		UPrimitiveComponent* Support = Inside.GetComponent();
+		if (Support != Top.GetComponent() && Support != Wall.GetComponent())
+		{
+			//별도 발판은 잡은 턱에 맞닿고 걸어 오를 수 있는 높이일 때만 허용함
+			if (!IsValid(Support) || Support->GetCollisionObjectType() != ECC_WorldStatic
+				|| FMath::Abs(Inside.ImpactPoint.Z - Top.ImpactPoint.Z) > MaxStepHeight
+				|| !Support->OverlapComponent(Top.ImpactPoint, FQuat::Identity, FCollisionShape::MakeSphere(SeamTolerance)))
+			{
+				continue;
+			}
+		}
+		Landing = Inside;
+		break;
 	}
 	//평면 법선에 구의 반지름만큼 여유를 두고, 진입 경로의 양 끝 중 높은 쪽을 먼저 넘음
 	const float NormalZ = FMath::Max(0.01f, FMath::Min(Top.ImpactNormal.Z, Landing.ImpactNormal.Z));
@@ -155,8 +179,8 @@ bool UYKCharacterMovementComponent::TryClimbLedge(const FHitResult& Wall, const 
 	ClimbSupport = LandingFloor;
 	ClimbElapsed = 0.0f;
 	SetMovementMode(MOVE_Custom, LedgeClimbMode);
-	UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] ClimbStarted Edge=%s Floor=%s"),
-		*GetPathNameSafe(Top.GetComponent()), *GetPathNameSafe(LandingFloor));
+	UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] ClimbStarted Role=%s Edge=%s Floor=%s Start=%s End=%s"), LedgeLogRole(CharacterOwner),
+		*GetPathNameSafe(Top.GetComponent()), *GetPathNameSafe(LandingFloor), *Start.ToCompactString(), *Destination.ToCompactString());
 	return true;
 }
 
@@ -190,7 +214,9 @@ void UYKCharacterMovementComponent::AdvanceLedgeClimb(float DeltaTime)
 	{
 		Velocity = FVector::ZeroVector;
 		SetMovementMode(MOVE_Falling);
-		UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] Interrupted Hit=%s"), *GetNameSafe(Hit.GetComponent()));
+		UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] Interrupted Role=%s Hit=%s Loc=%s Elapsed=%.3f Start=%s End=%s"), LedgeLogRole(CharacterOwner),
+			*GetPathNameSafe(Hit.GetComponent()), *UpdatedComponent->GetComponentLocation().ToCompactString(), ClimbElapsed,
+			*ClimbStart.ToCompactString(), *ClimbEnd.ToCompactString());
 		return;
 	}
 	Velocity = (UpdatedComponent->GetComponentLocation() - Before) / FMath::Max(DeltaTime, UE_SMALL_NUMBER);
@@ -202,7 +228,7 @@ void UYKCharacterMovementComponent::AdvanceLedgeClimb(float DeltaTime)
 			&& Floor.GetDistanceToFloor() <= MaxStepHeight;
 		Velocity = FVector::ZeroVector;
 		SetMovementMode(bLanded ? MOVE_Walking : MOVE_Falling);
-		UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] %s"), bLanded ? TEXT("Climbed") : TEXT("LostFloor"));
+		UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] %s Role=%s"), bLanded ? TEXT("Climbed") : TEXT("LostFloor"), LedgeLogRole(CharacterOwner));
 	}
 }
 
