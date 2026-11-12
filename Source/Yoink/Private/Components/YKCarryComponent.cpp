@@ -450,6 +450,43 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 	return true;
 }
 
+bool UYKCarryComponent::ConsumeCarriedItem(AYKBaseItem* Item)
+{
+
+	ACharacter* Character = GetOwnerCharacter();
+
+	// 서버 권한과 객체 유효성 확인
+	if (!Character || !Character->HasAuthority() || !IsValid(Item))
+	{
+		return false;
+	}
+
+	// 실제로 현재 캐릭터가 운반 중인 아이템인지 확인
+	if (CarriedItem != Item ||
+		Item->GetAttachParentActor() != Character ||
+		Item->ItemState != EYKItemState::Carried)
+	{
+		return false;
+	}
+
+	// 캐릭터와 아이템의 연결 해제
+	Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+
+	// 운반 상태 해제
+	CarriedItem = nullptr;
+
+	// 클라이언트의 운반 상태 및 충돌 무시 관계 갱신
+	OnRep_CarriedItem(Item);
+
+	// 네트워크 상태 갱신
+	Character->ForceNetUpdate();
+
+	// 소비한 아이템 제거
+	Item->Destroy();
+
+	return true;
+}
+
 bool UYKCarryComponent::DepositCarriedItem(int32 TeamID, int32& OutItemValue)
 {
 	OutItemValue = 0;

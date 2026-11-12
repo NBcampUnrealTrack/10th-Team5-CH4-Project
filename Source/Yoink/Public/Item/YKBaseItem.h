@@ -9,6 +9,7 @@
 
 class USphereComponent;
 class UDataTable;
+class AYKPlayerCharacter;
 
 UCLASS(BlueprintType, Blueprintable)
 class YOINK_API AYKBaseItem : public AActor
@@ -82,5 +83,6 @@ public:
         TArray<FLifetimeProperty>& OutLifetimeProps
     ) const override;
 
-    
+    // 아이템 사용. 자식 클래스에서 효과를 재정의함
+    virtual bool UseItem(AYKPlayerCharacter* Player);
 };
