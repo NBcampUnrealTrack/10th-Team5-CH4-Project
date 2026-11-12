@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -8,7 +8,10 @@ class AHUD;
 class UAnimSequence;
 class UCanvas;
 class AYKBaseItem;
+class AYKBaseWeapon;
 class AYKMeleeWeapon;
+class AYKRangedWeapon;
+enum class EYKStatusEffect : uint8;
 class UCameraComponent;
 class USpringArmComponent;
 class UYKCarryComponent;
@@ -41,16 +44,16 @@ class YOINK_API AYKPlayerCharacter : public ACharacter
 public:
 	//캐릭터의 카메라와 공용 스태미나 컴포넌트를 생성함
 	AYKPlayerCharacter(const FObjectInitializer& ObjectInitializer);
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	void SetSprintRequested(bool bRequested);
-
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-	//소유 플레이어의 공격 입력을 서버로 전달함
-	void RequestAttack();
 
 	//클라이언트에서 확인한 팀 번호로 이 캐릭터의 옷 색을 적용함
 	UFUNCTION(BlueprintCallable, Category = "Team Appearance")
 	void ApplyTeamAppearance(int32 TeamId);
+
+	//소유 플레이어의 공격 입력을 서버로 전달함
+	void RequestAttack();
 
 	//기존 BP 호출을 유지하기 위해 운반 컴포넌트의 값을 그대로 돌려줌
 	UFUNCTION(BlueprintPure, Category = "Interaction")
@@ -63,9 +66,6 @@ public:
 	bool ReceiveMeleeHit();
 
 private:
-	UFUNCTION(Client, Unreliable)
-	void ClientShowInteractLog(const FString& Message, FColor Color);
-
 	virtual void PossessedBy(AController* NewController) override;
 
 	// 조종 시작 시 배정된 팀을 외형에만 사용하며, 늦게 접속한 클라이언트에도 전달함
@@ -83,6 +83,9 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Mesh|Team Appearance", meta = (DisplayName = "Team2"))
 	FYKTeamPalette Team2Palette;
+
+	UFUNCTION(Client, Unreliable)
+	void ClientShowInteractLog(const FString& Message, FColor Color);
 
 	struct FInteractLogLine
 	{
@@ -138,6 +141,24 @@ private:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayCombatAnimation(UAnimSequence* Animation, float PlayRate);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged")
+	TObjectPtr<UAnimSequence> RangedFireAnimation;
+
+	//클립에 Fire 노티파이가 없을 때 사용할 발사 시점 비율
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged", meta = (ClampMin = "0.01", ClampMax = "0.99"))
+	float RangedFireFraction = 0.4f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged", meta = (ClampMin = "0.1"))
+	float RangedPlayRate = 1.f;
+
+	FTimerHandle RangedFireTimer;
+	void StartRangedAttack(AYKBaseWeapon* Weapon);
+	void PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> ExpectedWeapon);
+	virtual void BeginPlay() override;
+
+	UFUNCTION()
+	void HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus);
 
 	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
