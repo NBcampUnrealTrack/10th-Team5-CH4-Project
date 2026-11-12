@@ -16,9 +16,26 @@ static TAutoConsoleVariable<int32> CVarYKWeaponDebug(TEXT("yk.Weapon.Debug"), 1,
 AYKBaseWeapon::AYKBaseWeapon()
 {
     PrimaryActorTick.bCanEverTick = false;
+}
 
-    //캐릭터가 무기 몸체에 올라타지 않게 Pawn은 통과시킴. 바닥·벽 충돌은 그대로라 떨어뜨려도 안 뚫음
-    ItemMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+void AYKBaseWeapon::RefreshPawnCollision()
+{
+    //손에서 막 떨어진 무기가 캐릭터 캡슐과 겹쳐 튕기지 않게 낙하 중에도 통과시킴
+    const bool bPassPawn = GetAttachParentActor() != nullptr || ItemMesh->IsSimulatingPhysics();
+    ItemMesh->SetCollisionResponseToChannel(ECC_Pawn, bPassPawn ? ECR_Ignore : ECR_Block);
+}
+
+void AYKBaseWeapon::OnRep_AttachmentReplication()
+{
+    Super::OnRep_AttachmentReplication();
+    RefreshPawnCollision();
+}
+
+void AYKBaseWeapon::OnRep_ReplicatedMovement()
+{
+    //부모에서 서버의 물리 시뮬레이션 여부를 먼저 맞춘 뒤에 확인함
+    Super::OnRep_ReplicatedMovement();
+    RefreshPawnCollision();
 }
 
 bool AYKBaseWeapon::CanAttack() const
@@ -38,8 +55,6 @@ void AYKBaseWeapon::Attack()
         return;
     }
 
-    ConsumeDurability(DurabilityCost);
-
     //간격이 0이면 타이머가 걸리지 않아서 막지 않고 바로 다시 칠 수 있게 둠
     if (AttackInterval > 0.0f)
     {
@@ -48,6 +63,11 @@ void AYKBaseWeapon::Attack()
     }
 
     PerformAttack();
+}
+
+void AYKBaseWeapon::ConsumeHitDurability()
+{
+    ConsumeDurability(DurabilityCost);
 
     //남은 내구도로 더 칠 수 없으면 손에서 놓고 없앰. 소모량이 0인 무기는 여기에 걸리지 않음
     if (CurrentDurability < DurabilityCost)
@@ -118,12 +138,12 @@ bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
     return true;
 }
 
-void AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
+bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
 {
     UYKStatusEffectComponent* StatusEffectComponent = HitActor ? HitActor->FindComponentByClass<UYKStatusEffectComponent>() : nullptr;
     if (!StatusEffectComponent)
     {
-        return;
+        return false;
     }
 
     //래그돌은 날아갈 방향과 세기가 필요해서 따로 부름
@@ -135,6 +155,7 @@ void AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection
     {
         StatusEffectComponent->ApplyStatus(HitStatusEffect);
     }
+    return true;
 }
 
 bool AYKBaseWeapon::ConsumeDurability(float Amount)

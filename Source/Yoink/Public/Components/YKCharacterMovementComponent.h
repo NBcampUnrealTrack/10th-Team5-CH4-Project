@@ -43,6 +43,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sprint")
 	bool IsSprinting() const;
 
+	// 서버에서 이동 속도 버프를 적용함
+	void ApplyMoveSpeedBuff(float Multiplier, float Duration);
 private:
 	friend class FYKSavedMove;
 	friend struct FYKMoveResponseData;
@@ -54,6 +56,9 @@ private:
 	void LogLedgeGrab(const FLedgeMove& Move);
 	void LogLedgeRelease(const FLedgeMove& Move, const TCHAR* ReleaseReason) const;
 	void UpdateSprintState();
+
+	// 이동 속도 버프가 종료되면 배율을 원래대로 복구함
+	void EndMoveSpeedBuff();
 
 	static constexpr uint8 LedgeHangMode = 1;
 	static constexpr uint8 LedgeClimbMode = 2;
@@ -163,4 +168,11 @@ private:
 	//고갈 후 키를 계속 누르고 있어도 자동으로 달리기를 재시작하지 않음
 	UPROPERTY(VisibleInstanceOnly, Replicated, Category = "Sprint")
 	bool bSprintRequiresRelease = false;
+
+	// 현재 적용 중인 이동 속도 버프 배율
+	UPROPERTY(VisibleInstanceOnly, Replicated, Category = "Move Speed Buff")
+	float MoveSpeedBuffMultiplier = 1.0f;
+
+	// 버프 지속시간을 관리하는 타이머
+	FTimerHandle MoveSpeedBuffTimerHandle;
 };

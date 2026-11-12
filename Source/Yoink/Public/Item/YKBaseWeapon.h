@@ -17,7 +17,13 @@ class YOINK_API AYKBaseWeapon : public AYKBaseItem
 public:
     AYKBaseWeapon();
 
+    //들고 있거나 물리로 떨어지는 중이면 캐릭터를 통과하고, 바닥에 멈추면 일반 아이템처럼 막음
+    void RefreshPawnCollision();
+
 protected:
+    //충돌 설정은 복제되지 않아서 클라이언트도 붙음·물리 상태를 받을 때 다시 맞춤
+    virtual void OnRep_AttachmentReplication() override;
+    virtual void OnRep_ReplicatedMovement() override;
 
     // 무기 공격력
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
@@ -61,8 +67,11 @@ protected:
     //표에서 읽은 행을 변수에 옮김. 사거리처럼 자식에만 있는 값은 자식이 이어서 읽음
     virtual void ApplyWeaponData(const FYKItemData& Data);
 
-    //맞았는지 판정함. 확인·내구도·공격 간격은 Attack에서 끝낸 뒤에 불림
+    //맞았는지 판정함. 확인·공격 간격은 Attack에서 끝낸 뒤에 불림. 내구도는 맞혔을 때 ConsumeHitDurability로 깎음
     virtual void PerformAttack() PURE_VIRTUAL(AYKBaseWeapon::PerformAttack, );
+
+    //플레이어나 경찰을 맞혔을 때 내구도를 깎고, 더 칠 수 없으면 부숨
+    void ConsumeHitDurability();
 
     //내구도가 다 닳은 무기를 손에서 놓고 없앰
     virtual void BreakWeapon();
@@ -70,8 +79,9 @@ protected:
     //무기를 든 액터임. 운반 컴포넌트가 캐릭터 메시에 붙여 두므로 붙은 대상을 찾음
     AActor* GetWielder() const;
 
-    //맞은 대상에게 HitStatusEffect를 검. 상태이상 컴포넌트가 없는 대상은 무시함
-    void ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const;
+    //맞은 대상에게 HitStatusEffect를 검. 상태이상 컴포넌트가 없는 대상은 무시하고 false를 돌려줌
+    //상태이상 컴포넌트는 플레이어와 경찰에만 있어서 내구도를 깎을 대상인지도 이걸로 앎
+    bool ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const;
 
     //판정 범위를 화면에 그림. 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 보냄. yk.Weapon.Debug 0으로 끔
     UFUNCTION(NetMulticast, Unreliable)

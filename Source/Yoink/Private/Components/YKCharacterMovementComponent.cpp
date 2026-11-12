@@ -4,6 +4,7 @@
 #include "Components/YKStaminaComponent.h"
 #include "GameFramework/Character.h"
 #include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
 #include "UObject/CoreNet.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogYKLedgeGrab, Log, All);
@@ -190,6 +191,45 @@ bool UYKCharacterMovementComponent::IsSprintRequested() const
 bool UYKCharacterMovementComponent::IsSprinting() const
 {
 	return bIsSprinting;
+}
+
+void UYKCharacterMovementComponent::ApplyMoveSpeedBuff(float Multiplier, float Duration)
+{
+
+	// 서버에서만 버프를 적용함
+	if (!CharacterOwner || !CharacterOwner->HasAuthority())
+	{
+		return;
+	}
+
+	// 잘못된 입력 방지
+	if (!FMath::IsFinite(Multiplier) ||
+		!FMath::IsFinite(Duration) ||
+		Multiplier <= 1.0f ||
+		Duration <= 0.0f)
+	{
+		return;
+	}
+
+	// 기존 버프 타이머가 있다면 초기화
+	GetWorld()->GetTimerManager().ClearTimer(MoveSpeedBuffTimerHandle);
+
+	// 이동 속도 배율 적용
+	MoveSpeedBuffMultiplier = Multiplier;
+
+	// 지속시간이 끝나면 버프 종료
+	GetWorld()->GetTimerManager().SetTimer(
+		MoveSpeedBuffTimerHandle,
+		this,
+		&UYKCharacterMovementComponent::EndMoveSpeedBuff,
+		Duration,
+		false
+	);
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MoveSpeedBuff] Applied: %.2fx for %.1f seconds"),
+		MoveSpeedBuffMultiplier,
+		Duration);
 }
 
 void UYKCharacterMovementComponent::BeginPlay()
@@ -426,6 +466,18 @@ void UYKCharacterMovementComponent::UpdateSprintState()
 		&& StaminaComponent->GetCurrentStamina() > 0.0f;
 }
 
+void UYKCharacterMovementComponent::EndMoveSpeedBuff()
+{
+	if (!CharacterOwner || !CharacterOwner->HasAuthority())
+	{
+		return;
+	}
+
+	MoveSpeedBuffMultiplier = 1.0f;
+
+	UE_LOG(LogTemp, Log, TEXT("[MoveSpeedBuff] Ended"));
+}
+
 float UYKCharacterMovementComponent::GetMaxSpeed() const
 {
 	const float BaseSpeed = Super::GetMaxSpeed();
@@ -434,8 +486,22 @@ float UYKCharacterMovementComponent::GetMaxSpeed() const
 		return BaseSpeed;
 	}
 
-	const float GroundSpeed = bIsSprinting && !IsCrouching() ? BaseSpeed * SprintSpeedMultiplier : BaseSpeed;
-	return CarryComponent ? GroundSpeed * CarryComponent->GetGroundSpeedMultiplier(CarrySpeedMultiplier) : GroundSpeed;
+	// 달리기 속도
+	const float SprintMultiplier =
+		bIsSprinting && !IsCrouching()
+		? SprintSpeedMultiplier
+		: 1.0f;
+
+	// 아이템 운반 속도 페널티
+	const float CarryMultiplier =
+		CarryComponent
+		? CarryComponent->GetGroundSpeedMultiplier(CarrySpeedMultiplier)
+		: 1.0f;
+
+	// 이동 속도 버프
+	const float BuffMultiplier = MoveSpeedBuffMultiplier;
+
+	return BaseSpeed * SprintMultiplier * CarryMultiplier * BuffMultiplier;
 }
 
 void UYKCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -533,4 +599,5 @@ void UYKCharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetimeP
 
 	DOREPLIFETIME_CONDITION(UYKCharacterMovementComponent, bSprintRequiresRelease, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UYKCharacterMovementComponent, bIsSprinting, COND_SkipOwner);
+	DOREPLIFETIME(UYKCharacterMovementComponent, MoveSpeedBuffMultiplier);
 }

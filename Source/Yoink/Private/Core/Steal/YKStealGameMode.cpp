@@ -176,20 +176,76 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
 // 다음 단계 전환
 void AYKStealGameMode::AdvancePhase()
 {
+    // 서버에서만 실행
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    // 현재 페이즈 정보 확인
+    if (!PhaseData ||
+        !PhaseData->PhaseList.IsValidIndex(CurrentPhaseIndex))
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("Phase Settlement Failed: Invalid Phase Data."));
+        return;
+    }
+
+    // 현재 종료된 페이즈
+    const EYKPhase FinishedPhase =
+        PhaseData->PhaseList[CurrentPhaseIndex].Phase;
+
+    // 팀별 누적 점수
+    const int32 Team0Score = TeamScores[0];
+    const int32 Team1Score = TeamScores[1];
+
+    // 페이즈 정산 로그
+    UE_LOG(LogTemp, Warning,
+        TEXT("========== PHASE SETTLEMENT =========="));
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Finished Phase: %d"),
+        static_cast<int32>(FinishedPhase));
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Team 0 Score: %d"),
+        Team0Score);
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Team 1 Score: %d"),
+        Team1Score);
+
+    // 승리 팀 판정
+    if (Team0Score > Team1Score)
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("PHASE WINNER: TEAM 0"));
+    }
+    else if (Team1Score > Team0Score)
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("PHASE WINNER: TEAM 1"));
+    }
+    else
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("PHASE RESULT: DRAW"));
+    }
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("======================================"));
+
+    // 다음 페이즈 확인
     const int32 NextPhaseIndex = CurrentPhaseIndex + 1;
 
-    // 마지막 단계인지 확인
-    if (!PhaseData ||
-        !PhaseData->PhaseList.IsValidIndex(NextPhaseIndex))
+    if (!PhaseData->PhaseList.IsValidIndex(NextPhaseIndex))
     {
         FinishMatch();
         return;
     }
 
-    // 다음 단계 시작
+    // 다음 페이즈 시작
     StartPhase(NextPhaseIndex);
-
-
 }
 
 void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
