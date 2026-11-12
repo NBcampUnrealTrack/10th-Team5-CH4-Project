@@ -2,6 +2,7 @@
 
 
 #include "Item/YKBaseWeapon.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/YKCarryComponent.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "DrawDebugHelpers.h"
@@ -15,6 +16,9 @@ static TAutoConsoleVariable<int32> CVarYKWeaponDebug(TEXT("yk.Weapon.Debug"), 1,
 AYKBaseWeapon::AYKBaseWeapon()
 {
     PrimaryActorTick.bCanEverTick = false;
+
+    //캐릭터가 무기 몸체에 올라타지 않게 Pawn은 통과시킴. 바닥·벽 충돌은 그대로라 떨어뜨려도 안 뚫음
+    ItemMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 }
 
 bool AYKBaseWeapon::CanAttack() const
@@ -87,6 +91,8 @@ void AYKBaseWeapon::ApplyWeaponData(const FYKItemData& Data)
     MaxDurability = Data.MaxDurability;
     DurabilityCost = Data.DurabilityCost;
     HitStatusEffect = Data.HitStatusEffect;
+    WeaponType = Data.WeaponType;
+    bTwoHanded = Data.bTwoHanded;
 
     //현재 내구도는 복제되는 값이라 서버에서만 채움
     if (HasAuthority())
@@ -98,6 +104,18 @@ void AYKBaseWeapon::ApplyWeaponData(const FYKItemData& Data)
 AActor* AYKBaseWeapon::GetWielder() const
 {
     return GetAttachParentActor();
+}
+
+bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
+{
+    static const FName LeftHandSocketName(TEXT("LeftHand"));
+    if (!bTwoHanded || !ItemMesh->DoesSocketExist(LeftHandSocketName))
+    {
+        return false;
+    }
+
+    OutLocation = ItemMesh->GetSocketLocation(LeftHandSocketName);
+    return true;
 }
 
 void AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
