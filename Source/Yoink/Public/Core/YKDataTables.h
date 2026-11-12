@@ -127,6 +127,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     int32 ItemWeight = 0;
 
+    // 아이템 줍는시간
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 ItemGetTime = 0;
+    
     // 무기 종류
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     EYKWeaponType WeaponType = EYKWeaponType::None;
@@ -151,9 +155,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     int32 AttackRange = 0;
 
-    // 공격 판정 반경
-    UPROPERTY(EditAnywhere, BlueprintReadWrite)
-    int32 AttackRadius = 0;
+    // 공격 판정 반경(삭제됨)
+    /*UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    int32 AttackRadius = 0;*/
 
     //맞은 대상에게 거는 상태이상임. None이면 맞아도 아무 일이 없음
     UPROPERTY(EditAnywhere, BlueprintReadWrite)

@@ -15,7 +15,7 @@ void AYKMeleeWeapon::ApplyWeaponData(const FYKItemData& Data)
     Super::ApplyWeaponData(Data);
 
     AttackRange = Data.AttackRange;
-    AttackRadius = Data.AttackRadius;
+    //AttackRadius = Data.AttackRadius;
 }
 
 void AYKMeleeWeapon::PerformAttack()

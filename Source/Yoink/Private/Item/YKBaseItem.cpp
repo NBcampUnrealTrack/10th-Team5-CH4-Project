@@ -185,5 +185,10 @@ void AYKBaseItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AYKBaseItem, DepositedTeamID);
 }
 
+bool AYKBaseItem::UseItem(AYKPlayerCharacter* Player)
+{
+	return false;
+}
+
 
 
