@@ -1,6 +1,8 @@
 #include "Characters/YKPlayerCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "Core/YKPlayerState.h"
+#include "Net/UnrealNetwork.h"
 #include "Components/YKCarryComponent.h"
 #include "Item/YKBaseItem.h"
 #include "Item/YKBaseWeapon.h"
@@ -20,6 +22,7 @@
 #include "Components/YKStaminaComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/YKStatusEffectComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -37,6 +40,15 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UYKCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	//캐릭터 생성 시 공용 스태미나도 함께 생성함
+	//BP에서 팀별로 바꿀 수 있는 유니폼의 초기 색상
+	Team0Palette.OutfitColor = FLinearColor::FromSRGBColor(FColor(190, 45, 66));
+	Team0Palette.ScarfColor = Team0Palette.BeltColor;
+	Team1Palette.OutfitColor = FLinearColor::FromSRGBColor(FColor(45, 67, 246));
+	Team1Palette.BeltColor = FLinearColor::FromSRGBColor(FColor(134, 132, 131));
+	Team1Palette.ScarfColor = Team1Palette.BeltColor;
+	Team2Palette.OutfitColor = FLinearColor::FromSRGBColor(FColor(46, 176, 103));
+	Team2Palette.ScarfColor = FLinearColor::FromSRGBColor(FColor(255, 236, 179));
+
 	StaminaComponent = CreateDefaultSubobject<UYKStaminaComponent>(TEXT("StaminaComponent"));
 
 	//맞았을 때 쓰러짐과 회복을 처리함
@@ -121,6 +133,45 @@ void AYKPlayerCharacter::SetSprintRequested(bool bRequested)
 	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
 	{
 		Movement->SetSprintRequested(bRequested);
+void AYKPlayerCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	if (const AYKPlayerState* State = GetPlayerState<AYKPlayerState>())
+	{
+		AppearanceTeamId = State->GetTeamId();
+		ApplyTeamAppearance(AppearanceTeamId);
+	}
+}
+
+void AYKPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AYKPlayerCharacter, AppearanceTeamId);
+}
+
+void AYKPlayerCharacter::OnRep_AppearanceTeamId()
+{
+	ApplyTeamAppearance(AppearanceTeamId);
+}
+
+void AYKPlayerCharacter::ApplyTeamAppearance(int32 TeamId)
+{
+	const FYKTeamPalette* const Palettes[] = { &Team0Palette, &Team1Palette, &Team2Palette };
+	if (GetNetMode() == NM_DedicatedServer || TeamId < 0 || TeamId >= UE_ARRAY_COUNT(Palettes))
+	{
+		return;
+	}
+
+	//턱시도 메시의 첫 슬롯에 팀 팔레트를 적용함
+	if (UMaterialInstanceDynamic* Material = GetMesh()->CreateDynamicMaterialInstance(0))
+	{
+		const FYKTeamPalette& Palette = *Palettes[TeamId];
+		Material->SetVectorParameterValue(TEXT("TeamColor"), Palette.OutfitColor);
+		Material->SetVectorParameterValue(TEXT("BeltColor"), Palette.BeltColor);
+		Material->SetVectorParameterValue(TEXT("ScarfColor"), Palette.ScarfColor);
+	}
+}
+
 	}
 }
 

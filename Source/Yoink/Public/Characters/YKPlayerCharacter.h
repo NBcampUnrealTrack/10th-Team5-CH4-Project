@@ -20,6 +20,21 @@ class UYKStatusEffectComponent;
 //플레이어 몸체 기반 클래스임. 이동·카메라·외형은 여기에 이어서 구현함
 UCLASS()
 class YOINK_API AYKPlayerCharacter : public ACharacter
+USTRUCT()
+struct FYKTeamPalette
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Team Appearance", meta = (HideAlphaChannel))
+	FLinearColor OutfitColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Team Appearance", meta = (HideAlphaChannel))
+	FLinearColor BeltColor = FLinearColor::FromSRGBColor(FColor(100, 65, 49));
+
+	UPROPERTY(EditAnywhere, Category = "Team Appearance", meta = (HideAlphaChannel))
+	FLinearColor ScarfColor = FLinearColor::White;
+};
+
 {
 	GENERATED_BODY()
 
@@ -29,8 +44,13 @@ public:
 
 	void SetSprintRequested(bool bRequested);
 
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//소유 플레이어의 공격 입력을 서버로 전달함
 	void RequestAttack();
+
+	//클라이언트에서 확인한 팀 번호로 이 캐릭터의 옷 색을 적용함
+	UFUNCTION(BlueprintCallable, Category = "Team Appearance")
+	void ApplyTeamAppearance(int32 TeamId);
 
 	//기존 BP 호출을 유지하기 위해 운반 컴포넌트의 값을 그대로 돌려줌
 	UFUNCTION(BlueprintPure, Category = "Interaction")
@@ -45,6 +65,24 @@ public:
 private:
 	UFUNCTION(Client, Unreliable)
 	void ClientShowInteractLog(const FString& Message, FColor Color);
+
+	virtual void PossessedBy(AController* NewController) override;
+
+	// 조종 시작 시 배정된 팀을 외형에만 사용하며, 늦게 접속한 클라이언트에도 전달함
+	UPROPERTY(ReplicatedUsing = OnRep_AppearanceTeamId)
+	int32 AppearanceTeamId = INDEX_NONE;
+
+	UFUNCTION()
+	void OnRep_AppearanceTeamId();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Mesh|Team Appearance", meta = (DisplayName = "Team0"))
+	FYKTeamPalette Team0Palette;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Mesh|Team Appearance", meta = (DisplayName = "Team1"))
+	FYKTeamPalette Team1Palette;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Mesh|Team Appearance", meta = (DisplayName = "Team2"))
+	FYKTeamPalette Team2Palette;
 
 	struct FInteractLogLine
 	{
