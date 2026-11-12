@@ -77,6 +77,9 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 		UE_LOG(LogTemp, Error, TEXT("[Character] ABP_Cat could not be loaded."));
 	}
 
+	//ACharacter 기본값은 화면에 그릴 때만 뼈를 갱신해서 화면 없는 데디 서버에서는 손 소켓이 멈춰 있음. 무기 콜리전이 손을 따라가게 항상 갱신함
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackClip(
 		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_SwordAttack.Anim_Vexa_SwordAttack"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> SlashClip(
@@ -340,7 +343,8 @@ bool AYKPlayerCharacter::ReceiveMeleeHit()
 
 void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* Animation, float PlayRate)
 {
-	if (GetNetMode() == NM_DedicatedServer || !Animation)
+	//무기 콜리전이 칼 위치를 따라가야 해서 데디 서버에서도 재생함
+	if (!Animation)
 	{
 		return;
 	}
