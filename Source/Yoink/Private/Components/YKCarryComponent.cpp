@@ -37,7 +37,7 @@ namespace
 	}
 
 	//바닥에 닿은 뒤 물리를 끌 때까지 기다리는 시간임. 단위는 초임. 구르거나 밀려서 잠들지 않는 아이템도 이 시간 뒤에는 멈춤
-	constexpr float DroppedItemStopDelay = 1.0f;
+	constexpr float DroppedItemStopDelay = 5.0f;
 
 	//부딪힌 면이 이보다 위를 향해야 바닥으로 봄. 약 45도 경사까지임. 벽에 맞은 것은 세지 않음
 	constexpr float FloorNormalMinZ = 0.7f;
@@ -84,6 +84,11 @@ namespace
 	{
 		Item->ItemMesh->SetNotifyRigidBodyCollision(false);
 		Item->ItemMesh->SetSimulatePhysics(false);
+		//바닥에 멈춘 무기는 일반 아이템처럼 캐릭터를 막음
+		if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
+		{
+			Weapon->RefreshPawnCollision();
+		}
 		Item->ForceNetUpdate();
 		// 아이템을 내려놓은 직후 Overlap 정보를 갱신
 		if (IsValid(Item->InteractionCollision))
@@ -236,6 +241,15 @@ void UYKCarryComponent::OnRep_CarriedItem(AYKBaseItem* PreviousItem)
 	if (IsValid(CarriedItem))
 	{
 		Character->MoveIgnoreActorAdd(CarriedItem);
+	}
+
+	//서버는 충돌 설정 복제가 없어서 여기서 무기의 Pawn 충돌을 맞춤. 클라이언트는 무기 쪽 OnRep에서 맞춤
+	for (AYKBaseItem* Item : { PreviousItem, CarriedItem.Get() })
+	{
+		if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
+		{
+			Weapon->RefreshPawnCollision();
+		}
 	}
 }
 
@@ -395,7 +409,9 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 	//이미 반납한 아이템을 다시 옮기지 않도록 이 캐릭터가 아직 들고 있는지 확인함
 	if (Item->GetAttachParentActor() == Character && Item->ItemState == EYKItemState::Carried)
 	{
-		const bool bFall = Reason == EYKItemReleaseReason::Ragdoll;
+		//무기는 세워진 채 바닥에 놓이지 않게 직접 내려놓을 때도 물리로 떨어뜨림
+		const bool bRagdoll = Reason == EYKItemReleaseReason::Ragdoll;
+		const bool bFall = bRagdoll || Item->IsA<AYKBaseWeapon>();
 		FTransform Destination = Item->GetActorTransform();
 		if (!bFall)
 		{
@@ -419,7 +435,7 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 		if (bFall)
 		{
 			//바닥으로 옮기지 않고 부착 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
-			LaunchDroppedItem(Item, Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName));
+			LaunchDroppedItem(Item, bRagdoll ? Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName) : Character->GetVelocity());
 		}
 		else
 		{
