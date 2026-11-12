@@ -128,11 +128,6 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	Camera->bUsePawnControlRotation = false;
 }
 
-void AYKPlayerCharacter::SetSprintRequested(bool bRequested)
-{
-	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
-	{
-		Movement->SetSprintRequested(bRequested);
 void AYKPlayerCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
@@ -172,6 +167,11 @@ void AYKPlayerCharacter::ApplyTeamAppearance(int32 TeamId)
 	}
 }
 
+void AYKPlayerCharacter::SetSprintRequested(bool bRequested)
+{
+	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
+	{
+		Movement->SetSprintRequested(bRequested);
 	}
 }
 
