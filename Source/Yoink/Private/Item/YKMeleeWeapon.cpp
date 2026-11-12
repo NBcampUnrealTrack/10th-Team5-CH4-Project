@@ -105,11 +105,18 @@ void AYKMeleeWeapon::OnHitCollisionBeginOverlap(UPrimitiveComponent* OverlappedC
         return;
     }
 
+    //내구도는 공격 한 번당 깎는 값이라 한 번 휘두를 때 처음 맞힌 대상에서만 깎음
+    const bool bFirstHit = HitActors.IsEmpty();
     HitActors.Add(OtherActor);
-    ApplyHitEffect(OtherActor, Wielder->GetActorForwardVector());
 
     //칼날이 서버에서 닿은 대상을 든 사람에서 이어 보여 줌
     MC_DrawAttackDebug(Start, OtherActor->GetActorLocation(), 0.0f, true);
+
+    //부수는 건 휘두르기가 끝난 뒤 FinishSwing에서 함
+    if (ApplyHitEffect(OtherActor, Wielder->GetActorForwardVector()) && bFirstHit)
+    {
+        ConsumeHitDurability();
+    }
 }
 
 void AYKMeleeWeapon::BreakWeapon()
