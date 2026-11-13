@@ -143,7 +143,9 @@ void AYKPlayerCharacter::PossessedBy(AController* NewController)
 	Super::PossessedBy(NewController);
 	if (const AYKPlayerState* State = GetPlayerState<AYKPlayerState>())
 	{
-		AppearanceTeamId = State->GetTeamId();
+		//팀 번호가 enum으로 바뀌어서 Team0=0, Team1=1로 바꿔 넣음. None을 그대로 바꾸면 2라 Team2Palette가 칠해져서 INDEX_NONE으로 둠
+		const EYKTeam Team = State->GetTeamId();
+		AppearanceTeamId = Team == EYKTeam::None ? INDEX_NONE : static_cast<int32>(Team);
 		ApplyTeamAppearance(AppearanceTeamId);
 	}
 }
