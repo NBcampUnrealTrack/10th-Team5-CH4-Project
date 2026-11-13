@@ -10,6 +10,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Item/YKBaseItem.h"
+#include "Item/UseAble/YKDrinkItem.h"
+#include "Item/UseAble/YKSnackItem.h"
+#include "Characters/YKPlayerCharacter.h"
 #include "Item/YKBaseWeapon.h"
 #include "Item/YKRangedWeapon.h"
 #include "Net/UnrealNetwork.h"
@@ -205,30 +208,52 @@ void UYKCarryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UYKCarryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME(UYKCarryComponent, CarriedItem);
+	DOREPLIFETIME(UYKCarryComponent, CarriedItems);
 	//진행률은 줍는 본인 화면에만 그림
 	DOREPLIFETIME_CONDITION(UYKCarryComponent, PickupProgress, COND_OwnerOnly);
 }
 
 AYKBaseItem* UYKCarryComponent::GetCarriedItem() const
 {
-	return CarriedItem;
+	return CarriedItems.IsEmpty() ? nullptr : CarriedItems.Last().Get();
 }
 
 bool UYKCarryComponent::IsCarrying() const
 {
-	return IsValid(CarriedItem);
+	return !CarriedItems.IsEmpty();
 }
 
-float UYKCarryComponent::GetGroundSpeedMultiplier(float ItemSpeedMultiplier) const
+float UYKCarryComponent::GetGroundSpeedMultiplier() const
 {
-	return IsCarrying() && !CarriedItem->IsA<AYKBaseWeapon>() ? ItemSpeedMultiplier : 1.0f;
+	//무기는 속도를 줄이지 않고, 일반 아이템은 든 개수에 맞는 배율을 씀
+	const AYKBaseItem* Item = GetCarriedItem();
+	if (!IsValid(Item) || Item->IsA<AYKBaseWeapon>() || CarrySpeedMultipliers.IsEmpty())
+	{
+		return 1.0f;
+	}
+	return CarrySpeedMultipliers[FMath::Min(CarriedItems.Num(), CarrySpeedMultipliers.Num()) - 1];
 }
 
 bool UYKCarryComponent::AllowsWallJump() const
 {
 	//무기도 손에 든 아이템이므로 빈손일 때만 벽점프를 허용함
-	return GetCarriedItem() == nullptr;
+	return !IsCarrying();
+}
+
+bool UYKCarryComponent::CanCarry(const AYKBaseItem* Item) const
+{
+	if (!IsValid(Item) || CarriedItems.Contains(Item))
+	{
+		return false;
+	}
+
+	//무기는 단독으로만 들고, 무기를 든 동안에는 다른 아이템을 들 수 없음
+	const AYKBaseItem* Last = GetCarriedItem();
+	if (Item->IsA<AYKBaseWeapon>() || (Last && Last->IsA<AYKBaseWeapon>()))
+	{
+		return CarriedItems.IsEmpty();
+	}
+	return CarriedItems.Num() < CarrySocketNames.Num();
 }
 
 FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
@@ -236,7 +261,9 @@ FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 	const AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item);
 	if (!IsValid(Weapon))
 	{
-		return CarrySocketName;
+		//들고 있는 아이템은 지금 칸, 새 아이템은 다음 빈 칸의 소켓을 씀
+		const int32 Index = CarriedItems.Contains(Item) ? CarriedItems.IndexOfByKey(Item) : CarriedItems.Num();
+		return CarrySocketNames.IsValidIndex(Index) ? CarrySocketNames[Index] : NAME_None;
 	}
 
 	//공격 분기와 같은 무기 클래스를 기준으로 캐릭터의 손 소켓을 선택함
@@ -253,6 +280,24 @@ FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 	return HasCarrySocket(WeaponSocket) ? WeaponSocket : WeaponSocketName;
 }
 
+bool UYKCarryComponent::IsUsableItem(const AYKBaseItem* Item)
+{
+	//아이템 쪽에 사용 가능 여부를 묻는 함수가 생기면 그것으로 바꿈
+	return IsValid(Item) && (Item->IsA<AYKSnackItem>() || Item->IsA<AYKDrinkItem>());
+}
+
+AYKBaseItem* UYKCarryComponent::FindUsableItem() const
+{
+	for (int32 Index = CarriedItems.Num() - 1; Index >= 0; --Index)
+	{
+		if (IsUsableItem(CarriedItems[Index]))
+		{
+			return CarriedItems[Index];
+		}
+	}
+	return nullptr;
+}
+
 ACharacter* UYKCarryComponent::GetOwnerCharacter() const
 {
 	return Cast<ACharacter>(GetOwner());
@@ -264,7 +309,7 @@ bool UYKCarryComponent::HasCarrySocket(FName SocketName) const
 	return Character && Character->GetMesh() && Character->GetMesh()->DoesSocketExist(SocketName);
 }
 
-void UYKCarryComponent::OnRep_CarriedItem(AYKBaseItem* PreviousItem)
+void UYKCarryComponent::OnRep_CarriedItems(const TArray<AYKBaseItem*>& PreviousItems)
 {
 	ACharacter* Character = GetOwnerCharacter();
 	if (!Character)
@@ -272,22 +317,38 @@ void UYKCarryComponent::OnRep_CarriedItem(AYKBaseItem* PreviousItem)
 		return;
 	}
 
-	if (IsValid(PreviousItem))
+	//빠진 아이템은 무시 대상에서 빼고 남은 아이템은 다시 넣음
+	for (AYKBaseItem* Item : PreviousItems)
 	{
-		Character->MoveIgnoreActorRemove(PreviousItem);
-	}
-	if (IsValid(CarriedItem))
-	{
-		Character->MoveIgnoreActorAdd(CarriedItem);
-	}
-
-	//서버는 충돌 설정 복제가 없어서 여기서 무기의 Pawn 충돌을 맞춤. 클라이언트는 무기 쪽 OnRep에서 맞춤
-	for (AYKBaseItem* Item : { PreviousItem, CarriedItem.Get() })
-	{
-		if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
+		if (IsValid(Item) && !CarriedItems.Contains(Item))
 		{
-			Weapon->RefreshPawnCollision();
+			Character->MoveIgnoreActorRemove(Item);
+			//서버는 충돌 설정 복제가 없어서 여기서 무기의 Pawn 충돌을 맞춤. 클라이언트는 무기 쪽 OnRep에서 맞춤
+			if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
+			{
+				Weapon->RefreshPawnCollision();
+			}
 		}
+	}
+	for (AYKBaseItem* Item : CarriedItems)
+	{
+		if (IsValid(Item))
+		{
+			Character->MoveIgnoreActorAdd(Item);
+			if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
+			{
+				Weapon->RefreshPawnCollision();
+			}
+		}
+	}
+}
+
+void UYKCarryComponent::CommitCarriedItems(const TArray<AYKBaseItem*>& PreviousItems)
+{
+	OnRep_CarriedItems(PreviousItems);
+	if (ACharacter* Character = GetOwnerCharacter())
+	{
+		Character->ForceNetUpdate();
 	}
 }
 
@@ -318,13 +379,41 @@ void UYKCarryComponent::BeginPickup(AYKBaseItem* Item)
 	const float Seconds = GetPickupSeconds(Item);
 	if (!Item || Seconds <= 0.0f)
 	{
-		OnPickupFinished.Broadcast(Item, TryCarry(Item));
+		OnPickupFinished.Broadcast(Item, false, TryCarry(Item));
 		return;
 	}
 
 	PickupProgress.Item = Item;
 	PickupProgress.StartTime = GetServerTime();
 	PickupProgress.Duration = Seconds;
+	PickupProgress.bUse = false;
+	GetWorld()->GetTimerManager().SetTimer(PickupTimer, this, &UYKCarryComponent::UpdatePickup, 0.05f, true);
+}
+
+void UYKCarryComponent::BeginUse(AYKBaseItem* Item)
+{
+	const ACharacter* Character = GetOwnerCharacter();
+	if (!Character || !Character->HasAuthority())
+	{
+		return;
+	}
+
+	CancelPickup();
+	if (!IsUsableItem(Item) || !CarriedItems.Contains(Item))
+	{
+		OnPickupFinished.Broadcast(Item, true, false);
+		return;
+	}
+	if (UseSeconds <= 0.0f)
+	{
+		OnPickupFinished.Broadcast(Item, true, UseCarriedItem(Item));
+		return;
+	}
+
+	PickupProgress.Item = Item;
+	PickupProgress.StartTime = GetServerTime();
+	PickupProgress.Duration = UseSeconds;
+	PickupProgress.bUse = true;
 	GetWorld()->GetTimerManager().SetTimer(PickupTimer, this, &UYKCarryComponent::UpdatePickup, 0.05f, true);
 }
 
@@ -347,11 +436,14 @@ float UYKCarryComponent::GetPickupProgress() const
 
 void UYKCarryComponent::UpdatePickup()
 {
-	//움직여도 되지만 아이템의 상호작용 영역을 벗어나거나 다른 사람이 먼저 들면 취소함
+	//먹는 중에는 아이템을 계속 들고 있어야 함. 줍는 중에는 움직여도 되지만 상호작용 영역을 벗어나거나 다른 사람이 먼저 들면 취소함
 	const ACharacter* Character = GetOwnerCharacter();
 	AYKBaseItem* Item = PickupProgress.Item;
-	if (!Character || !IsPickupEligible(Item) || !IsValid(Item->InteractionCollision)
-		|| !Item->InteractionCollision->IsOverlappingComponent(Character->GetCapsuleComponent()))
+	const bool bValid = PickupProgress.bUse
+		? CarriedItems.Contains(Item)
+		: Character && IsPickupEligible(Item) && IsValid(Item->InteractionCollision)
+			&& Item->InteractionCollision->IsOverlappingComponent(Character->GetCapsuleComponent()) && CanCarry(Item);
+	if (!bValid)
 	{
 		FinishPickup(false);
 		return;
@@ -363,12 +455,38 @@ void UYKCarryComponent::UpdatePickup()
 	}
 }
 
-void UYKCarryComponent::FinishPickup(bool bCarry)
+void UYKCarryComponent::FinishPickup(bool bComplete)
 {
 	AYKBaseItem* Item = PickupProgress.Item;
+	const bool bUse = PickupProgress.bUse;
 	GetWorld()->GetTimerManager().ClearTimer(PickupTimer);
 	PickupProgress = FYKPickupProgress();
-	OnPickupFinished.Broadcast(Item, bCarry && TryCarry(Item));
+	const bool bSuccess = bComplete && (bUse ? UseCarriedItem(Item) : TryCarry(Item));
+	OnPickupFinished.Broadcast(Item, bUse, bSuccess);
+}
+
+bool UYKCarryComponent::UseCarriedItem(AYKBaseItem* Item)
+{
+	//아이템 쪽 UseItem은 마지막에 든 아이템인지 확인하므로 먹을 아이템을 맨 뒤로 옮긴 뒤 호출함
+	AYKPlayerCharacter* Player = Cast<AYKPlayerCharacter>(GetOwner());
+	const int32 Index = CarriedItems.IndexOfByKey(Item);
+	if (!Player || Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	CarriedItems.RemoveAt(Index);
+	CarriedItems.Add(Item);
+	if (Item->UseItem(Player))
+	{
+		//먹은 아이템은 ConsumeCarriedItem에서 목록에서 빠졌으므로 남은 아이템의 칸을 다시 맞춤
+		ReattachCarriedItems();
+		return true;
+	}
+
+	CarriedItems.Remove(Item);
+	CarriedItems.Insert(Item, Index);
+	return false;
 }
 
 float UYKCarryComponent::GetPickupSeconds(const AYKBaseItem* Item) const
@@ -421,7 +539,7 @@ AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
 bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 {
 	ACharacter* Character = GetOwnerCharacter();
-	if (!Character || !Character->HasAuthority() || IsCarrying())
+	if (!Character || !Character->HasAuthority() || !CanCarry(Item))
 	{
 		return false;
 	}
@@ -444,8 +562,7 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		Character->SetBase(nullptr);
 	}
 
-	const bool bWeapon = Item->IsA<AYKBaseWeapon>();
-	if (!bWeapon)
+	if (!Item->IsA<AYKBaseWeapon>())
 	{
 		//아이템의 수평 방향을 유지하고, 앞 방향이 거의 수직이면 캐릭터 방향으로 세움
 		FVector Forward = Item->GetActorForwardVector();
@@ -454,11 +571,7 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		Item->SetActorRotation(FRotator(0.0f, UprightYaw, 0.0f), ETeleportType::TeleportPhysics);
 	}
 
-	//무기는 손 소켓의 회전까지 따르고, 일반 운반물은 세운 방향을 유지한다.
-	const FAttachmentTransformRules CarryRules(EAttachmentRule::SnapToTarget,
-		bWeapon ? EAttachmentRule::SnapToTarget : EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false);
-	if (!Item->AttachToComponent(Character->GetMesh(), CarryRules, SocketName) ||
-		!Item->PickupItem())
+	if (!AttachToCarrySocket(Item, SocketName) || !Item->PickupItem())
 	{
 		Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		Item->SetActorTransform(Before, false, nullptr, ETeleportType::TeleportPhysics);
@@ -468,21 +581,53 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		}
 		return false;
 	}
+	Item->ForceNetUpdate();
+
+	const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
+	CarriedItems.Add(Item);
+	CommitCarriedItems(PreviousItems);
+	return true;
+}
+
+bool UYKCarryComponent::AttachToCarrySocket(AYKBaseItem* Item, FName SocketName) const
+{
+	ACharacter* Character = GetOwnerCharacter();
+	if (!Character || !IsValid(Item))
+	{
+		return false;
+	}
+
+	//무기는 손 소켓의 회전까지 따르고, 일반 운반물은 세운 방향을 유지한다.
+	const bool bWeapon = Item->IsA<AYKBaseWeapon>();
+	const FAttachmentTransformRules CarryRules(EAttachmentRule::SnapToTarget,
+		bWeapon ? EAttachmentRule::SnapToTarget : EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false);
+	if (!Item->AttachToComponent(Character->GetMesh(), CarryRules, SocketName))
+	{
+		return false;
+	}
 
 	if (!bWeapon)
 	{
-		//메시 피벗 대신 현재 자세에서의 밑면 중앙을 머리 소켓에 맞춤
+		//메시 피벗 대신 현재 자세에서의 밑면 중앙을 소켓에 맞춤
 		const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(Item->GetActorTransform());
 		const FVector BottomCenter = Bounds.Origin - FVector::UpVector * Bounds.BoxExtent.Z;
 		const FVector SocketLocation = Character->GetMesh()->GetSocketLocation(SocketName);
 		Item->AddActorWorldOffset(SocketLocation - BottomCenter, false, nullptr, ETeleportType::TeleportPhysics);
 	}
-	Item->ForceNetUpdate();
-
-	CarriedItem = Item;
-	OnRep_CarriedItem(nullptr);
-	Character->ForceNetUpdate();
 	return true;
+}
+
+void UYKCarryComponent::ReattachCarriedItems()
+{
+	for (AYKBaseItem* Item : CarriedItems)
+	{
+		const FName SocketName = GetCarrySocketName(Item);
+		if (IsValid(Item) && Item->GetAttachParentSocketName() != SocketName)
+		{
+			AttachToCarrySocket(Item, SocketName);
+			Item->ForceNetUpdate();
+		}
+	}
 }
 
 bool UYKCarryComponent::FindDropTransform(AYKBaseItem* Item, FTransform& OutTransform) const
@@ -523,9 +668,31 @@ bool UYKCarryComponent::FindDropTransform(AYKBaseItem* Item, FTransform& OutTran
 
 bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 {
+	const ACharacter* Character = GetOwnerCharacter();
+	if (!Character || !Character->HasAuthority() || !IsCarrying())
+	{
+		return false;
+	}
+
+	//직접 내려놓기는 마지막에 든 것 하나만 놓음
+	if (Reason == EYKItemReleaseReason::Place)
+	{
+		return ReleaseItem(GetCarriedItem(), Reason);
+	}
+
+	//정리와 쓰러짐은 나중에 든 것부터 모두 놓음
+	bool bReleased = false;
+	for (int32 Index = CarriedItems.Num() - 1; Index >= 0; --Index)
+	{
+		bReleased |= ReleaseItem(CarriedItems[Index], Reason);
+	}
+	return bReleased;
+}
+
+bool UYKCarryComponent::ReleaseItem(AYKBaseItem* Item, EYKItemReleaseReason Reason)
+{
 	ACharacter* Character = GetOwnerCharacter();
-	AYKBaseItem* Item = CarriedItem;
-	if (!Character || !Character->HasAuthority() || !IsValid(Item))
+	if (!Character || !Character->HasAuthority() || !IsValid(Item) || !CarriedItems.Contains(Item))
 	{
 		return false;
 	}
@@ -596,9 +763,10 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 		}
 	}
 
-	CarriedItem = nullptr;
-	OnRep_CarriedItem(Item);
-	Character->ForceNetUpdate();
+	const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
+	CarriedItems.Remove(Item);
+	ReattachCarriedItems();
+	CommitCarriedItems(PreviousItems);
 	return true;
 }
 
@@ -614,7 +782,7 @@ bool UYKCarryComponent::ConsumeCarriedItem(AYKBaseItem* Item)
 	}
 
 	// 실제로 현재 캐릭터가 운반 중인 아이템인지 확인
-	if (CarriedItem != Item ||
+	if (!CarriedItems.Contains(Item) ||
 		Item->GetAttachParentActor() != Character ||
 		Item->ItemState != EYKItemState::Carried)
 	{
@@ -624,14 +792,10 @@ bool UYKCarryComponent::ConsumeCarriedItem(AYKBaseItem* Item)
 	// 캐릭터와 아이템의 연결 해제
 	Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 
-	// 운반 상태 해제
-	CarriedItem = nullptr;
-
-	// 클라이언트의 운반 상태 및 충돌 무시 관계 갱신
-	OnRep_CarriedItem(Item);
-
-	// 네트워크 상태 갱신
-	Character->ForceNetUpdate();
+	// 운반 상태 해제와 클라이언트의 운반 상태 및 충돌 무시 관계 갱신
+	const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
+	CarriedItems.Remove(Item);
+	CommitCarriedItems(PreviousItems);
 
 	// 소비한 아이템 제거
 	Item->Destroy();
@@ -644,7 +808,7 @@ bool UYKCarryComponent::DepositCarriedItem(int32 TeamID, int32& OutItemValue)
 	OutItemValue = 0;
 
 	ACharacter* Character = GetOwnerCharacter();
-	AYKBaseItem* Item = CarriedItem;
+	AYKBaseItem* Item = GetCarriedItem();
 
 	// 서버에서만 처리
 	if (!Character || !Character->HasAuthority() || !IsValid(Item))
@@ -677,13 +841,13 @@ bool UYKCarryComponent::DepositCarriedItem(int32 TeamID, int32& OutItemValue)
 	Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 
 	// 운반 상태 해제
-	CarriedItem = nullptr;
-	OnRep_CarriedItem(Item);
+	const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
+	CarriedItems.Remove(Item);
+	ReattachCarriedItems();
+	CommitCarriedItems(PreviousItems);
 
 	// 점수로 반환할 가치 저장
 	OutItemValue = ItemValue;
-
-	Character->ForceNetUpdate();
 
 	return true;
 }

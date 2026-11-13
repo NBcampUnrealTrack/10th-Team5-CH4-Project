@@ -51,6 +51,13 @@ private:
 	void Attack();
 	void Interact();
 	void InteractReleased();
+	void InteractHoldStarted();
+
+	//이 시간보다 짧게 누르면 내려놓기, 길게 누르면 줍기나 먹기로 봄. 단위는 초
+	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0.05"))
+	float InteractTapSeconds = 0.2f;
+
+	FTimerHandle InteractHoldTimer;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;

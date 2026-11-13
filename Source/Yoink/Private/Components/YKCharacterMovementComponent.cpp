@@ -495,7 +495,7 @@ float UYKCharacterMovementComponent::GetMaxSpeed() const
 	// 아이템 운반 속도 페널티
 	const float CarryMultiplier =
 		CarryComponent
-		? CarryComponent->GetGroundSpeedMultiplier(CarrySpeedMultiplier)
+		? CarryComponent->GetGroundSpeedMultiplier()
 		: 1.0f;
 
 	// 이동 속도 버프

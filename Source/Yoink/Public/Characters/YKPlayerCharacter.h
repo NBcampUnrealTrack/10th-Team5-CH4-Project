@@ -61,10 +61,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	AYKBaseItem* GetCarriedItem() const;
 
+	//상호작용 키를 길게 누르기 시작함. 주울 아이템이 있으면 줍고, 없으면 들고 있는 먹을 수 있는 아이템을 먹음
 	UFUNCTION(Server, Reliable)
 	void CTS_Interact();
 
-	//상호작용 키를 떼면 진행 중인 줍기를 취소함
+	//상호작용 키를 짧게 눌렀다 뗌. 마지막에 든 아이템을 내려놓음
+	UFUNCTION(Server, Reliable)
+	void CTS_InteractTap();
+
+	//길게 누르던 상호작용 키를 뗌. 진행 중인 줍기나 먹기를 취소함
 	UFUNCTION(Server, Reliable)
 	void CTS_InteractReleased();
 
@@ -109,7 +114,7 @@ private:
 	void AppendInteractLog(const FString& Message, FColor Color);
 
 	//줍기가 끝나거나 취소됐을 때 결과를 기록함
-	void HandlePickupFinished(AYKBaseItem* Item, bool bSuccess);
+	void HandlePickupFinished(AYKBaseItem* Item, bool bUse, bool bSuccess);
 	void ReportInteractResult(const FString& Message, bool bSuccess);
 	void DrawInteractLog(AHUD* HUD, UCanvas* Canvas);
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

@@ -209,26 +209,44 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
-	const bool bDropping = CarryComponent->IsCarrying();
-	AYKBaseItem* Item = bDropping ? CarryComponent->GetCarriedItem() : CarryComponent->FindPickupCandidate();
-	const FName CarrySocket = CarryComponent->GetCarrySocketName(Item);
-	if (!bDropping && Item && !CarryComponent->HasCarrySocket(CarrySocket))
+	//주울 수 있는 아이템이 있으면 줍기를 먼저 함. 결과는 HandlePickupFinished에서 기록함
+	AYKBaseItem* Candidate = CarryComponent->FindPickupCandidate();
+	if (Candidate && CarryComponent->CanCarry(Candidate))
 	{
-		const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Missing %s on %s."), *CarrySocket.ToString(), *GetName());
-		UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
+		const FName CarrySocket = CarryComponent->GetCarrySocketName(Candidate);
+		if (!CarryComponent->HasCarrySocket(CarrySocket))
+		{
+			const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Missing %s on %s."), *CarrySocket.ToString(), *GetName());
+			UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-		ClientShowInteractLog(Message, FColor::Red);
+			ClientShowInteractLog(Message, FColor::Red);
 #endif
+			return;
+		}
+		CarryComponent->BeginPickup(Candidate);
 		return;
 	}
 
-	//줍기는 시간이 걸릴 수 있어 결과를 HandlePickupFinished에서 기록함
-	if (!bDropping)
+	//주울 게 없으면 들고 있는 먹을 수 있는 아이템 중 마지막에 든 것을 먹음
+	if (AYKBaseItem* Usable = CarryComponent->FindUsableItem())
 	{
-		CarryComponent->BeginPickup(Item);
+		CarryComponent->BeginUse(Usable);
 		return;
 	}
 
+	ReportInteractResult(FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s Hold Candidate=%s Result=Skipped"),
+		*GetName(), *GetNameSafe(Candidate)), false);
+}
+
+void AYKPlayerCharacter::CTS_InteractTap_Implementation()
+{
+	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None || !CarryComponent->IsCarrying())
+	{
+		return;
+	}
+
+	AYKBaseItem* Item = CarryComponent->GetCarriedItem();
+	const FName CarrySocket = CarryComponent->GetCarrySocketName(Item);
 	const bool bSuccess = CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place);
 	ReportInteractResult(FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s Drop=%s Socket=%s Result=%s"),
 		*GetName(), *GetNameSafe(Item), *CarrySocket.ToString(), bSuccess ? TEXT("OK") : TEXT("Skipped")), bSuccess);
@@ -239,15 +257,16 @@ void AYKPlayerCharacter::CTS_InteractReleased_Implementation()
 	CarryComponent->CancelPickup();
 }
 
-void AYKPlayerCharacter::HandlePickupFinished(AYKBaseItem* Item, bool bSuccess)
+void AYKPlayerCharacter::HandlePickupFinished(AYKBaseItem* Item, bool bUse, bool bSuccess)
 {
-	if (bSuccess)
+	if (bSuccess && !bUse)
 	{
 		//같은 총을 바로 다시 주워도 이전 발사 예약은 이어지지 않음
 		GetWorldTimerManager().ClearTimer(RangedFireTimer);
 	}
-	ReportInteractResult(FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s Pickup=%s Socket=%s Result=%s"),
-		*GetName(), *GetNameSafe(Item), *CarryComponent->GetCarrySocketName(Item).ToString(), bSuccess ? TEXT("OK") : TEXT("Skipped")), bSuccess);
+	ReportInteractResult(FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s %s=%s Socket=%s Count=%d Result=%s"),
+		*GetName(), bUse ? TEXT("Use") : TEXT("Pickup"), *GetNameSafe(Item), *CarryComponent->GetCarrySocketName(Item).ToString(),
+		CarryComponent->GetCarriedItems().Num(), bSuccess ? TEXT("OK") : TEXT("Skipped")), bSuccess);
 }
 
 void AYKPlayerCharacter::ReportInteractResult(const FString& Message, bool bSuccess)
@@ -278,8 +297,12 @@ void AYKPlayerCharacter::UpdateInteractRangeLog()
 		return;
 	}
 
-	AYKBaseItem* Candidate = !CarryComponent->IsCarrying() && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None
+	AYKBaseItem* Candidate = StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None
 		? CarryComponent->FindPickupCandidate() : nullptr;
+	if (!CarryComponent->CanCarry(Candidate))
+	{
+		Candidate = nullptr;
+	}
 	if (Candidate != LastRangeCandidate.Get() && Candidate)
 	{
 		const FString Message = FString::Printf(TEXT("[ItemInteract][Local] In range: %s"), *Candidate->GetName());

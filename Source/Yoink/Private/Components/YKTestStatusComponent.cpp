@@ -48,6 +48,8 @@ namespace
 	const FLinearColor SpeedSecondColor(0.12f, 0.35f, 0.85f);
 	const FLinearColor MaxSpeedMarkerColor(1.0f, 0.85f, 0.2f);
 	const FLinearColor PickupColor(1.0f, 0.88f, 0.55f);
+	//먹는 중에는 줍기와 구분되게 연한 하늘색으로 그림
+	const FLinearColor UseColor(0.6f, 0.85f, 1.0f);
 
 	//상태가 끝난 뒤 잠시 유지했다가 흐려지는 투명도
 	float GetFadeAlpha(float Elapsed)
@@ -145,7 +147,7 @@ void UYKTestStatusComponent::DrawStatus(AHUD* HUD, UCanvas* Canvas)
 	if (bShowPickupRing && PickupProgress >= 0.0f)
 	{
 		DrawRingProgress(Canvas, RingCenter + FVector2D(0.0f, RingOuterRadius * 2.0f + 4.0f), StaminaRingRadius, StaminaRingThickness,
-			PickupProgress, PickupColor, GaugeBackgroundColor);
+			PickupProgress, CarryComponent->IsUsingItem() ? UseColor : PickupColor, GaugeBackgroundColor);
 	}
 
 	if (bShowStaminaRing && RingAlpha > 0.0f)
@@ -253,38 +255,53 @@ void UYKTestStatusComponent::DrawGaugeFootArc(UCanvas* Canvas, const FVector2D& 
 
 void UYKTestStatusComponent::DrawCarryName(UCanvas* Canvas) const
 {
-	//빈손이면 표시하지 않고, BP_ 접두사와 _C 접미사를 떼서 짧게 보여줌
-	const AYKBaseItem* Item = CarryComponent ? CarryComponent->GetCarriedItem() : nullptr;
-	if (!Item)
-	{
-		return;
-	}
-
 	const ACharacter* Character = Cast<ACharacter>(GetOwner());
-	if (!Character)
+	if (!Character || !CarryComponent || !CarryComponent->IsCarrying())
 	{
 		return;
 	}
+
+	//BP_ 접두사와 _C 접미사를 떼서 짧게 보여줌
+	const auto GetShortName = [](const AYKBaseItem* Item)
+	{
+		FString Name = Item->GetClass()->GetName();
+		Name.RemoveFromStart(TEXT("BP_"));
+		Name.RemoveFromEnd(TEXT("_C"));
+		return Name;
+	};
+	const auto DrawName = [Canvas](const FVector2D& TopCenter, const FString& Name)
+	{
+		FCanvasTextItem Text(TopCenter, FText::FromString(Name), GEngine->GetSmallFont(), MaxSpeedMarkerColor);
+		Text.bCentreX = true;
+		Text.bOutlined = true;
+		Canvas->DrawItem(Text);
+	};
+
 	//무기는 손에 들려 달릴 때 위치가 크게 흔들리므로 발밑 게이지 아래에 고정함
-	//그 밖의 아이템은 모양과 상관없이 붙인 소켓 바로 위에 둠. 나중에 옆구리 아이템이 생기면 이 위로 쌓을 예정
-	const bool bWeapon = Item->IsA<AYKBaseWeapon>();
-	const FVector Anchor = bWeapon
-		? Canvas->Project(Character->GetActorLocation() - FVector::UpVector * Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight())
-		: Canvas->Project(Character->GetMesh()->GetSocketLocation(CarryComponent->GetCarrySocketName(Item)));
-	if (Anchor.Z <= 0.0f)
+	const TArray<TObjectPtr<AYKBaseItem>>& Items = CarryComponent->GetCarriedItems();
+	if (Items[0]->IsA<AYKBaseWeapon>())
+	{
+		const FVector Feet = Canvas->Project(Character->GetActorLocation() - FVector::UpVector * Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		if (Feet.Z > 0.0f)
+		{
+			DrawName(FVector2D(Feet.X, Feet.Y + 24.0f), GetShortName(Items[0]));
+		}
+		return;
+	}
+
+	//머리 소켓 바로 위부터 든 순서대로 위로 쌓음. 아래가 머리, 그 위가 왼쪽, 맨 위가 오른쪽 아이템임
+	const FVector Head = Canvas->Project(Character->GetMesh()->GetSocketLocation(CarryComponent->GetCarrySocketName(Items[0])));
+	if (Head.Z <= 0.0f)
 	{
 		return;
 	}
-	const FVector2D TopCenter(Anchor.X, Anchor.Y + (bWeapon ? 24.0f : -22.0f));
-
-	FString Name = Item->GetClass()->GetName();
-	Name.RemoveFromStart(TEXT("BP_"));
-	Name.RemoveFromEnd(TEXT("_C"));
-
-	FCanvasTextItem Text(TopCenter, FText::FromString(Name), GEngine->GetSmallFont(), MaxSpeedMarkerColor);
-	Text.bCentreX = true;
-	Text.bOutlined = true;
-	Canvas->DrawItem(Text);
+	for (int32 Index = 0; Index < Items.Num(); ++Index)
+	{
+		if (IsValid(Items[Index]))
+		{
+			DrawName(FVector2D(Head.X, Head.Y - 22.0f - 14.0f * Index), GetShortName(Items[Index]));
+		}
+	}
 }
 
 void UYKTestStatusComponent::DrawRingProgress(UCanvas* Canvas, const FVector2D& Center, float Radius, float Thickness, float Ratio,
