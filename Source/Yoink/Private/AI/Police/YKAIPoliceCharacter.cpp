@@ -61,8 +61,8 @@ void AYKAIPoliceCharacter::BeginPlay()
 	SetActorTickEnabled(!IsNetMode(NM_DedicatedServer));
 
 	//빛과 판정이 어긋나지 않게 밤 시야 값을 손전등에도 씀
-	Flashlight = FindComponentByClass<USpotLightComponent>();
-	if (Flashlight)
+	//손전등 빛은 BP에서 손전등 소품 아래에 단 SpotLight를 찾아 씀
+	if (USpotLightComponent* Flashlight = FindComponentByClass<USpotLightComponent>())
 	{
 		Flashlight->SetAttenuationRadius(NightSightRadius);
 		Flashlight->SetOuterConeAngle(NightSightAngle);
@@ -73,14 +73,13 @@ void AYKAIPoliceCharacter::BeginPlay()
 	const AYKAIPoliceController* DefaultController = AIControllerClass ? Cast<AYKAIPoliceController>(AIControllerClass->GetDefaultObject()) : nullptr;
 	const UAIPerceptionComponent* DefaultPerception = DefaultController ? DefaultController->GetAIPerceptionComponent() : nullptr;
 	const UAISenseConfig_Hearing* HearingConfig = DefaultPerception ? DefaultPerception->GetSenseConfig<UAISenseConfig_Hearing>() : nullptr;
-	//BP에서 나중에 켤 수 있게 꺼 둔 데칼도 크기와 색은 미리 맞춤
-	if (DefaultController && HearingConfig)
+	if (bShowDetectionRange && DefaultController && HearingConfig)
 	{
+		DistanceDecal->SetVisibility(bShowDistanceDecal);
+		HearingDecal->SetVisibility(bShowHearingDecal);
 		SetRangeDecal(DistanceDecal, FLinearColor::Red, DefaultController->GetDetectionRadius(), 180.0f);
 		SetRangeDecal(HearingDecal, FLinearColor::Green, HearingConfig->HearingRange, 180.0f);
 	}
-	DistanceDecal->SetVisibility(bShowDetectionRange);
-	HearingDecal->SetVisibility(bShowDetectionRange);
 	ApplyDayNight();
 
 	//페이즈 변경 델리게이트가 없어서 주기적으로 읽음
@@ -145,35 +144,14 @@ void AYKAIPoliceCharacter::UpdateDayNight()
 
 void AYKAIPoliceCharacter::ApplyDayNight()
 {
-	//PossessedBy가 BeginPlay보다 먼저 불리면 아직 손전등을 못 찾았을 수 있음
-	if (Flashlight)
-	{
-		Flashlight->SetVisibility(bIsNight);
-	}
-	SightDecal->SetVisibility(bSightDecalEnabled && (bIsNight || bShowDetectionRange));
+	//낮밤 페이즈가 확정되기 전까지 손전등은 끄지 않고 BP의 Visible 값대로 항상 켜 둠
+	SightDecal->SetVisibility(bShowSightDecal && (bIsNight || bShowDetectionRange));
 	SetRangeDecal(SightDecal, FLinearColor::Yellow, bIsNight ? NightSightRadius : DaySightRadius, bIsNight ? NightSightAngle : DaySightAngle);
 
 	if (AYKAIPoliceController*PoliceController = GetController<AYKAIPoliceController>())
 	{
 		PoliceController->SetSight(bIsNight ? NightSightRadius : DaySightRadius, bIsNight ? NightSightAngle : DaySightAngle);
 	}
-}
-
-void AYKAIPoliceCharacter::SetSightDecalVisible(bool bVisible)
-{
-	//낮밤이 바뀔 때 다시 켜지지 않게 값을 저장하고 같은 조건으로 다시 그림
-	bSightDecalEnabled = bVisible;
-	ApplyDayNight();
-}
-
-void AYKAIPoliceCharacter::SetDistanceDecalVisible(bool bVisible)
-{
-	DistanceDecal->SetVisibility(bVisible);
-}
-
-void AYKAIPoliceCharacter::SetHearingDecalVisible(bool bVisible)
-{
-	HearingDecal->SetVisibility(bVisible);
 }
 
 UDecalComponent* AYKAIPoliceCharacter::CreateRangeDecal(FName Name)

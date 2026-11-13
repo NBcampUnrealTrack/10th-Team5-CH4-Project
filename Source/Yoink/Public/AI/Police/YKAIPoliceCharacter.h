@@ -9,7 +9,6 @@ class UAnimMontage;
 class UAnimSequence;
 class UDecalComponent;
 class UMaterialInterface;
-class USpotLightComponent;
 class UYKAIPatrolComponent;
 
 //순찰 컴포넌트를 가진 경찰 캐릭터임
@@ -24,16 +23,6 @@ public:
 	//공격 애니메이션을 모든 클라이언트에서 재생함. 맞는 판정은 서버의 공격 Task가 맡음
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayAttackMontage();
-
-	//범위 데칼을 하나씩 켜고 끔. 화면 표시만 바꿔서 부른 기기에서만 적용됨
-	UFUNCTION(BlueprintCallable, Category = "Police|Debug")
-	void SetSightDecalVisible(bool bVisible);
-
-	UFUNCTION(BlueprintCallable, Category = "Police|Debug")
-	void SetDistanceDecalVisible(bool bVisible);
-
-	UFUNCTION(BlueprintCallable, Category = "Police|Debug")
-	void SetHearingDecalVisible(bool bVisible);
 
 private:
 	virtual void BeginPlay() override;
@@ -53,7 +42,7 @@ private:
 	//페이즈를 읽어 낮밤이 바뀌었을 때만 적용함
 	void UpdateDayNight();
 
-	//손전등은 모든 기기에서, 시야는 서버에서 바꿈
+	//시야 데칼은 모든 기기에서, 시야 판정은 서버에서 바꿈
 	void ApplyDayNight();
 
 	//바닥에 투사할 범위 데칼을 만듦
@@ -66,8 +55,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Police|Debug")
 	bool bShowDetectionRange = false;
 
-	//꺼 두면 밤이 와도 시야 데칼을 다시 켜지 않음
-	bool bSightDecalEnabled = true;
+	//데칼을 하나씩 끄는 칸임. 켜져 있으면 위 규칙대로 보이고, 끄면 그 데칼만 안 보임
+	UPROPERTY(EditAnywhere, Category = "Police|Debug")
+	bool bShowSightDecal = true;
+
+	UPROPERTY(EditAnywhere, Category = "Police|Debug")
+	bool bShowDistanceDecal = true;
+
+	UPROPERTY(EditAnywhere, Category = "Police|Debug")
+	bool bShowHearingDecal = true;
 
 	//Color, HalfAngle 파라미터를 가진 데칼 머티리얼임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Debug")
@@ -105,11 +101,6 @@ private:
 
 	//공격 동작이 끝나기 전에 대기·달리기로 덮어쓰지 않게 함
 	float AttackAnimationEndTime = 0.0f;
-
-	//BP에서 손전등 소품 아래에 단 SpotLight를 BeginPlay에서 찾아 둠
-	//밤에만 켜서 경찰이 보는 방향을 플레이어에게 보여 줌
-	UPROPERTY(Transient)
-	TObjectPtr<USpotLightComponent> Flashlight;
 
 	//시험용 값임. 단위는 cm임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Sight", meta = (ClampMin = "0.0"))
