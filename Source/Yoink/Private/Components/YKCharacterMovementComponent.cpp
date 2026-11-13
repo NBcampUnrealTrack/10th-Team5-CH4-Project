@@ -455,7 +455,9 @@ void UYKCharacterMovementComponent::LogLedgeGrab(const FLedgeMove& Move)
 
 void UYKCharacterMovementComponent::UpdateSprintState()
 {
-	if (!bWantsToSprint)
+	//키를 떼거나, 고갈 뒤 키를 누른 채 아이템 등으로 스태미나가 회복되면 다시 달릴 수 있게 함
+	//고갈 상태에서 키를 누르고 있는 동안은 회복이 막혀 있어 잔량이 0보다 크면 외부 회복으로 봄
+	if (!bWantsToSprint || (bSprintRequiresRelease && StaminaComponent && StaminaComponent->GetCurrentStamina() > 0.0f))
 	{
 		bSprintRequiresRelease = false;
 	}
