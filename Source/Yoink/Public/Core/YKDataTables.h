@@ -71,7 +71,8 @@ UENUM(BlueprintType)
 enum class EYKTeam : uint8
 {
     Team0,
-    Team1
+    Team1,
+    None
 };
 
 // 아이템 상태
