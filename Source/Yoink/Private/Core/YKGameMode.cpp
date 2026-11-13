@@ -35,12 +35,12 @@ FString AYKGameMode::InitNewPlayer(APlayerController* NewPlayerController, const
 AActor* AYKGameMode::ChoosePlayerStart_Implementation(AController* Player)
 {
     const AYKPlayerState* YKPlayerState = Player ? Player->GetPlayerState<AYKPlayerState>() : nullptr;
-    if (YKPlayerState == nullptr || YKPlayerState->GetTeamId() == INDEX_NONE)
+    if (YKPlayerState == nullptr || YKPlayerState->GetTeamId() == EYKTeam::None)
     {
         return Super::ChoosePlayerStart_Implementation(Player);
     }
 
-    const FName TeamStartTag(*FString::Printf(TEXT("Team%d"), YKPlayerState->GetTeamId()));
+    const FName TeamStartTag(*StaticEnum<EYKTeam>()->GetNameStringByValue(static_cast<int64>(YKPlayerState->GetTeamId())));
     for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
     {
         APlayerStart* PlayerStart = *It;
@@ -54,7 +54,7 @@ AActor* AYKGameMode::ChoosePlayerStart_Implementation(AController* Player)
     return Super::ChoosePlayerStart_Implementation(Player);
 }
 
-int32 AYKGameMode::GetLeastPopulatedTeamId() const
+EYKTeam AYKGameMode::GetLeastPopulatedTeamId() const
 {
     TArray<int32> TeamPlayerCounts;
     TeamPlayerCounts.Init(0, NumTeams);
@@ -62,12 +62,18 @@ int32 AYKGameMode::GetLeastPopulatedTeamId() const
     for (APlayerState* PlayerState : GameState->PlayerArray)
     {
         const AYKPlayerState* YKPlayerState = Cast<AYKPlayerState>(PlayerState);
-        if (YKPlayerState == nullptr || !TeamPlayerCounts.IsValidIndex(YKPlayerState->GetTeamId()))
+        if (YKPlayerState == nullptr)
         {
             continue;
         }
 
-        ++TeamPlayerCounts[YKPlayerState->GetTeamId()];
+        const int32 TeamIndex = static_cast<int32>(YKPlayerState->GetTeamId());
+        if (!TeamPlayerCounts.IsValidIndex(TeamIndex))
+        {
+            continue;
+        }
+
+        ++TeamPlayerCounts[TeamIndex];
     }
 
     int32 LeastPopulatedTeamId = 0;
@@ -78,8 +84,7 @@ int32 AYKGameMode::GetLeastPopulatedTeamId() const
             LeastPopulatedTeamId = TeamId;
         }
     }
-
-    return LeastPopulatedTeamId;
+    return static_cast<EYKTeam>(LeastPopulatedTeamId);
 }
 
 bool AYKGameMode::IsPlayerStartTaken(const APlayerStart* PlayerStart) const
