@@ -8,9 +8,9 @@
 #include "Core/YKDataTables.h"
 #include "YKStealGameState.generated.h"
 
-/**
- * 
- */
+// 점수 변경 이벤트
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPublicScoresChanged);
+
 UCLASS()
 class YOINK_API AYKStealGameState : public AYKGameState
 {
@@ -43,7 +43,7 @@ public:
 
     void SetRemainingHighValueItemCount(int32 NewCount);
 
-    //시간을 서버에서 가져오는 함수
+    //남은 페이즈 시간 반환
     UFUNCTION(BlueprintPure, Category = "Steal|Phase")
     float GetRemainingPhaseTime() const;
 
@@ -55,8 +55,11 @@ public:
     void SetMatchResult(EYKMatchResult NewResult);
 
 
-    UFUNCTION()
-    void OnRep_PhaseEndServerTime();
+    // 점수 변경 이벤트
+    UPROPERTY(BlueprintAssignable, Category = "Steal|Score")
+    FOnPublicScoresChanged OnPublicScoresChanged;
+
+    
 protected:
 
     // 현재 게임 단계
@@ -68,7 +71,7 @@ protected:
     float PhaseEndServerTime;
 
     // 공개 점수
-    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Score")
+    UPROPERTY(ReplicatedUsing = OnRep_PublicScores, BlueprintReadOnly, Category = "Steal|Score")
     TArray<int32> PublicScores;
 
     // 남은 고가치 아이템 개수
@@ -79,12 +82,21 @@ protected:
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Result")
     EYKMatchResult MatchResult;
 
+    // 복제 등록
     virtual void GetLifetimeReplicatedProps(
         TArray<FLifetimeProperty>& OutLifetimeProps
     ) const override;
 
+    // 페이즈 변경 시 호출
     UFUNCTION()
     void OnRep_CurrentPhase();
+
+    UFUNCTION()
+    void OnRep_PhaseEndServerTime();
+
+    // 점수 변경 시 호출
+    UFUNCTION()
+    void OnRep_PublicScores();
 
     
 };

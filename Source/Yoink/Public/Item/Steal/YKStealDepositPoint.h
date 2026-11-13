@@ -18,6 +18,13 @@ public:
 	// Sets default values for this actor's properties
 	AYKStealDepositPoint();
 
+    // 소속 팀 번호 반환
+    UFUNCTION(BlueprintPure, Category = "Deposit")
+    int32 GetDepositTeamID() const
+    {
+        return DepositTeamID;
+    }
+
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
