@@ -10,6 +10,7 @@ class UAnimSequence;
 class UDecalComponent;
 class UMaterialInterface;
 class UYKAIPatrolComponent;
+class UYKMeleeHitBoxComponent;
 
 //순찰 컴포넌트를 가진 경찰 캐릭터임
 UCLASS()
@@ -20,11 +21,49 @@ class YOINK_API AYKAIPoliceCharacter : public AYKAICharacter
 public:
 	AYKAIPoliceCharacter();
 
-	//공격 애니메이션을 모든 클라이언트에서 재생함. 맞는 판정은 서버의 공격 Task가 맡음
+	//공격 애니메이션을 모든 클라이언트에서 재생함. 맞는 판정은 서버의 공격 판정 박스가 맡음
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayAttackMontage();
 
+	//서버에서 공격 모션을 틀고 모션이 끝날 때까지 판정을 켬. 이미 공격 중이거나 공격 모션이 없으면 false
+	//공격하는 동안 Target 쪽으로 몸을 돌려서 옆으로 걸어 피하지 못하게 함
+	bool StartAttack(AActor* Target);
+
+	//공격 모션이 아직 끝나지 않았는지임. BT 공격 Task가 끝낼 시점을 알 때 씀
+	bool IsAttacking() const;
+
 private:
+	//근접 무기처럼 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 맞힌 선을 그림
+	UFUNCTION(NetMulticast, Unreliable)
+	void MC_DrawAttackDebug(FVector Start, FVector End);
+
+	//공격 모션 길이임. 애셋 자체의 RateScale과 AttackPlayRate도 반영함
+	float GetAttackLength() const;
+
+	//판정 박스를 끄고 맞힌 대상 목록을 비우고 대상 쪽으로 돌던 걸 멈춤
+	void EndAttackHit();
+
+	//판정 박스에 닿은 플레이어를 날림. 한 번 공격할 때 같은 대상은 한 번만 맞힘
+	void OnAttackHit(AActor* OtherActor);
+
+	//공격 판정 범위임. 점핑 펀치가 왼손으로 때려서 LeftHand 뼈에 붙임. 크기·위치는 BP에서 주먹에 맞춤. 공격하는 동안 서버에서만 켬
+	UPROPERTY(VisibleAnywhere, Category = "Police|Attack")
+	TObjectPtr<UYKMeleeHitBoxComponent> AttackHitCollision;
+
+	//시험용 값임. 공격 모션 재생 속도. 공격이 끝나는 시간도 같이 빨라짐
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack", meta = (ClampMin = "0.1"))
+	float AttackPlayRate = 1.0f;
+
+	//시험용 값임. 무기 등급 중간 기준이고 클수록 멀리 날아감
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack", meta = (ClampMin = "0.0"))
+	float AttackDamage = 50.0f;
+
+	//이번 공격에서 이미 맞힌 대상임
+	TSet<TWeakObjectPtr<AActor>> AttackHitActors;
+
+	//모션이 끝날 때 판정을 끄는 타이머임
+	FTimerHandle AttackHitTimer;
+
 	virtual void BeginPlay() override;
 	virtual void PossessedBy(AController* NewController) override;
 

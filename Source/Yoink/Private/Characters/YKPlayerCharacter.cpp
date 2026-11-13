@@ -8,6 +8,7 @@
 #include "Item/YKBaseWeapon.h"
 #include "Item/YKMeleeWeapon.h"
 #include "Item/YKRangedWeapon.h"
+#include "Item/Steal/YKMimicItem.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
@@ -192,7 +193,6 @@ void AYKPlayerCharacter::UnPossessed()
 	StopJumping();
 	if (HasAuthority())
 	{
-		GetWorldTimerManager().ClearTimer(MeleeHitTimer);
 		GetWorldTimerManager().ClearTimer(RangedFireTimer);
 		CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Cleanup);
 	}
@@ -219,6 +219,18 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
+	//자기 팀이 놓은 미믹은 들 수 없음
+	const AYKMimicItem* Mimic = Cast<AYKMimicItem>(Item);
+	if (!bDropping && Mimic && !Mimic->CanBeCarriedBy(this))
+	{
+		const FString Message = FString::Printf(TEXT("[ItemInteract][Server] %s cannot carry own team mimic."), *GetName());
+		UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		ClientShowInteractLog(Message, FColor::Yellow);
+#endif
+		return;
+	}
+
 	const FString ItemName = GetNameSafe(Item);
 	const bool bSuccess = bDropping ? CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place) : CarryComponent->TryCarry(Item);
 	if (bSuccess)
@@ -232,6 +244,22 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	ClientShowInteractLog(Message, bSuccess ? FColor::Green : FColor::Yellow);
+#endif
+}
+
+void AYKPlayerCharacter::CTS_PlaceMimic_Implementation()
+{
+	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
+	{
+		return;
+	}
+
+	FString FailReason;
+	const AYKMimicItem* Mimic = AYKMimicItem::TryPlace(MimicClass, this, FailReason);
+	const FString Message = FString::Printf(TEXT("[Mimic][Server] Placer=%s Result=%s"), *GetName(), Mimic ? TEXT("OK") : *FailReason);
+	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	ClientShowInteractLog(Message, Mimic ? FColor::Green : FColor::Yellow);
 #endif
 }
 
@@ -305,7 +333,6 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	//들고 있던 아이템 정리는 운반 컴포넌트의 EndPlay에서 처리함
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
-	GetWorldTimerManager().ClearTimer(MeleeHitTimer);
 	GetWorldTimerManager().ClearTimer(RangedFireTimer);
 	StatusEffectComponent->OnStatusChanged.RemoveDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
 	AHUD::OnHUDPostRender.Remove(InteractLogDrawHandle);
@@ -368,9 +395,8 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 		MC_PlayCombatAnimation(Clip, Rate);
 
 		//한 번의 휘두르기에 한 번만 호출한다. 명중 판정과 내구도 소모는 무기가 처리함
-		const float HitFraction = Clip == SwordSlashAnimation ? SwordSlashHitFraction : SwordAttackHitFraction;
-		const FTimerDelegate Hit = FTimerDelegate::CreateUObject(this, &AYKPlayerCharacter::PerformMeleeAttack, TWeakObjectPtr<AYKMeleeWeapon>(Melee));
-		GetWorldTimerManager().SetTimer(MeleeHitTimer, Hit, Duration * HitFraction, false);
+		//판정은 모션 시작부터 끝까지 켜서 위에서 모션을 튼 바로 뒤에 요청함
+		Melee->Attack();
 	}
 	else
 	{
@@ -457,18 +483,6 @@ void AYKPlayerCharacter::PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> Exp
 	Gun->Attack();
 }
 
-void AYKPlayerCharacter::PerformMeleeAttack(TWeakObjectPtr<AYKMeleeWeapon> ExpectedWeapon)
-{
-	AYKMeleeWeapon* Weapon = ExpectedWeapon.Get();
-	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None ||
-		!Weapon || GetCarriedItem() != Weapon || Weapon->ItemState != EYKItemState::Carried)
-	{
-		return;
-	}
-
-	Weapon->Attack();
-}
-
 bool AYKPlayerCharacter::ReceiveMeleeHit()
 {
 	if (!HasAuthority() || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
@@ -476,7 +490,6 @@ bool AYKPlayerCharacter::ReceiveMeleeHit()
 		return false;
 	}
 
-	GetWorldTimerManager().ClearTimer(MeleeHitTimer);
 	if (LightHitAnimation)
 	{
 		MC_PlayCombatAnimation(LightHitAnimation, 1.f);

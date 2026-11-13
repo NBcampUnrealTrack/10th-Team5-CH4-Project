@@ -185,6 +185,9 @@ void AYKPlayerController::SetupInputComponent()
 	//시연용 임시 시작 키. (현재 enter)
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
 
+	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
+	InputComponent->BindKey(EKeys::G, IE_Pressed, this, &AYKPlayerController::PlaceMimic);
+
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
 	if (!EnhancedInput)
 	{
@@ -336,6 +339,14 @@ void AYKPlayerController::Interact()
 	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
 	{
 		PlayerCharacter->CTS_Interact();
+	}
+}
+
+void AYKPlayerController::PlaceMimic()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
+	{
+		PlayerCharacter->CTS_PlaceMimic();
 	}
 }
 

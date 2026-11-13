@@ -10,8 +10,8 @@
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
-//판정 범위를 그릴지 정함. 시험용이라 켜 둠
-static TAutoConsoleVariable<int32> CVarYKWeaponDebug(TEXT("yk.Weapon.Debug"), 1, TEXT("1이면 무기 판정 범위를 화면에 그림"));
+//판정 범위를 그릴지 정함. 평소에는 꺼 두고 확인할 때 콘솔에서 yk.Weapon.Debug 1로 켬
+static TAutoConsoleVariable<int32> CVarYKWeaponDebug(TEXT("yk.Weapon.Debug"), 0,TEXT("1이면 무기 판정 범위를 화면에 그림"));
 
 AYKBaseWeapon::AYKBaseWeapon()
 {

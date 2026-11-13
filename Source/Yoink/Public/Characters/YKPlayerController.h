@@ -54,6 +54,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;
 
+	//미믹 설치 입력을 캐릭터의 서버 요청으로 넘김
+	void PlaceMimic();
+
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugRagdoll();
 
