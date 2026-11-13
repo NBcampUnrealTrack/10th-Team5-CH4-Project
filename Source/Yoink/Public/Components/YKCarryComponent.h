@@ -202,6 +202,10 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "PlaceMode == EYKItemPlaceMode::Throw", ClampMin = "0.0"))
 	float ThrowUpSpeed = 40.0f;
 
+	//[테스트] 직접 내려놓을 때 물려받는 캐릭터 속도의 비율. 방향은 유지하고 세기만 줄이며 쓰러질 때는 적용하지 않음
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
+	float DropVelocityScale = 0.5f;
+
 	//[테스트] 아이템의 ItemGetTime을 읽을 수 있기 전까지 모든 아이템에 쓰는 줍기 시간이며 단위는 초임. 0이면 바로 듦
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
 	float TestPickupSeconds = 1.0f;

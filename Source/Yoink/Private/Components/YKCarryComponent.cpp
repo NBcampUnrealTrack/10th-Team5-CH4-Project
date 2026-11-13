@@ -733,7 +733,7 @@ bool UYKCarryComponent::ReleaseItem(AYKBaseItem* Item, EYKItemReleaseReason Reas
 		if (bFall)
 		{
 			//바닥으로 옮기지 않고 부착 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
-			FVector Velocity = bRagdoll ? Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName) : Character->GetVelocity();
+			FVector Velocity = bRagdoll ? Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName) : Character->GetVelocity() * DropVelocityScale;
 			if (bThrow)
 			{
 				Velocity += Character->GetActorForwardVector() * ThrowForwardSpeed + FVector::UpVector * ThrowUpSpeed;
