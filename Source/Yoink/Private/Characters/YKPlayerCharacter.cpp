@@ -27,6 +27,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Components/YKTestStatusComponent.h" //[테스트 UI] 제거 시 삭제
 
 namespace
 {
@@ -40,6 +41,8 @@ namespace
 AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UYKCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	TestSpeedGaugeStyle = EYKTestSpeedGaugeStyle::FootArc; //[테스트 UI] 제거 시 삭제
+
 	//BP에서 팀별로 바꿀 수 있는 유니폼의 초기 색상
 	Team0Palette.OutfitColor = FLinearColor::FromSRGBColor(FColor(190, 45, 66));
 	Team0Palette.ScarfColor = Team0Palette.BeltColor;
@@ -219,16 +222,36 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
-	const FString ItemName = GetNameSafe(Item);
-	const bool bSuccess = bDropping ? CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place) : CarryComponent->TryCarry(Item);
+	//줍기는 시간이 걸릴 수 있어 결과를 HandlePickupFinished에서 기록함
+	if (!bDropping)
+	{
+		CarryComponent->BeginPickup(Item);
+		return;
+	}
+
+	const bool bSuccess = CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place);
+	ReportInteractResult(FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s Drop=%s Socket=%s Result=%s"),
+		*GetName(), *GetNameSafe(Item), *CarrySocket.ToString(), bSuccess ? TEXT("OK") : TEXT("Skipped")), bSuccess);
+}
+
+void AYKPlayerCharacter::CTS_InteractReleased_Implementation()
+{
+	CarryComponent->CancelPickup();
+}
+
+void AYKPlayerCharacter::HandlePickupFinished(AYKBaseItem* Item, bool bSuccess)
+{
 	if (bSuccess)
 	{
 		//같은 총을 바로 다시 주워도 이전 발사 예약은 이어지지 않음
 		GetWorldTimerManager().ClearTimer(RangedFireTimer);
 	}
-	const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s %s=%s Socket=%s Result=%s"),
-		*GetName(), bDropping ? TEXT("Drop") : TEXT("Pickup"), *ItemName, *CarrySocket.ToString(),
-		bSuccess ? TEXT("OK") : TEXT("Skipped"));
+	ReportInteractResult(FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s Pickup=%s Socket=%s Result=%s"),
+		*GetName(), *GetNameSafe(Item), *CarryComponent->GetCarrySocketName(Item).ToString(), bSuccess ? TEXT("OK") : TEXT("Skipped")), bSuccess);
+}
+
+void AYKPlayerCharacter::ReportInteractResult(const FString& Message, bool bSuccess)
+{
 	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	ClientShowInteractLog(Message, bSuccess ? FColor::Green : FColor::Yellow);
@@ -278,7 +301,7 @@ void AYKPlayerCharacter::AppendInteractLog(const FString& Message, FColor Color)
 	{
 		InteractLogLines.RemoveAt(0);
 	}
-	InteractLogLines.Add(FInteractLogLine{Message, Color});
+	InteractLogLines.Add(FInteractLogLine{Message, Color, GetWorld()->GetTimeSeconds()});
 	if (!InteractLogDrawHandle.IsValid())
 	{
 		InteractLogDrawHandle = AHUD::OnHUDPostRender.AddUObject(this, &AYKPlayerCharacter::DrawInteractLog);
@@ -292,11 +315,19 @@ void AYKPlayerCharacter::DrawInteractLog(AHUD* HUD, UCanvas* Canvas)
 		return;
 	}
 
+	//10초가 지난 줄은 지우고, 마지막 1초 동안 흐려지게 함
+	constexpr double LineLifeSeconds = 10.0;
+	constexpr double LineFadeSeconds = 1.0;
+	const double Now = GetWorld()->GetTimeSeconds();
+	InteractLogLines.RemoveAll([Now](const FInteractLogLine& Line) { return Now - Line.AddedTime >= LineLifeSeconds; });
+
 	float Y = 48.f;
 	for (const FInteractLogLine& Line : InteractLogLines)
 	{
+		FLinearColor Color(Line.Color);
+		Color.A = FMath::Clamp(static_cast<float>((LineLifeSeconds - (Now - Line.AddedTime)) / LineFadeSeconds), 0.f, 1.f);
 		Canvas->K2_DrawText(GEngine->GetSmallFont(), Line.Message, FVector2D(16.f, Y),
-			FVector2D::UnitVector, FLinearColor(Line.Color));
+			FVector2D::UnitVector, Color);
 		Y += 20.f;
 	}
 }
@@ -384,7 +415,22 @@ void AYKPlayerCharacter::BeginPlay()
 	if (HasAuthority())
 	{
 		StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
+		CarryComponent->OnPickupFinished.AddUObject(this, &AYKPlayerCharacter::HandlePickupFinished);
 	}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	//[테스트 UI] 화면이 있는 곳에서만 실행 중에 붙여 BP에 저장되지 않게 함. 제거 시 이 블록과 include를 삭제
+	if (bShowTestUI && GetNetMode() != NM_DedicatedServer)
+	{
+		UYKTestStatusComponent* TestStatus = NewObject<UYKTestStatusComponent>(this, TEXT("TestStatus"));
+		TestStatus->SpeedGaugeStyle = TestSpeedGaugeStyle;
+		TestStatus->bShowStaminaRing = bShowStaminaRing;
+		TestStatus->bShowSpeedGauge = bShowSpeedGauge;
+		TestStatus->bShowCarryName = bShowCarryName;
+		TestStatus->bShowPickupRing = bShowPickupRing;
+		TestStatus->RegisterComponent();
+	}
+#endif
 }
 
 void AYKPlayerCharacter::HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus)

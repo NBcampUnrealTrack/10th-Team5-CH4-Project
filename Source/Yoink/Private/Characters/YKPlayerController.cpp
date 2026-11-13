@@ -206,6 +206,8 @@ void AYKPlayerController::SetupInputComponent()
 	if (UInputAction* Action = InteractAction.LoadSynchronous())
 	{
 		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::Interact);
+		//누르고 있어야 줍는 아이템은 키를 떼면 취소함
+		EnhancedInput->BindAction(Action, ETriggerEvent::Completed, this, &AYKPlayerController::InteractReleased);
 	}
 	else
 	{
@@ -336,6 +338,14 @@ void AYKPlayerController::Interact()
 	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
 	{
 		PlayerCharacter->CTS_Interact();
+	}
+}
+
+void AYKPlayerController::InteractReleased()
+{
+	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
+	{
+		PlayerCharacter->CTS_InteractReleased();
 	}
 }
 

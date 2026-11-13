@@ -19,6 +19,35 @@ enum class EYKItemReleaseReason : uint8
 	Ragdoll
 };
 
+//직접 내려놓을 때 무기가 아닌 아이템을 어떻게 놓을지 고름. 무기는 항상 물리로 떨어뜨림
+UENUM()
+enum class EYKItemPlaceMode : uint8
+{
+	//앞쪽 바닥에 바로 놓음
+	Place UMETA(DisplayName = "Place (Original)"),
+	//무기처럼 캐릭터 속도를 이어받아 물리로 떨어뜨림
+	DropLikeWeapon UMETA(DisplayName = "Drop Like Weapon"),
+	//캐릭터 속도에 앞쪽·위쪽 속도를 더해 던짐
+	Throw UMETA(DisplayName = "Throw")
+};
+
+//줍기 시간이 있는 아이템을 누르고 있는 동안의 진행 상태. 소유 클라이언트가 진행률을 그릴 수 있게 한 번에 복제함
+USTRUCT()
+struct FYKPickupProgress
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<AYKBaseItem> Item;
+
+	//서버 월드 시간 기준 시작 시각과 걸리는 시간이며 단위는 초임
+	UPROPERTY()
+	float StartTime = 0.0f;
+
+	UPROPERTY()
+	float Duration = 0.0f;
+};
+
 //캐릭터가 아이템을 메시 소켓에 붙여 운반하고 내려놓는 과정을 관리함. 운반 상태는 서버에서만 바꿈
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class YOINK_API UYKCarryComponent : public UActorComponent
@@ -47,6 +76,19 @@ public:
 
 	//서버에서 호출함. 소켓에 붙었을 때만 아이템 상태를 운반 중으로 바꿈
 	bool TryCarry(AYKBaseItem* Item);
+
+	//서버에서 호출함. 줍기 시간이 없으면 바로 들고, 있으면 진행을 시작함. 결과는 OnPickupFinished로 알림
+	void BeginPickup(AYKBaseItem* Item);
+
+	//서버에서 호출함. 키를 떼면 진행 중인 줍기를 취소함
+	void CancelPickup();
+
+	//줍기 진행률을 0~1로 돌려줌. 줍는 중이 아니면 음수임
+	float GetPickupProgress() const;
+
+	//줍기가 끝나거나 취소됐을 때 서버에서 알림. 아이템과 성공 여부를 넘김
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FYKPickupFinished, AYKBaseItem*, bool);
+	FYKPickupFinished OnPickupFinished;
 
 	//서버에서 호출함. 이유에 따라 바닥에 놓거나 물리로 떨어뜨림
 	bool ReleaseCarriedItem(EYKItemReleaseReason Reason);
@@ -86,10 +128,36 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedItem)
 	TObjectPtr<AYKBaseItem> CarriedItem;
 
+	UPROPERTY(Replicated)
+	FYKPickupProgress PickupProgress;
+
+	FTimerHandle PickupTimer;
+
+	//줍는 동안 범위를 벗어났는지와 끝났는지를 짧은 간격으로 확인함
+	void UpdatePickup();
+	void FinishPickup(bool bCarry);
+	float GetPickupSeconds(const AYKBaseItem* Item) const;
+	float GetServerTime() const;
+
 	//아이템을 붙일 캐릭터 메시 소켓 이름임
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
 	FName CarrySocketName = TEXT("Carry_Head");
 
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
 	FName WeaponSocketName = TEXT("Weapon_R");
+
+	//[테스트] 놓는 방식을 비교하려고 둠. 정해지면 선택한 방식만 남김
+	UPROPERTY(EditDefaultsOnly, Category = "Test")
+	EYKItemPlaceMode PlaceMode = EYKItemPlaceMode::DropLikeWeapon;
+
+	//던질 때 캐릭터 속도에 더할 앞쪽·위쪽 속도이며 단위는 cm/s임
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "PlaceMode == EYKItemPlaceMode::Throw", ClampMin = "0.0"))
+	float ThrowForwardSpeed = 80.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "PlaceMode == EYKItemPlaceMode::Throw", ClampMin = "0.0"))
+	float ThrowUpSpeed = 40.0f;
+
+	//[테스트] 아이템의 ItemGetTime을 읽을 수 있기 전까지 모든 아이템에 쓰는 줍기 시간이며 단위는 초임. 0이면 바로 듦
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
+	float TestPickupSeconds = 1.0f;
 };

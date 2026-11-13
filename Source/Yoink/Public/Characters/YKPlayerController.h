@@ -50,6 +50,7 @@ private:
 	void StopJump();
 	void Attack();
 	void Interact();
+	void InteractReleased();
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;

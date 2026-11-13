@@ -43,6 +43,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sprint")
 	bool IsSprinting() const;
 
+	float GetSprintSpeedMultiplier() const { return SprintSpeedMultiplier; }
+
+	//고갈된 뒤에도 달리기 키를 계속 누르고 있는지 알려줌
+	bool IsHoldingSprintAfterExhaustion() const { return bSprintRequiresRelease && bWantsToSprint; }
+
 	// 서버에서 이동 속도 버프를 적용함
 	void ApplyMoveSpeedBuff(float Multiplier, float Duration);
 private:

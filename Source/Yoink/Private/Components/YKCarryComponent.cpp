@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "Item/YKBaseItem.h"
 #include "Item/YKBaseWeapon.h"
 #include "Item/YKRangedWeapon.h"
@@ -24,6 +25,12 @@ namespace
 	//바닥을 찾을 때 캡슐 아래로 더 내려가 확인하는 거리임. 단위는 cm
 	constexpr float DropTraceExtraDepth = 180.0f;
 
+	//공중에서 내려놓을 때 캡슐 아래로 바닥을 찾는 거리임. 단위는 cm
+	constexpr float AirDropTraceDepth = 2000.0f;
+
+	//물리를 끈 아이템을 붙일 바닥을 찾는 최대 거리임. 단위는 cm
+	constexpr float SettleSnapTraceDepth = 3000.0f;
+
 	//내려놓은 아이템이 바닥과 겹치지 않도록 띄우는 높이임. 단위는 cm
 	constexpr float DropFloorClearance = 2.0f;
 
@@ -38,7 +45,7 @@ namespace
 	}
 
 	//바닥에 닿은 뒤 물리를 끌 때까지 기다리는 시간임. 단위는 초임. 구르거나 밀려서 잠들지 않는 아이템도 이 시간 뒤에는 멈춤
-	constexpr float DroppedItemStopDelay = 5.0f;
+	constexpr float DroppedItemStopDelay = 1.5f;
 
 	//부딪힌 면이 이보다 위를 향해야 바닥으로 봄. 약 45도 경사까지임. 벽에 맞은 것은 세지 않음
 	constexpr float FloorNormalMinZ = 0.7f;
@@ -85,6 +92,21 @@ namespace
 	{
 		Item->ItemMesh->SetNotifyRigidBodyCollision(false);
 		Item->ItemMesh->SetSimulatePhysics(false);
+
+		//튀어 오른 순간이나 다른 물체 위에서 멈춰도 공중에 남지 않게 바로 아래 고정 바닥에 붙임
+		const FBoxSphereBounds Bounds = Item->ItemMesh->Bounds;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ItemSettleSnap), false, Item);
+		FHitResult Hit;
+		if (Item->GetWorld()->LineTraceSingleByObjectType(Hit, Bounds.Origin, Bounds.Origin - FVector::UpVector * SettleSnapTraceDepth,
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			const float Gap = Hit.Distance - Bounds.BoxExtent.Z - DropFloorClearance;
+			if (Gap > 0.0f)
+			{
+				Item->AddActorWorldOffset(-FVector::UpVector * Gap, false, nullptr, ETeleportType::TeleportPhysics);
+			}
+		}
+
 		//바닥에 멈춘 무기는 일반 아이템처럼 캐릭터를 막음
 		if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
 		{
@@ -159,6 +181,10 @@ void UYKCarryComponent::BeginPlay()
 
 void UYKCarryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PickupTimer);
+	}
 	if (AActor* Owner = GetOwner())
 	{
 		if (UYKStatusEffectComponent* StatusEffect = Owner->FindComponentByClass<UYKStatusEffectComponent>())
@@ -180,6 +206,8 @@ void UYKCarryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UYKCarryComponent, CarriedItem);
+	//진행률은 줍는 본인 화면에만 그림
+	DOREPLIFETIME_CONDITION(UYKCarryComponent, PickupProgress, COND_OwnerOnly);
 }
 
 AYKBaseItem* UYKCarryComponent::GetCarriedItem() const
@@ -265,11 +293,95 @@ void UYKCarryComponent::OnRep_CarriedItem(AYKBaseItem* PreviousItem)
 
 void UYKCarryComponent::HandleStatusChanged(EYKStatusEffect NewStatus)
 {
+	//쓰러지면 줍던 것도 취소함
+	if (NewStatus == EYKStatusEffect::Ragdoll)
+	{
+		CancelPickup();
+	}
+
 	//T 입력과 실제 피격 모두 서버에서 래그돌로 전환될 때 같은 경로로 놓음
 	if (NewStatus == EYKStatusEffect::Ragdoll && IsCarrying())
 	{
 		ReleaseCarriedItem(EYKItemReleaseReason::Ragdoll);
 	}
+}
+
+void UYKCarryComponent::BeginPickup(AYKBaseItem* Item)
+{
+	const ACharacter* Character = GetOwnerCharacter();
+	if (!Character || !Character->HasAuthority())
+	{
+		return;
+	}
+
+	CancelPickup();
+	const float Seconds = GetPickupSeconds(Item);
+	if (!Item || Seconds <= 0.0f)
+	{
+		OnPickupFinished.Broadcast(Item, TryCarry(Item));
+		return;
+	}
+
+	PickupProgress.Item = Item;
+	PickupProgress.StartTime = GetServerTime();
+	PickupProgress.Duration = Seconds;
+	GetWorld()->GetTimerManager().SetTimer(PickupTimer, this, &UYKCarryComponent::UpdatePickup, 0.05f, true);
+}
+
+void UYKCarryComponent::CancelPickup()
+{
+	if (PickupProgress.Item)
+	{
+		FinishPickup(false);
+	}
+}
+
+float UYKCarryComponent::GetPickupProgress() const
+{
+	if (!PickupProgress.Item || PickupProgress.Duration <= 0.0f)
+	{
+		return -1.0f;
+	}
+	return FMath::Clamp((GetServerTime() - PickupProgress.StartTime) / PickupProgress.Duration, 0.0f, 1.0f);
+}
+
+void UYKCarryComponent::UpdatePickup()
+{
+	//움직여도 되지만 아이템의 상호작용 영역을 벗어나거나 다른 사람이 먼저 들면 취소함
+	const ACharacter* Character = GetOwnerCharacter();
+	AYKBaseItem* Item = PickupProgress.Item;
+	if (!Character || !IsPickupEligible(Item) || !IsValid(Item->InteractionCollision)
+		|| !Item->InteractionCollision->IsOverlappingComponent(Character->GetCapsuleComponent()))
+	{
+		FinishPickup(false);
+		return;
+	}
+
+	if (GetPickupProgress() >= 1.0f)
+	{
+		FinishPickup(true);
+	}
+}
+
+void UYKCarryComponent::FinishPickup(bool bCarry)
+{
+	AYKBaseItem* Item = PickupProgress.Item;
+	GetWorld()->GetTimerManager().ClearTimer(PickupTimer);
+	PickupProgress = FYKPickupProgress();
+	OnPickupFinished.Broadcast(Item, bCarry && TryCarry(Item));
+}
+
+float UYKCarryComponent::GetPickupSeconds(const AYKBaseItem* Item) const
+{
+	//무기는 바로 집어 들어 싸움 흐름이 끊기지 않게 함. 아이템의 ItemGetTime getter가 생기면 그 값으로 바꿈
+	return Item && !Item->IsA<AYKBaseWeapon>() ? TestPickupSeconds : 0.0f;
+}
+
+float UYKCarryComponent::GetServerTime() const
+{
+	//서버와 클라이언트가 같은 기준으로 진행률을 계산하도록 서버 월드 시간을 씀
+	const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	return GameState ? GameState->GetServerWorldTimeSeconds() : (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
 }
 
 AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
@@ -391,11 +503,13 @@ bool UYKCarryComponent::FindDropTransform(AYKBaseItem* Item, FTransform& OutTran
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ItemDrop), false, Character);
 	Params.AddIgnoredActor(Item);
 	FHitResult Hit;
+	//공중에서는 발밑 바닥이 멀 수 있어 더 깊이 찾아 서 있을 때처럼 바로 바닥에 놓음
+	const float TraceDepth = Capsule->GetScaledCapsuleHalfHeight() +
+		(Character->GetCharacterMovement()->IsMovingOnGround() ? DropTraceExtraDepth : AirDropTraceDepth);
 
 	//캐릭터와 내려놓을 위치 사이에 벽이 있으면 벽 너머에 아이템을 놓을 수 없음
 	if (GetWorld()->LineTraceTestByChannel(Character->GetActorLocation(), Center, ECC_Visibility, Params) ||
-		!GetWorld()->LineTraceSingleByChannel(Hit, Center, Center - FVector::UpVector *
-			(Capsule->GetScaledCapsuleHalfHeight() + DropTraceExtraDepth), ECC_Visibility, Params) ||
+		!GetWorld()->LineTraceSingleByChannel(Hit, Center, Center - FVector::UpVector * TraceDepth, ECC_Visibility, Params) ||
 		!Character->GetCharacterMovement()->IsWalkable(Hit))
 	{
 		return false;
@@ -421,7 +535,9 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 	{
 		//무기는 세워진 채 바닥에 놓이지 않게 직접 내려놓을 때도 물리로 떨어뜨림
 		const bool bRagdoll = Reason == EYKItemReleaseReason::Ragdoll;
-		const bool bFall = bRagdoll || Item->IsA<AYKBaseWeapon>();
+		const bool bPlace = Reason == EYKItemReleaseReason::Place;
+		const bool bThrow = bPlace && PlaceMode == EYKItemPlaceMode::Throw;
+		bool bFall = bRagdoll || bThrow || (bPlace && PlaceMode == EYKItemPlaceMode::DropLikeWeapon) || Item->IsA<AYKBaseWeapon>();
 		FTransform Destination = Item->GetActorTransform();
 		if (!bFall)
 		{
@@ -432,7 +548,12 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 			}
 			else if (Reason == EYKItemReleaseReason::Place)
 			{
-				return false;
+				//공중에서 아래에 놓을 바닥이 없으면 실패시키지 않고 물리로 떨어뜨림
+				if (Character->GetCharacterMovement()->IsMovingOnGround())
+				{
+					return false;
+				}
+				bFall = true;
 			}
 		}
 
@@ -445,7 +566,12 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 		if (bFall)
 		{
 			//바닥으로 옮기지 않고 부착 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
-			LaunchDroppedItem(Item, bRagdoll ? Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName) : Character->GetVelocity());
+			FVector Velocity = bRagdoll ? Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName) : Character->GetVelocity();
+			if (bThrow)
+			{
+				Velocity += Character->GetActorForwardVector() * ThrowForwardSpeed + FVector::UpVector * ThrowUpSpeed;
+			}
+			LaunchDroppedItem(Item, Velocity);
 		}
 		else
 		{
