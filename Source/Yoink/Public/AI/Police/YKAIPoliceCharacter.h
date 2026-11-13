@@ -10,7 +10,6 @@ class UAnimSequence;
 class UDecalComponent;
 class UMaterialInterface;
 class USpotLightComponent;
-class UStaticMeshComponent;
 class UYKAIPatrolComponent;
 
 //순찰 컴포넌트를 가진 경찰 캐릭터임
@@ -25,6 +24,16 @@ public:
 	//공격 애니메이션을 모든 클라이언트에서 재생함. 맞는 판정은 서버의 공격 Task가 맡음
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayAttackMontage();
+
+	//범위 데칼을 하나씩 켜고 끔. 화면 표시만 바꿔서 부른 기기에서만 적용됨
+	UFUNCTION(BlueprintCallable, Category = "Police|Debug")
+	void SetSightDecalVisible(bool bVisible);
+
+	UFUNCTION(BlueprintCallable, Category = "Police|Debug")
+	void SetDistanceDecalVisible(bool bVisible);
+
+	UFUNCTION(BlueprintCallable, Category = "Police|Debug")
+	void SetHearingDecalVisible(bool bVisible);
 
 private:
 	virtual void BeginPlay() override;
@@ -57,6 +66,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Police|Debug")
 	bool bShowDetectionRange = false;
 
+	//꺼 두면 밤이 와도 시야 데칼을 다시 켜지 않음
+	bool bSightDecalEnabled = true;
+
 	//Color, HalfAngle 파라미터를 가진 데칼 머티리얼임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Debug")
 	TObjectPtr<UMaterialInterface> DetectionDecalMaterial;
@@ -73,14 +85,6 @@ private:
 	//레벨에 놓은 경찰마다 순찰 지점을 넣을 수 있게 UPROPERTY로 노출함
 	UPROPERTY(VisibleAnywhere, Category = "Police|Patrol")
 	TObjectPtr<UYKAIPatrolComponent> PatrolComponent;
-
-	//경찰봉을 넣을 칸임. BP에서 메시를 지정함
-	UPROPERTY(VisibleAnywhere, Category = "Police|Attack")
-	TObjectPtr<UStaticMeshComponent> BatonMesh;
-
-	//경찰봉을 붙일 메시 소켓 이름임. 비어 있으면 메시 기준점에 붙음
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack")
-	FName BatonSocketName;
 
 	//공격 애니메이션 칸임. 비어 있으면 재생 없이 판정만 함
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack")
@@ -102,17 +106,9 @@ private:
 	//공격 동작이 끝나기 전에 대기·달리기로 덮어쓰지 않게 함
 	float AttackAnimationEndTime = 0.0f;
 
-	//가슴에 붙이는 손전등 모양임. BP에서 메시를 지정함
-	UPROPERTY(VisibleAnywhere, Category = "Police|Sight")
-	TObjectPtr<UStaticMeshComponent> FlashlightMesh;
-
-	//손전등을 붙일 소켓이나 본 이름임
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Sight")
-	FName FlashlightSocketName = TEXT("Spine1");
-
-	//빛은 시야 판정과 맞게 캡슐 방향을 따라감
+	//BP에서 손전등 소품 아래에 단 SpotLight를 BeginPlay에서 찾아 둠
 	//밤에만 켜서 경찰이 보는 방향을 플레이어에게 보여 줌
-	UPROPERTY(VisibleAnywhere, Category = "Police|Sight")
+	UPROPERTY(Transient)
 	TObjectPtr<USpotLightComponent> Flashlight;
 
 	//시험용 값임. 단위는 cm임

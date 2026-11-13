@@ -8,7 +8,6 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Components/DecalComponent.h"
 #include "Engine/World.h"
@@ -23,22 +22,9 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 {
 	PatrolComponent = CreateDefaultSubobject<UYKAIPatrolComponent>(TEXT("PatrolComponent"));
 
-	BatonMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BatonMesh"));
-	BatonMesh->SetupAttachment(GetMesh());
-	BatonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-
 	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
 	//시험용 값임. 플레이어보다 절반 빨리 풀림
 	StatusEffectComponent->StatusDurationMultiplier = 0.5f;
-
-	FlashlightMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlashlightMesh"));
-	FlashlightMesh->SetupAttachment(GetMesh());
-	FlashlightMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-
-	Flashlight = CreateDefaultSubobject<USpotLightComponent>(TEXT("Flashlight"));
-	Flashlight->SetupAttachment(GetCapsuleComponent());
-	Flashlight->SetRelativeLocation(FVector(30.0f, 0.0f, 50.0f));
-	Flashlight->SetVisibility(false);
 
 	SightDecal = CreateRangeDecal(TEXT("SightDecal"));
 	DistanceDecal = CreateRangeDecal(TEXT("DistanceDecal"));
@@ -66,10 +52,6 @@ void AYKAIPoliceCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	//소켓 이름은 BP 값이라 생성자가 아니라 시작할 때 붙임
-	BatonMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, BatonSocketName);
-	FlashlightMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, FlashlightSocketName);
-
 	if (HasAuthority())
 	{
 		StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKAIPoliceCharacter::HandleStatusChanged);
@@ -79,21 +61,26 @@ void AYKAIPoliceCharacter::BeginPlay()
 	SetActorTickEnabled(!IsNetMode(NM_DedicatedServer));
 
 	//빛과 판정이 어긋나지 않게 밤 시야 값을 손전등에도 씀
-	Flashlight->SetAttenuationRadius(NightSightRadius);
-	Flashlight->SetOuterConeAngle(NightSightAngle);
-	Flashlight->SetInnerConeAngle(NightSightAngle * 0.8f);
+	Flashlight = FindComponentByClass<USpotLightComponent>();
+	if (Flashlight)
+	{
+		Flashlight->SetAttenuationRadius(NightSightRadius);
+		Flashlight->SetOuterConeAngle(NightSightAngle);
+		Flashlight->SetInnerConeAngle(NightSightAngle * 0.8f);
+	}
 
 	//클라이언트에는 AIController가 없어서 기본 객체의 설정값을 읽음
 	const AYKAIPoliceController* DefaultController = AIControllerClass ? Cast<AYKAIPoliceController>(AIControllerClass->GetDefaultObject()) : nullptr;
 	const UAIPerceptionComponent* DefaultPerception = DefaultController ? DefaultController->GetAIPerceptionComponent() : nullptr;
 	const UAISenseConfig_Hearing* HearingConfig = DefaultPerception ? DefaultPerception->GetSenseConfig<UAISenseConfig_Hearing>() : nullptr;
-	if (bShowDetectionRange && DefaultController && HearingConfig)
+	//BP에서 나중에 켤 수 있게 꺼 둔 데칼도 크기와 색은 미리 맞춤
+	if (DefaultController && HearingConfig)
 	{
-		DistanceDecal->SetVisibility(true);
-		HearingDecal->SetVisibility(true);
 		SetRangeDecal(DistanceDecal, FLinearColor::Red, DefaultController->GetDetectionRadius(), 180.0f);
 		SetRangeDecal(HearingDecal, FLinearColor::Green, HearingConfig->HearingRange, 180.0f);
 	}
+	DistanceDecal->SetVisibility(bShowDetectionRange);
+	HearingDecal->SetVisibility(bShowDetectionRange);
 	ApplyDayNight();
 
 	//페이즈 변경 델리게이트가 없어서 주기적으로 읽음
@@ -158,14 +145,35 @@ void AYKAIPoliceCharacter::UpdateDayNight()
 
 void AYKAIPoliceCharacter::ApplyDayNight()
 {
-	Flashlight->SetVisibility(bIsNight);
-	SightDecal->SetVisibility(bIsNight || bShowDetectionRange);
+	//PossessedBy가 BeginPlay보다 먼저 불리면 아직 손전등을 못 찾았을 수 있음
+	if (Flashlight)
+	{
+		Flashlight->SetVisibility(bIsNight);
+	}
+	SightDecal->SetVisibility(bSightDecalEnabled && (bIsNight || bShowDetectionRange));
 	SetRangeDecal(SightDecal, FLinearColor::Yellow, bIsNight ? NightSightRadius : DaySightRadius, bIsNight ? NightSightAngle : DaySightAngle);
 
 	if (AYKAIPoliceController*PoliceController = GetController<AYKAIPoliceController>())
 	{
 		PoliceController->SetSight(bIsNight ? NightSightRadius : DaySightRadius, bIsNight ? NightSightAngle : DaySightAngle);
 	}
+}
+
+void AYKAIPoliceCharacter::SetSightDecalVisible(bool bVisible)
+{
+	//낮밤이 바뀔 때 다시 켜지지 않게 값을 저장하고 같은 조건으로 다시 그림
+	bSightDecalEnabled = bVisible;
+	ApplyDayNight();
+}
+
+void AYKAIPoliceCharacter::SetDistanceDecalVisible(bool bVisible)
+{
+	DistanceDecal->SetVisibility(bVisible);
+}
+
+void AYKAIPoliceCharacter::SetHearingDecalVisible(bool bVisible)
+{
+	HearingDecal->SetVisibility(bVisible);
 }
 
 UDecalComponent* AYKAIPoliceCharacter::CreateRangeDecal(FName Name)
