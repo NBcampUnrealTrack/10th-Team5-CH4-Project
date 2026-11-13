@@ -162,5 +162,10 @@ bool AYKMimicItem::IsInsideDeposit(const AYKStealDepositPoint* DepositPoint, con
 int32 AYKMimicItem::GetCharacterTeamId(const ACharacter* Character)
 {
 	const AYKPlayerState* PlayerState = Character ? Character->GetPlayerState<AYKPlayerState>() : nullptr;
-	return PlayerState ? PlayerState->GetTeamId() : INDEX_NONE;
+	//아지트 DepositTeamID는 int32라서 Team0=0, Team1=1 번호로 맞춰 비교함
+	if (!PlayerState || PlayerState->GetTeamId() == EYKTeam::None)
+	{
+		return INDEX_NONE;
+	}
+	return static_cast<int32>(PlayerState->GetTeamId());
 }
