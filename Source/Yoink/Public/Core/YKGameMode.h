@@ -5,6 +5,7 @@
 #include "YKGameMode.generated.h"
 
 class APlayerStart;
+enum class EYKTeam : uint8;
 
 //인게임 GameMode 공용 뼈대임. 클래스 연결과 스폰을 맡고, 모드별 규칙은 자식 클래스(AYKStealGameMode 등)가 맡음
 UCLASS()
@@ -25,7 +26,7 @@ private:
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 
     //인원이 가장 적은 팀 번호를 돌려줌. 같으면 낮은 번호로
-    int32 GetLeastPopulatedTeamId() const;
+    EYKTeam GetLeastPopulatedTeamId() const;
 
     //이 PlayerStart가 이미 다른 플레이어 자리로 정해졌는지 확인함
     bool IsPlayerStartTaken(const APlayerStart* PlayerStart) const;

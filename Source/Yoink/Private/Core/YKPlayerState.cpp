@@ -1,7 +1,7 @@
 #include "Core/YKPlayerState.h"
 #include "Net/UnrealNetwork.h"
 
-void AYKPlayerState::AssignTeam(int32 NewTeamId)
+void AYKPlayerState::AssignTeam(EYKTeam NewTeamId)
 {
     if (!HasAuthority())
     {

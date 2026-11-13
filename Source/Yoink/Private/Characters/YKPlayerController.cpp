@@ -209,6 +209,8 @@ void AYKPlayerController::SetupInputComponent()
 	if (UInputAction* Action = InteractAction.LoadSynchronous())
 	{
 		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::Interact);
+		//누르고 있어야 줍는 아이템은 키를 떼면 취소함
+		EnhancedInput->BindAction(Action, ETriggerEvent::Completed, this, &AYKPlayerController::InteractReleased);
 	}
 	else
 	{
@@ -319,7 +321,7 @@ void AYKPlayerController::StartJump()
 	{
 		//지상 점프는 그대로 처리하고, 공중에서 새로 누른 입력은 이동 예측에도 기록함
 		if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()))
-		{
+		
 			Movement->RequestWallJump();
 		}
 		PlayerCharacter->Jump();
@@ -336,9 +338,42 @@ void AYKPlayerController::StopJump()
 
 void AYKPlayerController::Interact()
 {
+	//짧게와 길게는 키를 누른 쪽에서 판정해 네트워크 지연이 판정에 섞이지 않게 함
+	InteractPressTime = GetWorld()->GetTimeSeconds();
+	GetWorldTimerManager().SetTimer(InteractHoldTimer, this, &AYKPlayerController::InteractHoldStarted, InteractTapSeconds, false);
+}
+
+float AYKPlayerController::GetInteractHeldSeconds() const
+{
+	return InteractPressTime < 0.0 ? -1.0f : static_cast<float>(GetWorld()->GetTimeSeconds() - InteractPressTime);
+}
+
+void AYKPlayerController::InteractHoldStarted()
+{
 	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
 	{
 		PlayerCharacter->CTS_Interact();
+	}
+}
+
+void AYKPlayerController::InteractReleased()
+{
+	InteractPressTime = -1.0;
+	AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>();
+	if (GetWorldTimerManager().IsTimerActive(InteractHoldTimer))
+	{
+		//기준 시간 전에 뗐으면 짧게 누른 것으로 보고 내려놓음
+		GetWorldTimerManager().ClearTimer(InteractHoldTimer);
+		if (PlayerCharacter)
+		{
+			PlayerCharacter->CTS_InteractTap();
+		}
+		return;
+	}
+
+	if (PlayerCharacter)
+	{
+		PlayerCharacter->CTS_InteractReleased();
 	}
 }
 

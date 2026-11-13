@@ -8,6 +8,14 @@ namespace
 {
 	constexpr float SeamTolerance = 2.0f;
 
+	//머리에 든 아이템이나 손에 든 무기가 벽·턱 검사에 걸려 매달리기가 풀리지 않도록 붙어 있는 액터도 무시함
+	void IgnoreAttachedActors(FCollisionQueryParams& Params, const ACharacter* Character)
+	{
+		TArray<AActor*> Attached;
+		Character->GetAttachedActors(Attached, true, true);
+		Params.AddIgnoredActors(Attached);
+	}
+
 	//서버·클라이언트·보정 재실행 중 어느 쪽 판정인지 로그에서 구분함
 	const TCHAR* LedgeLogRole(const ACharacter* Character)
 	{
@@ -45,6 +53,7 @@ bool UYKCharacterMovementComponent::FindInputWall(const FVector& Direction, FHit
 	const FVector Start = Capsule->GetComponentLocation();
 	const float Radius = FMath::Max(1.0f, Capsule->GetScaledCapsuleRadius() - 2.0f);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKWallMovement), false, CharacterOwner);
+	IgnoreAttachedActors(Params, CharacterOwner);
 	const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Start, Start + Direction * 48.0f,
 		FQuat::Identity, Capsule->GetCollisionObjectType(), FCollisionShape::MakeSphere(Radius),
 		Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()));
@@ -64,6 +73,7 @@ bool UYKCharacterMovementComponent::FindLedgeTop(const FHitResult& Wall, FHitRes
 	FVector Probe = Wall.ImpactPoint - Outward * 8.0f;
 	Probe.Z = Center.Z;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKLedgeTop), false, CharacterOwner);
+	IgnoreAttachedActors(Params, CharacterOwner);
 	const FVector ProbeStart = Probe + FVector::UpVector * HalfHeight;
 	if (!GetWorld()->LineTraceSingleByChannel(Top, ProbeStart, Probe + FVector::UpVector * (HalfHeight * 0.1f),
 		Capsule->GetCollisionObjectType(), Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()))
@@ -102,6 +112,7 @@ bool UYKCharacterMovementComponent::TryClimbLedge(const FHitResult& Wall, const 
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const FVector ProbeRange = FVector::UpVector * (Radius + MaxStepHeight);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKLedgeLanding), false, CharacterOwner);
+	IgnoreAttachedActors(Params, CharacterOwner);
 	//안쪽에서 착지점을 찾지 못하면 FindLedgeTop에서 확인한 가장자리를 사용함
 	FHitResult Landing = Top;
 	for (const float Depth : {1.0f, 0.5f})
@@ -246,6 +257,7 @@ bool UYKCharacterMovementComponent::TryStartCornerTurn(float Side)
 	const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
 	const FVector Probe = Wall.ImpactPoint + Facing * 8.0f + Along * 8.0f;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKLedgeCorner), false, CharacterOwner);
+	IgnoreAttachedActors(Params, CharacterOwner);
 	if (!GetWorld()->LineTraceSingleByChannel(Adjacent, Probe, Probe - Along * 16.0f,
 		Capsule->GetCollisionObjectType(), Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()))
 		|| Adjacent.bStartPenetrating || !Adjacent.GetComponent() || Adjacent.GetComponent()->GetCollisionObjectType() != ECC_WorldStatic

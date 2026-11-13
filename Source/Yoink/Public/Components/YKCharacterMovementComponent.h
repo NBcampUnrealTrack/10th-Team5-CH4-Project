@@ -43,6 +43,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sprint")
 	bool IsSprinting() const;
 
+	float GetSprintSpeedMultiplier() const { return SprintSpeedMultiplier; }
+
+	//고갈된 뒤에도 달리기 키를 계속 누르고 있는지 알려줌
+	bool IsHoldingSprintAfterExhaustion() const { return bSprintRequiresRelease && bWantsToSprint; }
+
 	// 서버에서 이동 속도 버프를 적용함
 	void ApplyMoveSpeedBuff(float Multiplier, float Duration);
 private:
@@ -134,6 +139,8 @@ private:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
 	virtual float GetMaxSpeed() const override;
+	//밟고 있는 아이템이 움직이거나 돌아도 위치·회전·시점을 따라가지 않음
+	virtual void UpdateBasedMovement(float DeltaSeconds) override;
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 	virtual bool ClientUpdatePositionAfterServerUpdate() override;
@@ -151,10 +158,6 @@ private:
 	//기존 MaxWalkSpeed에 곱하며 단위는 배율임
 	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "1.0"))
 	float SprintSpeedMultiplier = 1.5f;
-
-	//아이템 운반 중 지상 이동에 적용할 속도 배율
-	UPROPERTY(EditDefaultsOnly, Category = "Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float CarrySpeedMultiplier = 0.75f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "0.0"))
 	float SprintStaminaCostPerSecond = 100.0f / 4.2f;
