@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Item/YKBaseItem.h"
 #include "Item/YKBaseWeapon.h"
+#include "Item/YKRangedWeapon.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "Item/Steal/YKStealDepositPoint.h"
@@ -37,7 +38,7 @@ namespace
 	}
 
 	//바닥에 닿은 뒤 물리를 끌 때까지 기다리는 시간임. 단위는 초임. 구르거나 밀려서 잠들지 않는 아이템도 이 시간 뒤에는 멈춤
-	constexpr float DroppedItemStopDelay = 1.0f;
+	constexpr float DroppedItemStopDelay = 5.0f;
 
 	//부딪힌 면이 이보다 위를 향해야 바닥으로 봄. 약 45도 경사까지임. 벽에 맞은 것은 세지 않음
 	constexpr float FloorNormalMinZ = 0.7f;
@@ -84,6 +85,11 @@ namespace
 	{
 		Item->ItemMesh->SetNotifyRigidBodyCollision(false);
 		Item->ItemMesh->SetSimulatePhysics(false);
+		//바닥에 멈춘 무기는 일반 아이템처럼 캐릭터를 막음
+		if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
+		{
+			Weapon->RefreshPawnCollision();
+		}
 		Item->ForceNetUpdate();
 		// 아이템을 내려놓은 직후 Overlap 정보를 갱신
 		if (IsValid(Item->InteractionCollision))
@@ -205,7 +211,16 @@ FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 		return CarrySocketName;
 	}
 
-	//무기가 정한 소켓이 스켈레톤에 없으면 기본 무기 소켓에 붙여서 줍기가 막히지 않게 함
+	//공격 분기와 같은 무기 클래스를 기준으로 캐릭터의 손 소켓을 선택함
+	static const FName MeleeSocket(TEXT("Weapon_Melee"));
+	static const FName RangedSocket(TEXT("Weapon_Ranged"));
+	const FName HandSocket = Weapon->IsA<AYKRangedWeapon>() ? RangedSocket : MeleeSocket;
+	if (HasCarrySocket(HandSocket))
+	{
+		return HandSocket;
+	}
+
+	//전용 소켓이 없는 이전 캐릭터 메시에서는 기존 장착 위치를 사용함
 	const FName WeaponSocket = Weapon->GetAttachSocketName();
 	return HasCarrySocket(WeaponSocket) ? WeaponSocket : WeaponSocketName;
 }
@@ -236,6 +251,15 @@ void UYKCarryComponent::OnRep_CarriedItem(AYKBaseItem* PreviousItem)
 	if (IsValid(CarriedItem))
 	{
 		Character->MoveIgnoreActorAdd(CarriedItem);
+	}
+
+	//서버는 충돌 설정 복제가 없어서 여기서 무기의 Pawn 충돌을 맞춤. 클라이언트는 무기 쪽 OnRep에서 맞춤
+	for (AYKBaseItem* Item : { PreviousItem, CarriedItem.Get() })
+	{
+		if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
+		{
+			Weapon->RefreshPawnCollision();
+		}
 	}
 }
 
@@ -395,7 +419,9 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 	//이미 반납한 아이템을 다시 옮기지 않도록 이 캐릭터가 아직 들고 있는지 확인함
 	if (Item->GetAttachParentActor() == Character && Item->ItemState == EYKItemState::Carried)
 	{
-		const bool bFall = Reason == EYKItemReleaseReason::Ragdoll;
+		//무기는 세워진 채 바닥에 놓이지 않게 직접 내려놓을 때도 물리로 떨어뜨림
+		const bool bRagdoll = Reason == EYKItemReleaseReason::Ragdoll;
+		const bool bFall = bRagdoll || Item->IsA<AYKBaseWeapon>();
 		FTransform Destination = Item->GetActorTransform();
 		if (!bFall)
 		{
@@ -419,7 +445,7 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 		if (bFall)
 		{
 			//바닥으로 옮기지 않고 부착 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
-			LaunchDroppedItem(Item, Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName));
+			LaunchDroppedItem(Item, bRagdoll ? Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName) : Character->GetVelocity());
 		}
 		else
 		{
@@ -447,6 +473,43 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 	CarriedItem = nullptr;
 	OnRep_CarriedItem(Item);
 	Character->ForceNetUpdate();
+	return true;
+}
+
+bool UYKCarryComponent::ConsumeCarriedItem(AYKBaseItem* Item)
+{
+
+	ACharacter* Character = GetOwnerCharacter();
+
+	// 서버 권한과 객체 유효성 확인
+	if (!Character || !Character->HasAuthority() || !IsValid(Item))
+	{
+		return false;
+	}
+
+	// 실제로 현재 캐릭터가 운반 중인 아이템인지 확인
+	if (CarriedItem != Item ||
+		Item->GetAttachParentActor() != Character ||
+		Item->ItemState != EYKItemState::Carried)
+	{
+		return false;
+	}
+
+	// 캐릭터와 아이템의 연결 해제
+	Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+
+	// 운반 상태 해제
+	CarriedItem = nullptr;
+
+	// 클라이언트의 운반 상태 및 충돌 무시 관계 갱신
+	OnRep_CarriedItem(Item);
+
+	// 네트워크 상태 갱신
+	Character->ForceNetUpdate();
+
+	// 소비한 아이템 제거
+	Item->Destroy();
+
 	return true;
 }
 

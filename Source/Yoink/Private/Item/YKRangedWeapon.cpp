@@ -44,11 +44,13 @@ void AYKRangedWeapon::Fire()
     const FVector End = Start + Direction * AttackRange;
     FHitResult Hit;
     const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Pawn, Params);
-    if (bHit)
-    {
-        ApplyHitEffect(Hit.GetActor(), Direction);
-    }
 
     //막힌 곳까지만 선을 그림. 초록이어도 벽에 막힌 것일 수 있음
+    //내구도가 다 닳으면 바로 없어져서 선을 먼저 그림
     MC_DrawAttackDebug(Start, bHit ? Hit.ImpactPoint : End, 0.0f, bHit);
+
+    if (bHit && ApplyHitEffect(Hit.GetActor(), Direction))
+    {
+        ConsumeHitDurability();
+    }
 }

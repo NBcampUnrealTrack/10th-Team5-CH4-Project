@@ -23,11 +23,10 @@ public:
 	AYKPlayerController();
 
 private:
+
 	//소유 클라이언트의 카메라 상하 제한과 입력 매핑을 설정함
 	virtual void BeginPlay() override;
 
-	//로컬 플레이어가 폰 조작을 시작할 때 기본 시점 각도를 적용함
-	virtual void ClientRestart_Implementation(APawn* NewPawn) override;
 
 	//스폰 회전 설정이 끝난 뒤 첫 시점 갱신에서 기본 Pitch를 적용함
 	virtual void UpdateRotation(float InDeltaTime) override;
@@ -62,8 +61,8 @@ private:
 	TSoftObjectPtr<UInputAction> DebugRagdollAction;
 
 
-	//일반 시점 조작은 유지하고 폰 재시작 직후 한 번만 초기화함
-	bool bPendingInitialCameraRotation = false;
+	//같은 폰의 조종 확인이 재전송되어도 시점 초기화를 반복하지 않음
+	TWeakObjectPtr<APawn> CameraInitializedPawn;
 
 	//C++에서 기본 매핑을 연결하며 필요하면 BP에서 교체할 수 있음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))

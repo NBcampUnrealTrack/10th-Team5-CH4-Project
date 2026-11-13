@@ -7,6 +7,19 @@
 class UYKCarryComponent;
 class UYKStaminaComponent;
 
+//서버 보정에 등반 경로를 함께 실어, 서버만 등반을 시작한 경우에도 클라이언트가 같은 경로를 이어가게 함
+struct FYKMoveResponseData : public FCharacterMoveResponseDataContainer
+{
+	virtual void ServerFillResponseData(const UCharacterMovementComponent& CharacterMovement, const FClientAdjustment& PendingAdjustment) override;
+	virtual bool Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap) override;
+
+	bool bHasClimbPath = false;
+	FVector ClimbStart = FVector::ZeroVector;
+	FVector ClimbEnd = FVector::ZeroVector;
+	float ClimbElapsed = 0.0f;
+	TWeakObjectPtr<UPrimitiveComponent> ClimbSupport;
+};
+
 //기본 이동 기능을 유지하면서 달리기 입력과 속도 판정을 확장함
 UCLASS()
 class YOINK_API UYKCharacterMovementComponent : public UCharacterMovementComponent
@@ -30,8 +43,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sprint")
 	bool IsSprinting() const;
 
+	// 서버에서 이동 속도 버프를 적용함
+	void ApplyMoveSpeedBuff(float Multiplier, float Duration);
 private:
 	friend class FYKSavedMove;
+	friend struct FYKMoveResponseData;
 	struct FLedgeMove;
 	void UpdateWallAndLedgeMovement();
 	void UpdateWallContact(FLedgeMove& Move);
@@ -40,6 +56,9 @@ private:
 	void LogLedgeGrab(const FLedgeMove& Move);
 	void LogLedgeRelease(const FLedgeMove& Move, const TCHAR* ReleaseReason) const;
 	void UpdateSprintState();
+
+	// 이동 속도 버프가 종료되면 배율을 원래대로 복구함
+	void EndMoveSpeedBuff();
 
 	static constexpr uint8 LedgeHangMode = 1;
 	static constexpr uint8 LedgeClimbMode = 2;
@@ -118,7 +137,10 @@ private:
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 	virtual bool ClientUpdatePositionAfterServerUpdate() override;
+	virtual void ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	FYKMoveResponseData YKMoveResponseData;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UYKStaminaComponent> StaminaComponent;
@@ -146,4 +168,11 @@ private:
 	//고갈 후 키를 계속 누르고 있어도 자동으로 달리기를 재시작하지 않음
 	UPROPERTY(VisibleInstanceOnly, Replicated, Category = "Sprint")
 	bool bSprintRequiresRelease = false;
+
+	// 현재 적용 중인 이동 속도 버프 배율
+	UPROPERTY(VisibleInstanceOnly, Replicated, Category = "Move Speed Buff")
+	float MoveSpeedBuffMultiplier = 1.0f;
+
+	// 버프 지속시간을 관리하는 타이머
+	FTimerHandle MoveSpeedBuffTimerHandle;
 };
