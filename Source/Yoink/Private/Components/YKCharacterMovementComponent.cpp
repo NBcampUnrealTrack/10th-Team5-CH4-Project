@@ -5,6 +5,7 @@
 #include "GameFramework/Character.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
+#include "UObject/CoreNet.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogYKLedgeGrab, Log, All);
 
@@ -119,9 +120,58 @@ public:
 	}
 };
 
+void FYKMoveResponseData::ServerFillResponseData(const UCharacterMovementComponent& CharacterMovement, const FClientAdjustment& PendingAdjustment)
+{
+	FCharacterMoveResponseDataContainer::ServerFillResponseData(CharacterMovement, PendingAdjustment);
+	const UYKCharacterMovementComponent& Movement = static_cast<const UYKCharacterMovementComponent&>(CharacterMovement);
+	//보정 시점에 서버가 진행 중인 경로와 경과 시간을 그대로 전달함
+	bHasClimbPath = IsCorrection() && Movement.IsLedgeClimbing();
+	if (bHasClimbPath)
+	{
+		ClimbStart = Movement.ClimbStart;
+		ClimbEnd = Movement.ClimbEnd;
+		ClimbElapsed = Movement.ClimbElapsed;
+		ClimbSupport = Movement.ClimbSupport;
+	}
+}
+
+bool FYKMoveResponseData::Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap)
+{
+	bool bSuccess = FCharacterMoveResponseDataContainer::Serialize(CharacterMovement, Ar, PackageMap);
+	if (!IsCorrection())
+	{
+		if (Ar.IsLoading())
+		{
+			bHasClimbPath = false;
+		}
+		return bSuccess;
+	}
+
+	Ar.SerializeBits(&bHasClimbPath, 1);
+	if (bHasClimbPath)
+	{
+		//등반 중 보정에서만 보내므로 양자화하지 않고 원래 정밀도로 보냄
+		Ar << ClimbStart;
+		Ar << ClimbEnd;
+		Ar << ClimbElapsed;
+		//레벨에 배치된 발판은 이름으로 찾을 수 있다. 찾지 못하면 비워 두고 등반을 낙하로 끝냄
+		UObject* Support = ClimbSupport.Get();
+		if (PackageMap)
+		{
+			PackageMap->SerializeObject(Ar, UPrimitiveComponent::StaticClass(), Support);
+		}
+		if (Ar.IsLoading())
+		{
+			ClimbSupport = Cast<UPrimitiveComponent>(Support);
+		}
+	}
+	return bSuccess && !Ar.IsError();
+}
+
 UYKCharacterMovementComponent::UYKCharacterMovementComponent()
 {
 	SetIsReplicatedByDefault(true);
+	SetMoveResponseDataContainer(YKMoveResponseData);
 	GravityScale = 2.0f;
 	JumpZVelocity = 900.0f;
 	AirControl = 1.0f;
@@ -520,6 +570,27 @@ bool UYKCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 	bWantsLedgeRelease = bCurrentLedgeRelease;
 	bSprintRequiresRelease = bCurrentRequiresRelease;
 	return bReplayedMoves;
+}
+
+void UYKCharacterMovementComponent::ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse)
+{
+	Super::ClientHandleMoveResponse(MoveResponse);
+
+	//클라이언트가 등반에 실패했는데 서버만 등반을 시작했으면, 보정으로 등반 모드만 받고 경로는 이전 값이 남는다.
+	//보정이 실제로 적용된 경우에만 서버 경로로 바꿔, 이후 이동 재실행이 같은 경로를 이어가게 함
+	const FYKMoveResponseData& Response = static_cast<const FYKMoveResponseData&>(MoveResponse);
+	const FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
+	if (!MoveResponse.IsCorrection() || !Response.bHasClimbPath || !IsLedgeClimbing() || !ClientData
+		|| !ClientData->LastAckedMove.IsValid() || ClientData->LastAckedMove->TimeStamp != MoveResponse.ClientAdjustment.TimeStamp)
+	{
+		return;
+	}
+	ClimbStart = Response.ClimbStart;
+	ClimbEnd = Response.ClimbEnd;
+	ClimbElapsed = Response.ClimbElapsed;
+	ClimbSupport = Response.ClimbSupport;
+	UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] CorrectionPath Role=Client Elapsed=%.3f Start=%s End=%s Support=%s"),
+		ClimbElapsed, *ClimbStart.ToCompactString(), *ClimbEnd.ToCompactString(), *GetPathNameSafe(ClimbSupport.Get()));
 }
 
 void UYKCharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
