@@ -1,10 +1,13 @@
 #include "Characters/YKPlayerCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "Core/YKPlayerState.h"
+#include "Net/UnrealNetwork.h"
 #include "Components/YKCarryComponent.h"
 #include "Item/YKBaseItem.h"
 #include "Item/YKBaseWeapon.h"
 #include "Item/YKMeleeWeapon.h"
+#include "Item/YKRangedWeapon.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
@@ -19,6 +22,7 @@
 #include "Components/YKSoundComponent.h"
 #include "Components/YKStaminaComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -36,6 +40,15 @@ namespace
 AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UYKCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	//BP에서 팀별로 바꿀 수 있는 유니폼의 초기 색상
+	Team0Palette.OutfitColor = FLinearColor::FromSRGBColor(FColor(190, 45, 66));
+	Team0Palette.ScarfColor = Team0Palette.BeltColor;
+	Team1Palette.OutfitColor = FLinearColor::FromSRGBColor(FColor(45, 67, 246));
+	Team1Palette.BeltColor = FLinearColor::FromSRGBColor(FColor(134, 132, 131));
+	Team1Palette.ScarfColor = Team1Palette.BeltColor;
+	Team2Palette.OutfitColor = FLinearColor::FromSRGBColor(FColor(46, 176, 103));
+	Team2Palette.ScarfColor = FLinearColor::FromSRGBColor(FColor(255, 236, 179));
+
 	//캐릭터 생성 시 공용 스태미나도 함께 생성함
 	StaminaComponent = CreateDefaultSubobject<UYKStaminaComponent>(TEXT("StaminaComponent"));
 
@@ -99,6 +112,10 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 			*GetNameSafe(SwordAttackAnimation), *GetNameSafe(SwordSlashAnimation));
 	}
 
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> FireClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_GunShotComplete.Anim_Vexa_GunShotComplete"));
+	RangedFireAnimation = FireClip.Object;
+
 	//캐릭터의 루트를 기준으로 스프링암이 따라가도록 연결함
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
 	SpringArm->SetupAttachment(GetRootComponent());
@@ -114,6 +131,45 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
 	Camera->bUsePawnControlRotation = false;
+}
+
+void AYKPlayerCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	if (const AYKPlayerState* State = GetPlayerState<AYKPlayerState>())
+	{
+		AppearanceTeamId = State->GetTeamId();
+		ApplyTeamAppearance(AppearanceTeamId);
+	}
+}
+
+void AYKPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AYKPlayerCharacter, AppearanceTeamId);
+}
+
+void AYKPlayerCharacter::OnRep_AppearanceTeamId()
+{
+	ApplyTeamAppearance(AppearanceTeamId);
+}
+
+void AYKPlayerCharacter::ApplyTeamAppearance(int32 TeamId)
+{
+	const FYKTeamPalette* const Palettes[] = { &Team0Palette, &Team1Palette, &Team2Palette };
+	if (GetNetMode() == NM_DedicatedServer || TeamId < 0 || TeamId >= UE_ARRAY_COUNT(Palettes))
+	{
+		return;
+	}
+
+	//턱시도 메시의 첫 슬롯에 팀 팔레트를 적용함
+	if (UMaterialInstanceDynamic* Material = GetMesh()->CreateDynamicMaterialInstance(0))
+	{
+		const FYKTeamPalette& Palette = *Palettes[TeamId];
+		Material->SetVectorParameterValue(TEXT("TeamColor"), Palette.OutfitColor);
+		Material->SetVectorParameterValue(TEXT("BeltColor"), Palette.BeltColor);
+		Material->SetVectorParameterValue(TEXT("ScarfColor"), Palette.ScarfColor);
+	}
 }
 
 void AYKPlayerCharacter::SetSprintRequested(bool bRequested)
@@ -137,6 +193,7 @@ void AYKPlayerCharacter::UnPossessed()
 	if (HasAuthority())
 	{
 		GetWorldTimerManager().ClearTimer(MeleeHitTimer);
+		GetWorldTimerManager().ClearTimer(RangedFireTimer);
 		CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Cleanup);
 	}
 	Super::UnPossessed();
@@ -164,6 +221,11 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 
 	const FString ItemName = GetNameSafe(Item);
 	const bool bSuccess = bDropping ? CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place) : CarryComponent->TryCarry(Item);
+	if (bSuccess)
+	{
+		//같은 총을 바로 다시 주워도 이전 발사 예약은 이어지지 않음
+		GetWorldTimerManager().ClearTimer(RangedFireTimer);
+	}
 	const FString Message = FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s %s=%s Socket=%s Result=%s"),
 		*GetName(), bDropping ? TEXT("Drop") : TEXT("Pickup"), *ItemName, *CarrySocket.ToString(),
 		bSuccess ? TEXT("OK") : TEXT("Skipped"));
@@ -244,6 +306,8 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	//들고 있던 아이템 정리는 운반 컴포넌트의 EndPlay에서 처리함
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
 	GetWorldTimerManager().ClearTimer(MeleeHitTimer);
+	GetWorldTimerManager().ClearTimer(RangedFireTimer);
+	StatusEffectComponent->OnStatusChanged.RemoveDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
 	AHUD::OnHUDPostRender.Remove(InteractLogDrawHandle);
 	Super::EndPlay(EndPlayReason);
 }
@@ -310,8 +374,87 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 	}
 	else
 	{
-		Weapon->Attack();
+		StartRangedAttack(Weapon);
 	}
+}
+
+void AYKPlayerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	if (HasAuthority())
+	{
+		StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
+	}
+}
+
+void AYKPlayerCharacter::HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus)
+{
+	if (NewStatus != EYKStatusEffect::None)
+	{
+		GetWorldTimerManager().ClearTimer(RangedFireTimer);
+	}
+}
+
+void AYKPlayerCharacter::StartRangedAttack(AYKBaseWeapon* Weapon)
+{
+	AYKRangedWeapon* Gun = Cast<AYKRangedWeapon>(Weapon);
+	if (!Gun)
+	{
+		Weapon->Attack();
+		return;
+	}
+	if (GetWorldTimerManager().IsTimerActive(RangedFireTimer) || !Gun->CanAttack())
+	{
+		return;
+	}
+
+	const TWeakObjectPtr<AYKRangedWeapon> ExpectedWeapon(Gun);
+	UAnimSequence* Clip = RangedFireAnimation;
+	if (!Clip || Clip->GetPlayLength() <= 0.f || Clip->RateScale <= 0.f)
+	{
+		//사용 가능한 정방향 클립이 없으면 기존 즉시 발사를 유지함
+		UE_LOG(LogTemp, Warning, TEXT("[RangedFire] Invalid firing clip on %s"), *GetName());
+		PerformRangedAttack(ExpectedWeapon);
+		return;
+	}
+
+	const float Rate = FMath::Max(0.1f, RangedPlayRate);
+	//서버는 클립에 배치한 첫 Fire 시각을 실제 재생 속도에 맞춰 발사 시각으로 환산함
+	static const FName FireNotifyName(TEXT("Fire"));
+	const FAnimNotifyEvent* FireNotify = Clip->Notifies.FindByPredicate([](const FAnimNotifyEvent& Event)
+	{
+		return Event.NotifyName == FireNotifyName;
+	});
+	const float FireTime = FireNotify ? FireNotify->GetTriggerTime()
+		: Clip->GetPlayLength() * FMath::Clamp(RangedFireFraction, 0.01f, 0.99f);
+	const float Delay = FireTime / (Rate * Clip->RateScale);
+	MC_PlayCombatAnimation(Clip, Rate);
+	if (Delay <= 0.f)
+	{
+		PerformRangedAttack(ExpectedWeapon);
+		return;
+	}
+	const FTimerDelegate Fire = FTimerDelegate::CreateUObject(this, &AYKPlayerCharacter::PerformRangedAttack, ExpectedWeapon);
+	GetWorldTimerManager().SetTimer(RangedFireTimer, Fire, Delay, false);
+}
+
+void AYKPlayerCharacter::PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> ExpectedWeapon)
+{
+	AYKRangedWeapon* Gun = ExpectedWeapon.Get();
+	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None ||
+		!Gun || GetCarriedItem() != Gun || Gun->ItemState != EYKItemState::Carried ||
+		Gun->GetAttachParentActor() != this || !Gun->CanAttack())
+	{
+		return;
+	}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	//무기가 판정에 사용할 조준 방향을 발사 직전 서버에서 기록함
+	const FRotator Aim = GetBaseAimRotation().GetNormalized();
+	UE_LOG(LogTemp, Log, TEXT("[RangedFire][Server] Pawn=%s Weapon=%s Pitch=%.2f Yaw=%.2f DirectionZ=%.3f"),
+		*GetName(), *Gun->GetName(), Aim.Pitch, Aim.Yaw, Aim.Vector().Z);
+#endif
+	Gun->Attack();
 }
 
 void AYKPlayerCharacter::PerformMeleeAttack(TWeakObjectPtr<AYKMeleeWeapon> ExpectedWeapon)

@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Item/YKBaseItem.h"
 #include "Item/YKBaseWeapon.h"
+#include "Item/YKRangedWeapon.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "Item/Steal/YKStealDepositPoint.h"
@@ -210,7 +211,16 @@ FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 		return CarrySocketName;
 	}
 
-	//무기가 정한 소켓이 스켈레톤에 없으면 기본 무기 소켓에 붙여서 줍기가 막히지 않게 함
+	//공격 분기와 같은 무기 클래스를 기준으로 캐릭터의 손 소켓을 선택함
+	static const FName MeleeSocket(TEXT("Weapon_Melee"));
+	static const FName RangedSocket(TEXT("Weapon_Ranged"));
+	const FName HandSocket = Weapon->IsA<AYKRangedWeapon>() ? RangedSocket : MeleeSocket;
+	if (HasCarrySocket(HandSocket))
+	{
+		return HandSocket;
+	}
+
+	//전용 소켓이 없는 이전 캐릭터 메시에서는 기존 장착 위치를 사용함
 	const FName WeaponSocket = Weapon->GetAttachSocketName();
 	return HasCarrySocket(WeaponSocket) ? WeaponSocket : WeaponSocketName;
 }

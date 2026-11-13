@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -8,7 +8,10 @@ class AHUD;
 class UAnimSequence;
 class UCanvas;
 class AYKBaseItem;
+class AYKBaseWeapon;
 class AYKMeleeWeapon;
+class AYKRangedWeapon;
+enum class EYKStatusEffect : uint8;
 class UCameraComponent;
 class USpringArmComponent;
 class UYKCarryComponent;
@@ -16,6 +19,21 @@ class UYKOcclusionComponent;
 class UYKSoundComponent;
 class UYKStaminaComponent;
 class UYKStatusEffectComponent;
+
+USTRUCT()
+struct FYKTeamPalette
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Team Appearance", meta = (HideAlphaChannel))
+	FLinearColor OutfitColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Team Appearance", meta = (HideAlphaChannel))
+	FLinearColor BeltColor = FLinearColor::FromSRGBColor(FColor(100, 65, 49));
+
+	UPROPERTY(EditAnywhere, Category = "Team Appearance", meta = (HideAlphaChannel))
+	FLinearColor ScarfColor = FLinearColor::White;
+};
 
 //플레이어 몸체 기반 클래스임. 이동·카메라·외형은 여기에 이어서 구현함
 UCLASS()
@@ -26,8 +44,13 @@ class YOINK_API AYKPlayerCharacter : public ACharacter
 public:
 	//캐릭터의 카메라와 공용 스태미나 컴포넌트를 생성함
 	AYKPlayerCharacter(const FObjectInitializer& ObjectInitializer);
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	void SetSprintRequested(bool bRequested);
+
+	//클라이언트에서 확인한 팀 번호로 이 캐릭터의 옷 색을 적용함
+	UFUNCTION(BlueprintCallable, Category = "Team Appearance")
+	void ApplyTeamAppearance(int32 TeamId);
 
 	//소유 플레이어의 공격 입력을 서버로 전달함
 	void RequestAttack();
@@ -43,6 +66,24 @@ public:
 	bool ReceiveMeleeHit();
 
 private:
+	virtual void PossessedBy(AController* NewController) override;
+
+	// 조종 시작 시 배정된 팀을 외형에만 사용하며, 늦게 접속한 클라이언트에도 전달함
+	UPROPERTY(ReplicatedUsing = OnRep_AppearanceTeamId)
+	int32 AppearanceTeamId = INDEX_NONE;
+
+	UFUNCTION()
+	void OnRep_AppearanceTeamId();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Mesh|Team Appearance", meta = (DisplayName = "Team0"))
+	FYKTeamPalette Team0Palette;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Mesh|Team Appearance", meta = (DisplayName = "Team1"))
+	FYKTeamPalette Team1Palette;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Mesh|Team Appearance", meta = (DisplayName = "Team2"))
+	FYKTeamPalette Team2Palette;
+
 	UFUNCTION(Client, Unreliable)
 	void ClientShowInteractLog(const FString& Message, FColor Color);
 
@@ -100,6 +141,24 @@ private:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayCombatAnimation(UAnimSequence* Animation, float PlayRate);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged")
+	TObjectPtr<UAnimSequence> RangedFireAnimation;
+
+	//클립에 Fire 노티파이가 없을 때 사용할 발사 시점 비율
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged", meta = (ClampMin = "0.01", ClampMax = "0.99"))
+	float RangedFireFraction = 0.4f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged", meta = (ClampMin = "0.1"))
+	float RangedPlayRate = 1.f;
+
+	FTimerHandle RangedFireTimer;
+	void StartRangedAttack(AYKBaseWeapon* Weapon);
+	void PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> ExpectedWeapon);
+	virtual void BeginPlay() override;
+
+	UFUNCTION()
+	void HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus);
 
 	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
