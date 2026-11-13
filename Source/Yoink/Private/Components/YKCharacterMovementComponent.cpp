@@ -3,6 +3,7 @@
 #include "Components/YKCarryComponent.h"
 #include "Components/YKStaminaComponent.h"
 #include "GameFramework/Character.h"
+#include "Item/YKBaseItem.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "UObject/CoreNet.h"
@@ -476,6 +477,19 @@ void UYKCharacterMovementComponent::EndMoveSpeedBuff()
 	MoveSpeedBuffMultiplier = 1.0f;
 
 	UE_LOG(LogTemp, Log, TEXT("[MoveSpeedBuff] Ended"));
+}
+
+void UYKCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
+{
+	//밟고 있던 아이템을 주우면 클라이언트는 아직 그 아이템을 발판으로 알고 있어, 아이템이 세워지며 머리로 옮겨진 만큼
+	//캐릭터 위치와 시점을 같이 옮겨 카메라가 튐. 복제 순서와 상관없이 막도록 발판이 아이템이면 따라가지 않음
+	//다른 발판은 엔진 기본 동작을 따름
+	const UPrimitiveComponent* Base = GetMovementBase();
+	if (Base && Base->GetOwner() && Base->GetOwner()->IsA<AYKBaseItem>())
+	{
+		return;
+	}
+	Super::UpdateBasedMovement(DeltaSeconds);
 }
 
 float UYKCharacterMovementComponent::GetMaxSpeed() const
