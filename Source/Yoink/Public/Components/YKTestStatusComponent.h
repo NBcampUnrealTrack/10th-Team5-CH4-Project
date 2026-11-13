@@ -38,6 +38,9 @@ public:
 	bool bShowCarryName = true;
 	bool bShowPickupRing = true;
 
+	//길게 누르기로 확정된 뒤 진행 링이 흐린 색에서 진해지는 데 걸리는 시간이며 단위는 초임
+	float PressRingBlendSeconds = 0.1f;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -57,6 +60,9 @@ private:
 	void DrawGaugeSideBar(UCanvas* Canvas, const FVector2D& BottomCenter, const FSpeedGaugeValues& Values, float Alpha) const;
 	void DrawGaugeFootArc(UCanvas* Canvas, const FVector2D& Center, const FSpeedGaugeValues& Values, float Alpha) const;
 	void DrawCarryName(UCanvas* Canvas) const;
+
+	//키를 누른 순간부터 줍기·먹기 진행 링을 그림. 서버 진행이 오기 전에는 누른 시간으로 미리 계산함
+	void DrawPressRing(UCanvas* Canvas, const FVector2D& Center) const;
 
 	//중심 기준 원호를 사다리꼴 조각으로 나눠 삼각형으로 담음. 각도는 화면 기준 라디안이며 YScale로 납작하게 만듦
 	static void AddArcTriangles(TArray<FCanvasUVTri>& Triangles, const FVector2D& Center, float Radius, float Thickness,

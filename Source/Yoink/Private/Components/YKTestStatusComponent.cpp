@@ -16,6 +16,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Item/YKBaseItem.h"
 #include "Item/YKBaseWeapon.h"
+#include "Characters/YKPlayerController.h"
 
 namespace
 {
@@ -50,6 +51,10 @@ namespace
 	const FLinearColor PickupColor(1.0f, 0.88f, 0.55f);
 	//먹는 중에는 줍기와 구분되게 연한 하늘색으로 그림
 	const FLinearColor UseColor(0.6f, 0.85f, 1.0f);
+
+	//누른 뒤 이 시간 전에는 진행 링을 그리지 않고, 길게 누르기로 확정되기 전에는 이 투명도로 흐리게 그림
+	constexpr float PressRingHideSeconds = 0.1f;
+	constexpr float PressRingUnconfirmedAlpha = 0.35f;
 
 	//상태가 끝난 뒤 잠시 유지했다가 흐려지는 투명도
 	float GetFadeAlpha(float Elapsed)
@@ -142,12 +147,10 @@ void UYKTestStatusComponent::DrawStatus(AHUD* HUD, UCanvas* Canvas)
 		DrawCarryName(Canvas);
 	}
 
-	//줍는 중이면 스태미나 링 바로 아래에 같은 모양의 진행 링을 그림
-	const float PickupProgress = CarryComponent ? CarryComponent->GetPickupProgress() : -1.0f;
-	if (bShowPickupRing && PickupProgress >= 0.0f)
+	//줍기·먹기 진행 링은 스태미나 링 바로 아래에 그림
+	if (bShowPickupRing)
 	{
-		DrawRingProgress(Canvas, RingCenter + FVector2D(0.0f, RingOuterRadius * 2.0f + 4.0f), StaminaRingRadius, StaminaRingThickness,
-			PickupProgress, CarryComponent->IsUsingItem() ? UseColor : PickupColor, GaugeBackgroundColor);
+		DrawPressRing(Canvas, RingCenter + FVector2D(0.0f, RingOuterRadius * 2.0f + 4.0f));
 	}
 
 	if (bShowStaminaRing && RingAlpha > 0.0f)
@@ -251,6 +254,50 @@ void UYKTestStatusComponent::DrawGaugeFootArc(UCanvas* Canvas, const FVector2D& 
 			WithAlpha(MaxSpeedMarkerColor, Alpha), false);
 	}
 	DrawTriangles(Canvas, Triangles);
+}
+
+void UYKTestStatusComponent::DrawPressRing(UCanvas* Canvas, const FVector2D& Center) const
+{
+	if (!CarryComponent)
+	{
+		return;
+	}
+
+	//길게 누르기로 확정되기 전에는 흐리게 그리고, 확정된 뒤 짧은 시간 동안 점점 진해지게 함
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	const AYKPlayerController* PlayerController = Character ? Cast<AYKPlayerController>(Character->GetController()) : nullptr;
+	const float Held = PlayerController ? PlayerController->GetInteractHeldSeconds() : -1.0f;
+	const float TapSeconds = PlayerController ? PlayerController->GetInteractTapSeconds() : 0.0f;
+	const float Alpha = Held < 0.0f ? 1.0f
+		: FMath::Lerp(PressRingUnconfirmedAlpha, 1.0f, FMath::Clamp((Held - TapSeconds) / FMath::Max(PressRingBlendSeconds, KINDA_SMALL_NUMBER), 0.0f, 1.0f));
+
+	//서버의 진행이 오면 그 값을 그림. 시작 시각을 누른 순간으로 맞춰 두어 앞서 그린 링과 이어짐
+	const float ServerProgress = CarryComponent->GetPickupProgress();
+	if (ServerProgress >= 0.0f)
+	{
+		DrawRingProgress(Canvas, Center, StaminaRingRadius, StaminaRingThickness, ServerProgress,
+			WithAlpha(CarryComponent->IsUsingItem() ? UseColor : PickupColor, Alpha), WithAlpha(GaugeBackgroundColor, Alpha));
+		return;
+	}
+
+	//서버 진행이 오기 전에는 누른 시간으로 미리 그림. 짧게 누르기는 대부분 0.1초 안에 끝나 그리지 않음
+	if (Held < PressRingHideSeconds)
+	{
+		return;
+	}
+
+	//서버와 같은 순서로 줍기를 먼저 보고, 주울 것이 없으면 먹기 시간을 씀
+	AYKBaseItem* Candidate = CarryComponent->FindPickupCandidate();
+	const bool bPickup = Candidate && CarryComponent->CanCarry(Candidate);
+	const AYKBaseItem* Usable = bPickup ? nullptr : CarryComponent->FindUsableItem();
+	const float Duration = bPickup ? CarryComponent->GetPickupSeconds(Candidate) : (Usable ? CarryComponent->GetUseSeconds() : 0.0f);
+	if (Duration <= 0.0f)
+	{
+		return;
+	}
+
+	DrawRingProgress(Canvas, Center, StaminaRingRadius, StaminaRingThickness, Held / Duration,
+		WithAlpha(bPickup ? PickupColor : UseColor, Alpha), WithAlpha(GaugeBackgroundColor, Alpha));
 }
 
 void UYKTestStatusComponent::DrawCarryName(UCanvas* Canvas) const

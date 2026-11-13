@@ -189,6 +189,10 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "bShowTestUI"))
 	bool bShowPickupRing = true;
 
+	//길게 누르기로 확정된 뒤 진행 링이 흐린 색에서 진해지는 데 걸리는 시간이며 단위는 초임
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "bShowTestUI && bShowPickupRing", ClampMin = "0.0"))
+	float TestPressRingBlendSeconds = 0.1f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "bShowTestUI && bShowSpeedGauge"))
 	EYKTestSpeedGaugeStyle TestSpeedGaugeStyle = {};
 

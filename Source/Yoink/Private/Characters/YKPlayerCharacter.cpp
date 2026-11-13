@@ -1,4 +1,5 @@
 #include "Characters/YKPlayerCharacter.h"
+#include "Characters/YKPlayerController.h"
 
 #include "Camera/CameraComponent.h"
 #include "Core/YKPlayerState.h"
@@ -209,6 +210,10 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 		return;
 	}
 
+	//키를 누른 순간부터 진행을 세도록 짧게/길게 판정에 쓴 시간을 넘김
+	const AYKPlayerController* PlayerController = Cast<AYKPlayerController>(Controller);
+	const float HeldSeconds = PlayerController ? PlayerController->GetInteractTapSeconds() : 0.0f;
+
 	//주울 수 있는 아이템이 있으면 줍기를 먼저 함. 결과는 HandlePickupFinished에서 기록함
 	AYKBaseItem* Candidate = CarryComponent->FindPickupCandidate();
 	if (Candidate && CarryComponent->CanCarry(Candidate))
@@ -223,14 +228,14 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 #endif
 			return;
 		}
-		CarryComponent->BeginPickup(Candidate);
+		CarryComponent->BeginPickup(Candidate, HeldSeconds);
 		return;
 	}
 
 	//주울 게 없으면 들고 있는 먹을 수 있는 아이템 중 마지막에 든 것을 먹음
 	if (AYKBaseItem* Usable = CarryComponent->FindUsableItem())
 	{
-		CarryComponent->BeginUse(Usable);
+		CarryComponent->BeginUse(Usable, HeldSeconds);
 		return;
 	}
 
@@ -451,6 +456,7 @@ void AYKPlayerCharacter::BeginPlay()
 		TestStatus->bShowSpeedGauge = bShowSpeedGauge;
 		TestStatus->bShowCarryName = bShowCarryName;
 		TestStatus->bShowPickupRing = bShowPickupRing;
+		TestStatus->PressRingBlendSeconds = TestPressRingBlendSeconds;
 		TestStatus->RegisterComponent();
 	}
 #endif

@@ -94,13 +94,18 @@ public:
 	bool TryCarry(AYKBaseItem* Item);
 
 	//서버에서 호출함. 줍기 시간이 없으면 바로 들고, 있으면 진행을 시작함. 결과는 OnPickupFinished로 알림
-	void BeginPickup(AYKBaseItem* Item);
+	//HeldSeconds는 키를 누른 뒤 이미 지난 시간이며, 진행은 누른 순간부터 센 것으로 계산함
+	void BeginPickup(AYKBaseItem* Item, float HeldSeconds = 0.0f);
 
 	//서버에서 호출함. 키를 떼면 진행 중인 줍기를 취소함
 	void CancelPickup();
 
 	//서버에서 호출함. 들고 있는 아이템을 UseSeconds 동안 먹기 시작함. 결과는 OnPickupFinished로 알림
-	void BeginUse(AYKBaseItem* Item);
+	void BeginUse(AYKBaseItem* Item, float HeldSeconds = 0.0f);
+
+	//아이템을 줍거나 먹는 데 걸리는 시간이며 단위는 초임. 화면에서 진행을 미리 그릴 때도 씀
+	float GetPickupSeconds(const AYKBaseItem* Item) const;
+	float GetUseSeconds() const { return UseSeconds; }
 
 	//줍기 또는 먹기 진행률을 0~1로 돌려줌. 진행 중이 아니면 음수임
 	float GetPickupProgress() const;
@@ -173,7 +178,6 @@ private:
 	//줍는 동안 범위를 벗어났는지와 끝났는지를 짧은 간격으로 확인함
 	void UpdatePickup();
 	void FinishPickup(bool bComplete);
-	float GetPickupSeconds(const AYKBaseItem* Item) const;
 	float GetServerTime() const;
 
 	//일반 아이템을 붙일 소켓을 드는 순서대로 둠. 머리, 왼쪽 옆구리, 오른쪽 옆구리 순이며 개수가 최대 운반 수임

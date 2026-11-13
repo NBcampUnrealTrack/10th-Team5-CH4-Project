@@ -22,6 +22,10 @@ public:
 	//입력 에셋의 기본 참조를 연결해 BP 수동 지정을 생략할 수 있게 함
 	AYKPlayerController();
 
+	//상호작용 키를 누르고 있는 시간이며 단위는 초임. 누르고 있지 않으면 음수임
+	float GetInteractHeldSeconds() const;
+	float GetInteractTapSeconds() const { return InteractTapSeconds; }
+
 private:
 
 	//소유 클라이언트의 카메라 상하 제한과 입력 매핑을 설정함
@@ -58,6 +62,7 @@ private:
 	float InteractTapSeconds = 0.3f;
 
 	FTimerHandle InteractHoldTimer;
+	double InteractPressTime = -1.0;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;

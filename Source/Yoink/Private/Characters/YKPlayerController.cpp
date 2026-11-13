@@ -336,7 +336,13 @@ void AYKPlayerController::StopJump()
 void AYKPlayerController::Interact()
 {
 	//짧게와 길게는 키를 누른 쪽에서 판정해 네트워크 지연이 판정에 섞이지 않게 함
+	InteractPressTime = GetWorld()->GetTimeSeconds();
 	GetWorldTimerManager().SetTimer(InteractHoldTimer, this, &AYKPlayerController::InteractHoldStarted, InteractTapSeconds, false);
+}
+
+float AYKPlayerController::GetInteractHeldSeconds() const
+{
+	return InteractPressTime < 0.0 ? -1.0f : static_cast<float>(GetWorld()->GetTimeSeconds() - InteractPressTime);
 }
 
 void AYKPlayerController::InteractHoldStarted()
@@ -349,6 +355,7 @@ void AYKPlayerController::InteractHoldStarted()
 
 void AYKPlayerController::InteractReleased()
 {
+	InteractPressTime = -1.0;
 	AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>();
 	if (GetWorldTimerManager().IsTimerActive(InteractHoldTimer))
 	{

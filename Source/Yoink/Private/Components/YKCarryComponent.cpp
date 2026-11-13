@@ -367,7 +367,7 @@ void UYKCarryComponent::HandleStatusChanged(EYKStatusEffect NewStatus)
 	}
 }
 
-void UYKCarryComponent::BeginPickup(AYKBaseItem* Item)
+void UYKCarryComponent::BeginPickup(AYKBaseItem* Item, float HeldSeconds)
 {
 	const ACharacter* Character = GetOwnerCharacter();
 	if (!Character || !Character->HasAuthority())
@@ -377,20 +377,20 @@ void UYKCarryComponent::BeginPickup(AYKBaseItem* Item)
 
 	CancelPickup();
 	const float Seconds = GetPickupSeconds(Item);
-	if (!Item || Seconds <= 0.0f)
+	if (!Item || Seconds <= HeldSeconds)
 	{
 		OnPickupFinished.Broadcast(Item, false, TryCarry(Item));
 		return;
 	}
 
 	PickupProgress.Item = Item;
-	PickupProgress.StartTime = GetServerTime();
+	PickupProgress.StartTime = GetServerTime() - HeldSeconds;
 	PickupProgress.Duration = Seconds;
 	PickupProgress.bUse = false;
 	GetWorld()->GetTimerManager().SetTimer(PickupTimer, this, &UYKCarryComponent::UpdatePickup, 0.05f, true);
 }
 
-void UYKCarryComponent::BeginUse(AYKBaseItem* Item)
+void UYKCarryComponent::BeginUse(AYKBaseItem* Item, float HeldSeconds)
 {
 	const ACharacter* Character = GetOwnerCharacter();
 	if (!Character || !Character->HasAuthority())
@@ -404,14 +404,14 @@ void UYKCarryComponent::BeginUse(AYKBaseItem* Item)
 		OnPickupFinished.Broadcast(Item, true, false);
 		return;
 	}
-	if (UseSeconds <= 0.0f)
+	if (UseSeconds <= HeldSeconds)
 	{
 		OnPickupFinished.Broadcast(Item, true, UseCarriedItem(Item));
 		return;
 	}
 
 	PickupProgress.Item = Item;
-	PickupProgress.StartTime = GetServerTime();
+	PickupProgress.StartTime = GetServerTime() - HeldSeconds;
 	PickupProgress.Duration = UseSeconds;
 	PickupProgress.bUse = true;
 	GetWorld()->GetTimerManager().SetTimer(PickupTimer, this, &UYKCarryComponent::UpdatePickup, 0.05f, true);
