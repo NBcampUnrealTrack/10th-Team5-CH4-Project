@@ -14,51 +14,33 @@ UYKAIBTTaskAttack::UYKAIBTTaskAttack(const FObjectInitializer& ObjectInitializer
 	BlackboardKey.SelectedKeyName = TEXT("TargetActor");
 }
 
-uint16 UYKAIBTTaskAttack::GetInstanceMemorySize() const
-{
-	return sizeof(FYKAIBTTaskAttackMemory);
-}
-
-void UYKAIBTTaskAttack::InitializeMemory(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTMemoryInit::Type InitType) const
-{
-	InitializeNodeMemory<FYKAIBTTaskAttackMemory>(NodeMemory, InitType);
-}
-
 EBTNodeResult::Type UYKAIBTTaskAttack::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
 	APawn* ControlledPawn = nullptr;
 	AActor* TargetActor = nullptr;
-	if (!GetAttackActors(OwnerComp, ControlledPawn, TargetActor))
+	if (!GetAttackActors(OwnerComp, ControlledPawn, TargetActor) || !BeginAttack(*ControlledPawn, *TargetActor))
 	{
 		return EBTNodeResult::Failed;
 	}
 
-	BeginAttack(*ControlledPawn);
-	CastInstanceNodeMemory<FYKAIBTTaskAttackMemory>(NodeMemory)->RemainingHitDelay = AttackHitDelay;
 	return EBTNodeResult::InProgress;
 }
 
 void UYKAIBTTaskAttack::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
 {
-	FYKAIBTTaskAttackMemory* Memory = CastInstanceNodeMemory<FYKAIBTTaskAttackMemory>(NodeMemory);
-	Memory->RemainingHitDelay -= DeltaSeconds;
-	if (Memory->RemainingHitDelay > 0.0f)
-	{
-		return;
-	}
-
-	APawn* ControlledPawn = nullptr;
-	AActor* TargetActor = nullptr;
-	if (!GetAttackActors(OwnerComp, ControlledPawn, TargetActor))
+	const AAIController* AIController = OwnerComp.GetAIOwner();
+	const APawn* ControlledPawn = AIController ? AIController->GetPawn() : nullptr;
+	if (!ControlledPawn)
 	{
 		FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 		return;
 	}
 
-	//사거리 밖은 헛스윙으로 끝냄. 실패로 끝내면 순찰 가지로 넘어감
-	const bool bInRange = FVector::DistSquared(ControlledPawn->GetActorLocation(), TargetActor->GetActorLocation()) <= FMath::Square(AttackRange);
-	const bool bAttackFailed = bInRange && !PerformAttack(*ControlledPawn, *TargetActor);
-	FinishLatentTask(OwnerComp, bAttackFailed ? EBTNodeResult::Failed : EBTNodeResult::Succeeded);
+	//맞았는지는 공격 중에 판정이 따로 처리하므로 모션이 끝나면 성공으로 끝냄
+	if (!IsAttacking(*ControlledPawn))
+	{
+		FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
+	}
 }
 
 bool UYKAIBTTaskAttack::GetAttackActors(const UBehaviorTreeComponent& OwnerComp, APawn*& OutAttackerPawn, AActor*& OutTargetActor) const

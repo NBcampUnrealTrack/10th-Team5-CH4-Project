@@ -10,6 +10,7 @@ class UCanvas;
 class AYKBaseItem;
 class AYKBaseWeapon;
 class AYKMeleeWeapon;
+class AYKMimicItem;
 class AYKRangedWeapon;
 enum class EYKStatusEffect : uint8;
 enum class EYKTestSpeedGaugeStyle : uint8; //[테스트 UI] 제거 시 삭제
@@ -73,6 +74,10 @@ public:
 	UFUNCTION(Server, Reliable)
 	void CTS_InteractReleased();
 
+	//자기 팀 아지트 안에서 발밑에 미믹을 놓음. 팀당 1개만 놓을 수 있음
+	UFUNCTION(Server, Reliable)
+	void CTS_PlaceMimic();
+
 	//명중한 플레이어가 확인된 뒤 서버에서 호출할 피격 반응
 	bool ReceiveMeleeHit();
 
@@ -132,6 +137,10 @@ private:
 	UFUNCTION(Server, Reliable)
 	void CTS_Attack();
 
+	//설치할 미믹 BP임
+	UPROPERTY(EditDefaultsOnly, Category = "Mimic")
+	TSubclassOf<AYKMimicItem> MimicClass;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> SwordAttackAnimation;
 
@@ -144,16 +153,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation", meta = (ClampMin = "0.1"))
 	float MeleePlayRate = 0.8f;
 
-	//각 클립에서 무기의 공격을 요청할 시점. 0은 시작, 1은 끝을 뜻함
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Timing", meta = (ClampMin = "0.01", ClampMax = "0.99"))
-	float SwordAttackHitFraction = 0.475f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Timing", meta = (ClampMin = "0.01", ClampMax = "0.99"))
-	float SwordSlashHitFraction = 0.375f;
-
 	double NextMeleeAttackTime = 0.0;
-	FTimerHandle MeleeHitTimer;
-	void PerformMeleeAttack(TWeakObjectPtr<AYKMeleeWeapon> ExpectedWeapon);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayCombatAnimation(UAnimSequence* Animation, float PlayRate);

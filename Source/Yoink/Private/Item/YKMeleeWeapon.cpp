@@ -4,7 +4,7 @@
 #include "Item/YKMeleeWeapon.h"
 
 #include "Animation/AnimInstance.h"
-#include "Components/BoxComponent.h"
+#include "Components/YKMeleeHitBoxComponent.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -16,14 +16,9 @@ AYKMeleeWeapon::AYKMeleeWeapon()
 {
     PrimaryActorTick.bCanEverTick = false;
 
-    //평소에는 꺼 두고 폰만 겹침으로 찾음. 벽에 걸리지 않게 다른 채널은 무시함
-    HitCollision = CreateDefaultSubobject<UBoxComponent>(TEXT("HitCollision"));
+    //휘두르는 동안 지난 프레임 위치부터 훑어서 폰만 찾음. 콜리전 설정은 컴포넌트가 맡음
+    HitCollision = CreateDefaultSubobject<UYKMeleeHitBoxComponent>(TEXT("HitCollision"));
     HitCollision->SetupAttachment(ItemMesh);
-    HitCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    HitCollision->SetCollisionObjectType(ECC_WorldDynamic);
-    HitCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
-    HitCollision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-    HitCollision->SetGenerateOverlapEvents(true);
 }
 
 void AYKMeleeWeapon::OnConstruction(const FTransform& Transform)
@@ -46,7 +41,7 @@ void AYKMeleeWeapon::BeginPlay()
     //판정은 서버에서만 함
     if (HasAuthority())
     {
-        HitCollision->OnComponentBeginOverlap.AddDynamic(this, &AYKMeleeWeapon::OnHitCollisionBeginOverlap);
+        HitCollision->OnMeleeHit.AddUObject(this, &AYKMeleeWeapon::OnHitCollisionHit);
     }
 }
 
@@ -64,13 +59,15 @@ void AYKMeleeWeapon::PerformAttack()
     EndHitWindow();
 
     WielderAnimInstance = AnimInstance;
+    //공격 요청 직전에 튼 휘두르기 모션임. 이 모션이 끝날 때만 판정을 끝냄
+    SwingMontage = AnimInstance->GetCurrentActiveMontage();
     AnimInstance->OnMontageEnded.AddDynamic(this, &AYKMeleeWeapon::OnWielderMontageEnded);
 
-    //켜는 순간 이미 칼날 안에 있는 대상도 겹침 시작으로 들어옴
-    HitCollision->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    //켜는 순간 이미 칼날 안에 있는 대상도 바로 확인함
+    HitCollision->BeginHitTrace();
 }
 
-void AYKMeleeWeapon::OnHitCollisionBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+void AYKMeleeWeapon::OnHitCollisionHit(AActor* OtherActor)
 {
     //휘두르던 사람이 무기를 놓았거나 상태이상에 걸렸으면 남은 판정을 끝냄. 다른 사람이 주우면 모션 주인이 달라져서 같이 걸림
     const ACharacter* Wielder = Cast<ACharacter>(GetWielder());
@@ -122,7 +119,7 @@ void AYKMeleeWeapon::OnHitCollisionBeginOverlap(UPrimitiveComponent* OverlappedC
 void AYKMeleeWeapon::BreakWeapon()
 {
     //판정이 끝나는 OnWielderMontageEnded에서 다시 부름
-    if (HitCollision->IsCollisionEnabled())
+    if (HitCollision->IsHitTracing())
     {
         return;
     }
@@ -132,6 +129,12 @@ void AYKMeleeWeapon::BreakWeapon()
 
 void AYKMeleeWeapon::OnWielderMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
+    //연속 공격이면 새 모션을 튼 뒤에 이전 모션 끝 알림이 늦게 옴. 이번 휘두르기 모션이 아니면 판정을 끄지 않음
+    if (Montage != SwingMontage.Get())
+    {
+        return;
+    }
+
     FinishSwing();
 }
 
@@ -147,7 +150,7 @@ void AYKMeleeWeapon::FinishSwing()
 
 void AYKMeleeWeapon::EndHitWindow()
 {
-    HitCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    HitCollision->EndHitTrace();
     HitActors.Reset();
 
     if (UAnimInstance* AnimInstance = WielderAnimInstance.Get())
@@ -155,4 +158,5 @@ void AYKMeleeWeapon::EndHitWindow()
         AnimInstance->OnMontageEnded.RemoveDynamic(this, &AYKMeleeWeapon::OnWielderMontageEnded);
     }
     WielderAnimInstance.Reset();
+    SwingMontage.Reset();
 }

@@ -83,7 +83,7 @@ protected:
     //상태이상 컴포넌트는 플레이어와 경찰에만 있어서 내구도를 깎을 대상인지도 이걸로 앎
     bool ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const;
 
-    //판정 범위를 화면에 그림. 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 보냄. yk.Weapon.Debug 0으로 끔
+    //판정 범위를 화면에 그림. 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 보냄. 기본은 꺼져 있고 yk.Weapon.Debug 1로 켬
     UFUNCTION(NetMulticast, Unreliable)
     void MC_DrawAttackDebug(FVector Start, FVector End, float Radius, bool bHit);
 
