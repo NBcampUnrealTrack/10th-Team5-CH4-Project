@@ -321,7 +321,7 @@ void AYKPlayerController::StartJump()
 	{
 		//지상 점프는 그대로 처리하고, 공중에서 새로 누른 입력은 이동 예측에도 기록함
 		if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()))
-		
+		{
 			Movement->RequestWallJump();
 		}
 		PlayerCharacter->Jump();
