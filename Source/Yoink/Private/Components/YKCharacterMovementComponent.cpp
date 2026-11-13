@@ -3,6 +3,7 @@
 #include "Components/YKCarryComponent.h"
 #include "Components/YKStaminaComponent.h"
 #include "GameFramework/Character.h"
+#include "Item/YKBaseItem.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "UObject/CoreNet.h"
@@ -454,7 +455,9 @@ void UYKCharacterMovementComponent::LogLedgeGrab(const FLedgeMove& Move)
 
 void UYKCharacterMovementComponent::UpdateSprintState()
 {
-	if (!bWantsToSprint)
+	//키를 떼거나, 고갈 뒤 키를 누른 채 아이템 등으로 스태미나가 회복되면 다시 달릴 수 있게 함
+	//고갈 상태에서 키를 누르고 있는 동안은 회복이 막혀 있어 잔량이 0보다 크면 외부 회복으로 봄
+	if (!bWantsToSprint || (bSprintRequiresRelease && StaminaComponent && StaminaComponent->GetCurrentStamina() > 0.0f))
 	{
 		bSprintRequiresRelease = false;
 	}
@@ -478,6 +481,19 @@ void UYKCharacterMovementComponent::EndMoveSpeedBuff()
 	UE_LOG(LogTemp, Log, TEXT("[MoveSpeedBuff] Ended"));
 }
 
+void UYKCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
+{
+	//밟고 있던 아이템을 주우면 클라이언트는 아직 그 아이템을 발판으로 알고 있어, 아이템이 세워지며 머리로 옮겨진 만큼
+	//캐릭터 위치와 시점을 같이 옮겨 카메라가 튐. 복제 순서와 상관없이 막도록 발판이 아이템이면 따라가지 않음
+	//다른 발판은 엔진 기본 동작을 따름
+	const UPrimitiveComponent* Base = GetMovementBase();
+	if (Base && Base->GetOwner() && Base->GetOwner()->IsA<AYKBaseItem>())
+	{
+		return;
+	}
+	Super::UpdateBasedMovement(DeltaSeconds);
+}
+
 float UYKCharacterMovementComponent::GetMaxSpeed() const
 {
 	const float BaseSpeed = Super::GetMaxSpeed();
@@ -495,7 +511,7 @@ float UYKCharacterMovementComponent::GetMaxSpeed() const
 	// 아이템 운반 속도 페널티
 	const float CarryMultiplier =
 		CarryComponent
-		? CarryComponent->GetGroundSpeedMultiplier(CarrySpeedMultiplier)
+		? CarryComponent->GetGroundSpeedMultiplier()
 		: 1.0f;
 
 	// 이동 속도 버프

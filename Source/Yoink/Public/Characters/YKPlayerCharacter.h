@@ -12,6 +12,7 @@ class AYKBaseWeapon;
 class AYKMeleeWeapon;
 class AYKRangedWeapon;
 enum class EYKStatusEffect : uint8;
+enum class EYKTestSpeedGaugeStyle : uint8; //[테스트 UI] 제거 시 삭제
 class UCameraComponent;
 class USpringArmComponent;
 class UYKCarryComponent;
@@ -36,7 +37,8 @@ struct FYKTeamPalette
 };
 
 //플레이어 몸체 기반 클래스임. 이동·카메라·외형은 여기에 이어서 구현함
-UCLASS()
+//[테스트 UI] Test 카테고리를 디테일 창 위쪽에 보이게 함. 제거 시 meta도 삭제
+UCLASS(meta = (PrioritizeCategories = "Test"))
 class YOINK_API AYKPlayerCharacter : public ACharacter
 {
 	GENERATED_BODY()
@@ -59,8 +61,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	AYKBaseItem* GetCarriedItem() const;
 
+	//상호작용 키를 길게 누르기 시작함. 주울 아이템이 있으면 줍고, 없으면 들고 있는 먹을 수 있는 아이템을 먹음
 	UFUNCTION(Server, Reliable)
 	void CTS_Interact();
+
+	//상호작용 키를 짧게 눌렀다 뗌. 마지막에 든 아이템을 내려놓음
+	UFUNCTION(Server, Reliable)
+	void CTS_InteractTap();
+
+	//길게 누르던 상호작용 키를 뗌. 진행 중인 줍기나 먹기를 취소함
+	UFUNCTION(Server, Reliable)
+	void CTS_InteractReleased();
 
 	//명중한 플레이어가 확인된 뒤 서버에서 호출할 피격 반응
 	bool ReceiveMeleeHit();
@@ -91,6 +102,7 @@ private:
 	{
 		FString Message;
 		FColor Color;
+		double AddedTime = 0.0;
 	};
 	TArray<FInteractLogLine> InteractLogLines;
 	FDelegateHandle InteractLogDrawHandle;
@@ -100,6 +112,10 @@ private:
 	TWeakObjectPtr<AYKBaseItem> LastRangeCandidate;
 	void UpdateInteractRangeLog();
 	void AppendInteractLog(const FString& Message, FColor Color);
+
+	//줍기가 끝나거나 취소됐을 때 결과를 기록함
+	void HandlePickupFinished(AYKBaseItem* Item, bool bUse, bool bSuccess);
+	void ReportInteractResult(const FString& Message, bool bSuccess);
 	void DrawInteractLog(AHUD* HUD, UCanvas* Canvas);
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void UnPossessed() override;
@@ -156,6 +172,29 @@ private:
 	void StartRangedAttack(AYKBaseWeapon* Weapon);
 	void PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> ExpectedWeapon);
 	virtual void BeginPlay() override;
+
+	//[테스트 UI] 표시 여부와 속도 게이지 배치를 바꿔 보며 비교함. 제거 시 아래 속성들과 위의 enum 선언을 삭제
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (DisplayName = "Show Test UI"))
+	bool bShowTestUI = true;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "bShowTestUI"))
+	bool bShowStaminaRing = true;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "bShowTestUI"))
+	bool bShowSpeedGauge = true;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "bShowTestUI"))
+	bool bShowCarryName = true;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "bShowTestUI"))
+	bool bShowPickupRing = true;
+
+	//길게 누르기로 확정된 뒤 진행 링이 흐린 색에서 진해지는 데 걸리는 시간이며 단위는 초임
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "bShowTestUI && bShowPickupRing", ClampMin = "0.0"))
+	float TestPressRingBlendSeconds = 0.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "bShowTestUI && bShowSpeedGauge"))
+	EYKTestSpeedGaugeStyle TestSpeedGaugeStyle = {};
 
 	UFUNCTION()
 	void HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus);
