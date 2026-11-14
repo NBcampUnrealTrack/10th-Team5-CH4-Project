@@ -4,7 +4,6 @@
 #include "AI/Police/YKAIPoliceController.h"
 #include "AIController.h"
 #include "Animation/AnimMontage.h"
-#include "Animation/AnimSequence.h"
 #include "BrainComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/YKMeleeHitBoxComponent.h"
@@ -21,7 +20,6 @@
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Hearing.h"
 #include "TimerManager.h"
-#include "UObject/ConstructorHelpers.h"
 
 //공격 돌진 루트 모션 이름임. 스턴 등으로 끊길 때 이 이름으로 찾아서 지움
 static const TCHAR* const LungeRootMotionName = TEXT("PoliceLunge");
@@ -46,16 +44,8 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	DistanceDecal = CreateRangeDecal(TEXT("DistanceDecal"));
 	HearingDecal = CreateRangeDecal(TEXT("HearingDecal"));
 
-	PrimaryActorTick.bCanEverTick = true;
-
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnimationAsset(TEXT("/Game/Marketplace/Creative_Characters_FREE/Animations/ANIM_Idle_Look_Around.ANIM_Idle_Look_Around"));
-	IdleAnimation = IdleAnimationAsset.Object;
-
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnimationAsset(TEXT("/Game/Marketplace/Creative_Characters_FREE/Animations/ANIM_Run_Forward.ANIM_Run_Forward"));
-	RunAnimation = RunAnimationAsset.Object;
-
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnimationAsset(TEXT("/Game/Marketplace/Creative_Characters_FREE/Animations/ANIM_Jump_Start.ANIM_Jump_Start"));
-	AttackAnimation = AttackAnimationAsset.Object;
+	//대기·달리기·둘러보기 모션 선택은 메시의 AnimBP가 맡아서 Tick이 필요 없음
+	PrimaryActorTick.bCanEverTick = false;
 
 	//스포너로 만든 경찰도 AIController가 붙어야 움직임
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -74,9 +64,6 @@ void AYKAIPoliceCharacter::BeginPlay()
 		//판정은 서버에서만 함
 		AttackHitCollision->OnMeleeHit.AddUObject(this, &AYKAIPoliceCharacter::OnAttackHit);
 	}
-
-	//데디 서버는 화면이 없어서 애니메이션을 고를 필요가 없음
-	SetActorTickEnabled(!IsNetMode(NM_DedicatedServer));
 
 	//빛과 판정이 어긋나지 않게 밤 시야 값을 손전등에도 씀
 	//손전등 빛은 BP에서 손전등 소품 아래에 단 SpotLight를 찾아 씀
@@ -133,28 +120,6 @@ void AYKAIPoliceCharacter::HandleStatusChanged(EYKStatusEffect NewStatus)
 
 	AIController->StopMovement();
 	BrainComponent->PauseLogic(TEXT("Status applied"));
-}
-
-void AYKAIPoliceCharacter::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-
-	if (GetWorld()->GetTimeSeconds() < AttackAnimationEndTime)
-	{
-		return;
-	}
-
-	UAnimSequence* NextAnimation = GetVelocity().SizeSquared2D() > 100.0f ? RunAnimation : IdleAnimation;
-	//공격 중엔 위에서 이미 빠져서 공격 모션이 먼저임. 움직이기 시작하면 달리기가 먼저임
-	if (NextAnimation == IdleAnimation && IsLookingAround() && LookAroundAnimation)
-	{
-		NextAnimation = LookAroundAnimation;
-	}
-	if (NextAnimation && NextAnimation != CurrentAnimation)
-	{
-		CurrentAnimation = NextAnimation;
-		GetMesh()->PlayAnimation(NextAnimation, true);
-	}
 }
 
 void AYKAIPoliceCharacter::UpdateDayNight()
@@ -215,22 +180,11 @@ void AYKAIPoliceCharacter::SetRangeDecal(UDecalComponent* Decal, const FLinearCo
 
 void AYKAIPoliceCharacter::MC_PlayAttackMontage_Implementation()
 {
-	//서버는 이 값으로 공격이 끝났는지 알고, 클라이언트는 대기·달리기로 덮어쓰지 않게 씀
+	//서버는 이 값으로 공격이 끝났는지 앎
 	AttackAnimationEndTime = GetWorld()->GetTimeSeconds() + GetAttackLength();
 
-	if (AttackMontage)
-	{
-		PlayAnimMontage(AttackMontage, AttackPlayRate);
-		return;
-	}
-
-	if (AttackAnimation)
-	{
-		CurrentAnimation = AttackAnimation;
-		GetMesh()->PlayAnimation(AttackAnimation, false);
-		//대기·달리기는 PlayAnimation이 속도를 1로 되돌려서 공격에만 적용됨
-		GetMesh()->SetPlayRate(AttackPlayRate);
-	}
+	//AnimBP의 슬롯 위에 덮어 틂. PlayAnimation을 쓰면 AnimBP가 꺼져서 몽타주만 씀
+	PlayAnimMontage(AttackMontage, AttackPlayRate);
 }
 
 bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
@@ -291,14 +245,13 @@ bool AYKAIPoliceCharacter::IsAttacking() const
 
 float AYKAIPoliceCharacter::GetAttackLength() const
 {
-	const UAnimSequenceBase* Animation = AttackMontage ? static_cast<const UAnimSequenceBase*>(AttackMontage.Get()) : AttackAnimation.Get();
-	if (!Animation)
+	if (!AttackMontage)
 	{
 		return 0.0f;
 	}
 
-	const float AssetRate = FMath::IsNearlyZero(Animation->RateScale) ? 1.0f : FMath::Abs(Animation->RateScale);
-	return Animation->GetPlayLength() / (AssetRate * AttackPlayRate);
+	const float AssetRate = FMath::IsNearlyZero(AttackMontage->RateScale) ? 1.0f : FMath::Abs(AttackMontage->RateScale);
+	return AttackMontage->GetPlayLength() / (AssetRate * AttackPlayRate);
 }
 
 void AYKAIPoliceCharacter::EndAttackHit()
