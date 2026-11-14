@@ -46,9 +46,16 @@ private:
 	//판정 박스에 닿은 플레이어를 날림. 한 번 공격할 때 같은 대상은 한 번만 맞힘
 	void OnAttackHit(AActor* OtherActor);
 
-	//공격 판정 범위임. 점핑 펀치가 왼손으로 때려서 LeftHand 뼈에 붙임. 크기·위치는 BP에서 주먹에 맞춤. 공격하는 동안 서버에서만 켬
+	//공격을 시작한 순간의 대상 위치 앞까지 돌진함. 이미 붙어 있으면 움직이지 않음
+	void LungeToTarget(const AActor* Target);
+
+	//공격 판정 범위임. 왼손 주먹에 맞춰 LeftHand 뼈에 붙임. 크기·위치는 BP에서 주먹에 맞춤. 공격하는 동안 서버에서만 켬
 	UPROPERTY(VisibleAnywhere, Category = "Police|Attack")
 	TObjectPtr<UYKMeleeHitBoxComponent> AttackHitCollision;
+
+	//시험용 값임. 공격을 시작하고 대상 앞까지 돌진하는 시간임. 짧을수록 빨리 붙음
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack", meta = (ClampMin = "0.05"))
+	float AttackLungeDuration = 0.25f;
 
 	//시험용 값임. 공격 모션 재생 속도. 공격이 끝나는 시간도 같이 빨라짐
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack", meta = (ClampMin = "0.1"))
@@ -134,6 +141,10 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Animation")
 	TObjectPtr<UAnimSequence> AttackAnimation;
+
+	//주변 살피기 Task 동안 멈춰 있을 때 트는 모션임. 비어 있으면 IdleAnimation을 씀
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Animation")
+	TObjectPtr<UAnimSequence> LookAroundAnimation;
 
 	//같은 애니메이션을 매 프레임 다시 틀지 않으려고 저장함
 	const UAnimSequence* CurrentAnimation = nullptr;

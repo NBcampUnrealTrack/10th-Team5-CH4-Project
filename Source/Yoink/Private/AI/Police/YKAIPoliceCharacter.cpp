@@ -16,11 +16,15 @@
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Hearing.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+
+//공격 돌진 루트 모션 이름임. 스턴 등으로 끊길 때 이 이름으로 찾아서 지움
+static const TCHAR* const LungeRootMotionName = TEXT("PoliceLunge");
 
 AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 {
@@ -141,6 +145,11 @@ void AYKAIPoliceCharacter::Tick(float DeltaSeconds)
 	}
 
 	UAnimSequence* NextAnimation = GetVelocity().SizeSquared2D() > 100.0f ? RunAnimation : IdleAnimation;
+	//공격 중엔 위에서 이미 빠져서 공격 모션이 먼저임. 움직이기 시작하면 달리기가 먼저임
+	if (NextAnimation == IdleAnimation && IsLookingAround() && LookAroundAnimation)
+	{
+		NextAnimation = LookAroundAnimation;
+	}
 	if (NextAnimation && NextAnimation != CurrentAnimation)
 	{
 		CurrentAnimation = NextAnimation;
@@ -234,6 +243,7 @@ bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
 
 	//데디 서버에서도 모션이 재생돼야 판정 박스가 손을 따라감
 	MC_PlayAttackMontage();
+	LungeToTarget(Target);
 
 	//경찰은 컨트롤러 회전을 따라 돌아서 포커스를 걸면 대상 쪽을 봄. 이동 방향 포커스보다 우선함
 	//공격이 끝날 때까지 계속 돌아서 판정 박스도 대상을 따라감
@@ -246,6 +256,32 @@ bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
 	AttackHitCollision->BeginHitTrace();
 	GetWorldTimerManager().SetTimer(AttackHitTimer, this, &AYKAIPoliceCharacter::EndAttackHit, AttackLength, false);
 	return true;
+}
+
+void AYKAIPoliceCharacter::LungeToTarget(const AActor* Target)
+{
+	//공격을 시작한 순간의 대상 위치로만 감. 그 사이 대시로 빠지면 피할 수 있음
+	//몸이 겹치지 않게 두 캡슐 반지름만큼 앞에서 멈춤. 높이는 그대로 두고 바닥을 따라 감
+	FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
+	ToTarget.Z = 0.0f;
+	const float StopDistance = GetCapsuleComponent()->GetScaledCapsuleRadius() + Target->GetSimpleCollisionRadius();
+	const float LungeDistance = ToTarget.Size() - StopDistance;
+	if (LungeDistance <= 0.0f)
+	{
+		return;
+	}
+
+	//루트 모션 소스는 캐릭터 무브먼트가 서버에서 움직이고 위치 복제로 클라이언트에 보여 줌
+	const TSharedPtr<FRootMotionSource_MoveToForce> Lunge = MakeShared<FRootMotionSource_MoveToForce>();
+	Lunge->InstanceName = LungeRootMotionName;
+	Lunge->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Lunge->Duration = AttackLungeDuration;
+	Lunge->StartLocation = GetActorLocation();
+	Lunge->TargetLocation = GetActorLocation() + ToTarget.GetSafeNormal() * LungeDistance;
+	//돌진이 끝나면 미끄러지지 않고 그 자리에 섬
+	Lunge->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
+	Lunge->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+	GetCharacterMovement()->ApplyRootMotionSource(Lunge);
 }
 
 bool AYKAIPoliceCharacter::IsAttacking() const
@@ -270,6 +306,9 @@ void AYKAIPoliceCharacter::EndAttackHit()
 	GetWorldTimerManager().ClearTimer(AttackHitTimer);
 	AttackHitCollision->EndHitTrace();
 	AttackHitActors.Reset();
+
+	//스턴 등으로 끊기면 남은 돌진도 멈춤
+	GetCharacterMovement()->RemoveRootMotionSource(LungeRootMotionName);
 
 	//공격이 끝나거나 스턴 등으로 끊기면 대상 쪽으로 돌던 걸 멈춤
 	if (AAIController* AIController = GetController<AAIController>())
