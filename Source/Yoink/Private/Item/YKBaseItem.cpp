@@ -112,6 +112,11 @@ int32 AYKBaseItem::GetCurrentItemValue() const
 	return ItemValue;
 }
 
+float AYKBaseItem::GetPickupSeconds() const
+{
+	return ItemTime;
+}
+
 void AYKBaseItem::InitializeItemData()
 {
 	if (!ItemDataTable)
@@ -150,6 +155,7 @@ void AYKBaseItem::InitializeItemData()
 	ItemName = Data->ItemName;
 	ItemValue = Data->ItemValue;
 	ItemWeight = Data->ItemWeight;
+	ItemTime = Data->ItemGetTime;
 
 	UE_LOG(LogTemp, Log,
 		TEXT("Item Data Loaded: %s / Value: %d / Weight: %d"),

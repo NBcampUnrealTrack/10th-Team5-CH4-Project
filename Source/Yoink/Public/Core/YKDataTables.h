@@ -129,13 +129,13 @@ public:
 
     // 아이템 줍는시간
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
-    int32 ItemGetTime = 0;
+    float ItemGetTime = 0.0f;
     
     // 무기 종류
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     EYKWeaponType WeaponType = EYKWeaponType::None;
 
-    // 무기 공격력
+    // 무기 공격력(없어도됨 추후에 스턴시간으로 바뀌어도 괜찮을듯)
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     int32 WeaponDamage = 0;
 
