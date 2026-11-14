@@ -31,6 +31,8 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
 	//시험용 값임. 플레이어보다 절반 빨리 풀림
 	StatusEffectComponent->StatusDurationMultiplier = 0.5f;
+	//플레이어 무기에 맞아도 날아가지 않고 그 자리에서 쓰러짐
+	StatusEffectComponent->bCanBeLaunched = false;
 
 	//플레이어 근접 무기와 같은 판정 박스를 씀. 콜리전 설정은 컴포넌트가 맡음
 	AttackHitCollision = CreateDefaultSubobject<UYKMeleeHitBoxComponent>(TEXT("AttackHitCollision"));
@@ -117,6 +119,9 @@ void AYKAIPoliceCharacter::HandleStatusChanged(EYKStatusEffect NewStatus)
 	//휘두르던 중에 맞으면 남은 판정을 끊고, 풀린 뒤 공격 Task가 바로 끝나게 함
 	EndAttackHit();
 	AttackAnimationEndTime = 0.0f;
+
+	//행동 트리가 멈추면 주변 살피기 Task가 끝을 알리지 못해서 여기서 꺼 둠
+	SetLookingAround(false);
 
 	AIController->StopMovement();
 	BrainComponent->PauseLogic(TEXT("Status applied"));

@@ -23,6 +23,9 @@ void AYKBaseWeapon::RefreshPawnCollision()
     //손에서 막 떨어진 무기가 캐릭터 캡슐과 겹쳐 튕기지 않게 낙하 중에도 통과시킴
     const bool bPassPawn = GetAttachParentActor() != nullptr || ItemMesh->IsSimulatingPhysics();
     ItemMesh->SetCollisionResponseToChannel(ECC_Pawn, bPassPawn ? ECR_Ignore : ECR_Block);
+
+    //들고 휘두르는 무기 메시가 래그돌로 쓰러진 몸을 물리적으로 밀어내지 않게 함. 맞는 판정은 판정 박스가 따로 맡음
+    ItemMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, GetAttachParentActor() ? ECR_Ignore : ECR_Block);
 }
 
 void AYKBaseWeapon::OnRep_AttachmentReplication()

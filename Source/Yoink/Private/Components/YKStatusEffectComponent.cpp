@@ -2,10 +2,12 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -55,7 +57,8 @@ void UYKStatusEffectComponent::ApplyRagdoll(const FVector& HitDirection, float D
 		return;
 	}
 
-	const float LaunchSpeed = Damage * Row->LaunchSpeedPerDamage;
+	//날아가지 않는 대상은 시작 속도를 0으로 둬서 그 자리에서 쓰러짐
+	const float LaunchSpeed = bCanBeLaunched ? Damage * Row->LaunchSpeedPerDamage : 0.0f;
 	RagdollVelocity = HitDirection.GetSafeNormal2D() * LaunchSpeed + FVector::UpVector * LaunchSpeed * Row->LaunchUpRatio;
 	ApplyStatus(EYKStatusEffect::Ragdoll);
 }
@@ -91,6 +94,27 @@ void UYKStatusEffectComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		if (SweepHit.bBlockingHit && GetWorld()->FindTeleportSpot(GetOwner(), FreeLocation, GetOwner()->GetActorRotation()))
 		{
 			GetOwner()->SetActorLocation(FreeLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+
+		//확인용 로그임. 제자리 래그돌이 위로 뜨는 원인을 찾은 뒤 지움. 10프레임마다 위치·속도와 몸을 막고 있는 대상을 남김
+		if (GFrameCounter % 10 == 0)
+		{
+			USkeletalMeshComponent* Mesh = Character->GetMesh();
+			UE_LOG(LogTemp, Log, TEXT("[Ragdoll][Tick] %s Authority=%d Mesh=%s Velocity=%s Capsule=%s SweepBlock=%s"),
+				*Character->GetName(), Character->HasAuthority() ? 1 : 0, *Mesh->GetComponentLocation().ToString(),
+				*Mesh->GetPhysicsLinearVelocity().ToString(), *Character->GetActorLocation().ToString(),
+				SweepHit.bBlockingHit ? *GetNameSafe(SweepHit.GetComponent()) : TEXT("none"));
+
+			TArray<FOverlapResult> Overlaps;
+			GetWorld()->ComponentOverlapMulti(Overlaps, Mesh, Mesh->GetComponentLocation(), Mesh->GetComponentQuat());
+			for (const FOverlapResult& Overlap : Overlaps)
+			{
+				if (Overlap.bBlockingHit)
+				{
+					UE_LOG(LogTemp, Log, TEXT("[Ragdoll][Tick] %s blocked by %s (%s)"),
+						*Character->GetName(), *GetNameSafe(Overlap.GetComponent()), *GetNameSafe(Overlap.GetActor()));
+				}
+			}
 		}
 	}
 }
@@ -152,8 +176,27 @@ void UYKStatusEffectComponent::EnterRagdoll()
 	Mesh->SetCollisionProfileName(TEXT("Ragdoll"));
 	//캡슐을 옮겨도 메시가 끌려가지 않게 분리함
 	Mesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	//손전등·곤봉처럼 메시에 붙은 부품이 래그돌 몸과 겹쳐 있으면 서로 밀어내서 속도가 0이어도 날아감
+	//같은 액터의 부품은 래그돌 몸을 무시하게 함. 남이 든 아이템은 건드리지 않음
+	TArray<USceneComponent*> AttachedChildren;
+	Mesh->GetChildrenComponents(true, AttachedChildren);
+	for (USceneComponent* Child : AttachedChildren)
+	{
+		UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Child);
+		if (Primitive && Primitive->GetOwner() == Character)
+		{
+			Primitive->SetCollisionResponseToChannel(Mesh->GetCollisionObjectType(), ECR_Ignore);
+		}
+	}
+
 	Mesh->SetSimulatePhysics(true);
 	Mesh->SetAllPhysicsLinearVelocity(RagdollVelocity);
+
+	//확인용 로그임. 물리 에셋과 메시 크기, 중력 설정을 남김
+	UE_LOG(LogTemp, Log, TEXT("[Ragdoll][Enter] %s Authority=%d PhysicsAsset=%s Bodies=%d Scale=%s Gravity=%d Mesh=%s Capsule=%s"),
+		*Character->GetName(), Character->HasAuthority() ? 1 : 0, *GetNameSafe(Mesh->GetPhysicsAsset()), Mesh->Bodies.Num(),
+		*Mesh->GetComponentScale().ToString(), Mesh->IsGravityEnabled() ? 1 : 0,
+		*Mesh->GetComponentLocation().ToString(), *Character->GetActorLocation().ToString());
 	SetComponentTickEnabled(true);
 }
 

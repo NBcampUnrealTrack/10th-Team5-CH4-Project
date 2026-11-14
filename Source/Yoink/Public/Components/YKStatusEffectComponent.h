@@ -21,7 +21,7 @@ public:
 	//서버에서 호출함. 이미 상태이상이면 무시함. 지속시간은 DT_YKStatusEffect에서 읽음. 래그돌은 ApplyRagdoll을 씀
 	void ApplyStatus(EYKStatusEffect NewStatus);
 
-	//서버에서 호출함. Damage가 클수록 멀리 날아감
+	//서버에서 호출함. Damage가 클수록 멀리 날아감. bCanBeLaunched가 꺼져 있으면 그 자리에서 쓰러짐
 	void ApplyRagdoll(const FVector& HitDirection, float Damage);
 
 	EYKStatusEffect GetCurrentStatus() const { return CurrentStatus; }
@@ -33,6 +33,10 @@ public:
 	//상태이상 지속시간에 곱함. 경찰처럼 더 빨리 풀려야 하는 대상은 1보다 작게 둠
 	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
 	float StatusDurationMultiplier = 1.0f;
+
+	//끄면 래그돌에 걸려도 날아가지 않고 그 자리에서 쓰러짐. 경찰처럼 맞아도 제자리에 있어야 하는 대상은 끔
+	UPROPERTY(EditDefaultsOnly, Category = "Status Effect")
+	bool bCanBeLaunched = true;
 
 private:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
