@@ -185,11 +185,11 @@ private:
 	TArray<FName> CarrySocketNames = { TEXT("Carry_Head"), TEXT("Carry_Left"), TEXT("Carry_Right") };
 
 	//든 일반 아이템 개수별 지상 이동 속도 배율. 1개, 2개, 3개 순이며 무기는 적용하지 않음
-	UPROPERTY(EditDefaultsOnly, Category = "Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	TArray<float> CarrySpeedMultipliers = { 0.75f, 0.6f, 0.45f };
 
 	//먹을 수 있는 아이템을 길게 눌러 먹는 데 걸리는 시간이며 단위는 초임
-	UPROPERTY(EditDefaultsOnly, Category = "Carry", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
 	float UseSeconds = 1.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")

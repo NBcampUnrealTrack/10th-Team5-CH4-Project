@@ -41,18 +41,18 @@ private:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	void UpdateRecoveryTick();
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category = "Stamina", meta = (AllowPrivateAccess = "true", ClampMin = "1.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category = "DataTable|Stamina", meta = (AllowPrivateAccess = "true", ClampMin = "1.0"))
 	float MaxStamina = 100.0f;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Replicated, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
 	float CurrentStamina = 0.0f;
 
 	//소모가 멈추면 대기 없이 적용할 초당 회복량
-	UPROPERTY(EditDefaultsOnly, Category = "Stamina", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Stamina", meta = (ClampMin = "0.0"))
 	float StaminaRecoveryRate = 20.0f;
 
 	//완전히 고갈된 뒤에는 일반 회복량에 이 배율을 적용함
-	UPROPERTY(EditDefaultsOnly, Category = "Stamina", meta = (ClampMin = "1.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Stamina", meta = (ClampMin = "1.0"))
 	float ExhaustedRecoveryMultiplier = 2.0f;
 
 	bool bIsConsumingStamina = false;

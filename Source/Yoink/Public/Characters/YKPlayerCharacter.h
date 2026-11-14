@@ -150,7 +150,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> LightHitAnimation;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation", meta = (ClampMin = "0.1"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Animation", meta = (ClampMin = "0.1"))
 	float MeleePlayRate = 0.8f;
 
 	double NextMeleeAttackTime = 0.0;
@@ -165,7 +165,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged", meta = (ClampMin = "0.01", ClampMax = "0.99"))
 	float RangedFireFraction = 0.4f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged", meta = (ClampMin = "0.1"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Ranged", meta = (ClampMin = "0.1"))
 	float RangedPlayRate = 1.f;
 
 	FTimerHandle RangedFireTimer;
