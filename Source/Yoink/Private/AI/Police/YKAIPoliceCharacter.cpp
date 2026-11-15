@@ -36,7 +36,7 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 
 	//플레이어 근접 무기와 같은 판정 박스를 씀. 콜리전 설정은 컴포넌트가 맡음
 	AttackHitCollision = CreateDefaultSubobject<UYKMeleeHitBoxComponent>(TEXT("AttackHitCollision"));
-	AttackHitCollision->SetupAttachment(GetMesh(), TEXT("LeftHand"));
+	AttackHitCollision->SetupAttachment(GetMesh(), TEXT("hand_l"));
 	AttackHitCollision->SetBoxExtent(FVector(12.0f, 12.0f, 12.0f));
 
 	//플레이어처럼 화면 없는 데디 서버에서도 뼈를 갱신해야 판정 박스가 주먹을 따라감

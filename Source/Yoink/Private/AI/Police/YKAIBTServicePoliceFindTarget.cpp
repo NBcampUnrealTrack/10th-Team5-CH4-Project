@@ -69,12 +69,4 @@ void UYKAIBTServicePoliceFindTarget::TickNode(UBehaviorTreeComponent& OwnerComp,
 	{
 		OwnerComp.RestartTree();
 	}
-
-	//확인용 로그임. 시작 직후 인식이 늦는 게 감지 쪽인지 행동 트리 쪽인지 가린 뒤 지움. 대상이 바뀔 때만 남김
-	if (NewTarget != CurrentTarget)
-	{
-		UE_LOG(LogTemp, Log, TEXT("[PoliceTarget] %s Target=%s Seen=%d Distance=%.0f"),
-			*ControlledPawn->GetName(), *GetNameSafe(NewTarget), SeenActors.Contains(NewTarget) ? 1 : 0,
-			NewTarget ? FVector::Dist(ControlledPawn->GetActorLocation(), NewTarget->GetActorLocation()) : 0.0f);
-	}
 }

@@ -8,6 +8,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/DataTable.h"
 #include "Net/UnrealNetwork.h"
+#include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 
 //판정 범위를 그릴지 정함. 평소에는 꺼 두고 확인할 때 콘솔에서 yk.Weapon.Debug 1로 켬
@@ -144,7 +145,8 @@ bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
 {
     UYKStatusEffectComponent* StatusEffectComponent = HitActor ? HitActor->FindComponentByClass<UYKStatusEffectComponent>() : nullptr;
-    if (!StatusEffectComponent)
+    //이미 상태이상에 걸린 대상은 효과가 다시 걸리지 않아서 맞힌 것으로 세지 않음. 내구도도 닳지 않음
+    if (!StatusEffectComponent || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
     {
         return false;
     }
@@ -203,6 +205,15 @@ void AYKBaseWeapon::MC_DrawAttackDebug_Implementation(FVector Start, FVector End
         DrawDebugCapsule(GetWorld(), Center, HalfHeight, Radius, FRotationMatrix::MakeFromZ(End - Start).ToQuat(), Color, false, 2.0f);
     }
 #endif
+}
+
+void AYKBaseWeapon::MC_PlayHitParticle_Implementation(FVector_NetQuantize Location)
+{
+    //데디 서버는 화면이 없어서 띄우지 않음
+    if (HitParticle && GetNetMode() != NM_DedicatedServer)
+    {
+        UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, HitParticle, Location);
+    }
 }
 
 int32 AYKBaseWeapon::CalculateCurrentItemValue() const

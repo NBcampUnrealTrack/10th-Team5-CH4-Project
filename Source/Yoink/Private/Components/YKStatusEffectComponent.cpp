@@ -6,7 +6,8 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
-#include "PhysicsEngine/PhysicsAsset.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -83,7 +84,15 @@ void UYKStatusEffectComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const ACharacter* Character = GetOwner<ACharacter>();
 	if (Character)
 	{
-		const FVector CapsuleLocation = Character->GetMesh()->GetComponentLocation() + FVector::UpVector * Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		//래그돌 중 메시 위치는 골반 몸을 따라가서 바닥보다 높음. 그대로 쓰면 일어날 때 공중에서 떨어짐
+		//메시 아래로 바닥을 찾아 캡슐을 바닥 위에 세움. 바닥이 없으면 공중이라 메시 위치를 그대로 씀
+		const float HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const FVector MeshLocation = Character->GetMesh()->GetComponentLocation();
+		FCollisionQueryParams FloorParams;
+		FloorParams.AddIgnoredActor(GetOwner());
+		FHitResult FloorHit;
+		const bool bFoundFloor = GetWorld()->LineTraceSingleByChannel(FloorHit, MeshLocation, MeshLocation - FVector::UpVector * HalfHeight * 2.0f, ECC_Visibility, FloorParams);
+		const FVector CapsuleLocation = (bFoundFloor ? FloorHit.Location : MeshLocation) + FVector::UpVector * HalfHeight;
 		//벽 안으로 들어가지 않게 충돌을 검사하며 옮김
 		FHitResult SweepHit;
 		GetOwner()->SetActorLocation(CapsuleLocation, true, &SweepHit);
@@ -93,16 +102,6 @@ void UYKStatusEffectComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		if (SweepHit.bBlockingHit && GetWorld()->FindTeleportSpot(GetOwner(), FreeLocation, GetOwner()->GetActorRotation()))
 		{
 			GetOwner()->SetActorLocation(FreeLocation, false, nullptr, ETeleportType::TeleportPhysics);
-		}
-
-		//확인용 로그임. 제자리 래그돌이 위로 뜨지 않는지 확인한 뒤 지움. 10프레임마다 위치·속도를 남김
-		if (GFrameCounter % 10 == 0)
-		{
-			USkeletalMeshComponent* Mesh = Character->GetMesh();
-			UE_LOG(LogTemp, Log, TEXT("[Ragdoll][Tick] %s Authority=%d Mesh=%s UpZ=%.2f Velocity=%s Capsule=%s SweepBlock=%s"),
-				*Character->GetName(), Character->HasAuthority() ? 1 : 0, *Mesh->GetComponentLocation().ToString(), Mesh->GetUpVector().Z,
-				*Mesh->GetPhysicsLinearVelocity().ToString(), *Character->GetActorLocation().ToString(),
-				SweepHit.bBlockingHit ? *GetNameSafe(SweepHit.GetComponent()) : TEXT("none"));
 		}
 	}
 }
@@ -148,7 +147,37 @@ void UYKStatusEffectComponent::HandleStatusChanged(EYKStatusEffect PreviousStatu
 		EnterRagdoll();
 	}
 
+	RefreshStatusParticle();
+
 	OnStatusChanged.Broadcast(CurrentStatus);
+}
+
+void UYKStatusEffectComponent::RefreshStatusParticle()
+{
+	//이전 상태 파티클은 남은 입자가 자연스럽게 사라지게 끄기만 함. 다 사라지면 자동으로 지워짐
+	if (StatusParticle)
+	{
+		StatusParticle->Deactivate();
+		StatusParticle = nullptr;
+	}
+
+	//데디 서버는 화면이 없어서 띄우지 않음. 회복 상태(None)는 표에 행이 없어서 찾지 않음
+	if (GetNetMode() == NM_DedicatedServer || CurrentStatus == EYKStatusEffect::None)
+	{
+		return;
+	}
+
+	const FYKStatusEffectRow* Row = FindStatusRow(CurrentStatus);
+	if (!Row || !Row->Particle)
+	{
+		return;
+	}
+
+	//캡슐 꼭대기에 붙임. 래그돌 중에도 캡슐이 메시를 따라가서 같이 움직임
+	const ACharacter* Character = GetOwner<ACharacter>();
+	const FVector HeadOffset = FVector::UpVector * Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	StatusParticle = UNiagaraFunctionLibrary::SpawnSystemAttached(Row->Particle, Character->GetRootComponent(), NAME_None,
+		HeadOffset, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 }
 
 void UYKStatusEffectComponent::EnterRagdoll()
@@ -179,12 +208,6 @@ void UYKStatusEffectComponent::EnterRagdoll()
 
 	Mesh->SetSimulatePhysics(true);
 	Mesh->SetAllPhysicsLinearVelocity(RagdollVelocity);
-
-	//확인용 로그임. 물리 에셋과 메시 크기, 중력 설정을 남김
-	UE_LOG(LogTemp, Log, TEXT("[Ragdoll][Enter] %s Authority=%d PhysicsAsset=%s Bodies=%d Scale=%s Gravity=%d Mesh=%s Capsule=%s"),
-		*Character->GetName(), Character->HasAuthority() ? 1 : 0, *GetNameSafe(Mesh->GetPhysicsAsset()), Mesh->Bodies.Num(),
-		*Mesh->GetComponentScale().ToString(), Mesh->IsGravityEnabled() ? 1 : 0,
-		*Mesh->GetComponentLocation().ToString(), *Character->GetActorLocation().ToString());
 	SetComponentTickEnabled(true);
 }
 

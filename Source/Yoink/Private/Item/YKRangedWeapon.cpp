@@ -51,6 +51,8 @@ void AYKRangedWeapon::Fire()
 
     if (bHit && ApplyHitEffect(Hit.GetActor(), Direction))
     {
+        //내구도가 다 닳으면 바로 없어져서 파티클을 먼저 보냄
+        MC_PlayHitParticle(Hit.ImpactPoint);
         ConsumeHitDurability();
     }
 }

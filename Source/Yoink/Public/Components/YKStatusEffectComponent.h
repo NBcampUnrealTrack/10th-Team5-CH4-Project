@@ -6,6 +6,7 @@
 #include "YKStatusEffectComponent.generated.h"
 
 class UDataTable;
+class UNiagaraComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FYKOnStatusChanged, EYKStatusEffect, NewStatus);
 
@@ -50,6 +51,9 @@ private:
 	void ExitRagdoll();
 	void ClearStatus();
 
+	//이전 상태 파티클을 끄고 지금 상태 파티클을 띄움. 서버·클라이언트가 각자 상태가 바뀔 때 부름
+	void RefreshStatusParticle();
+
 	//상태 이름과 같은 행을 찾음. 없으면 경고를 남기고 nullptr을 돌려줌
 	const FYKStatusEffectRow* FindStatusRow(EYKStatusEffect Status) const;
 
@@ -68,4 +72,8 @@ private:
 	FName MeshCollisionProfile;
 
 	FTimerHandle RecoverTimer;
+
+	//지금 띄워 둔 상태이상 파티클임. 회복하면 끔
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> StatusParticle;
 };

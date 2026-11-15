@@ -102,15 +102,23 @@ void AYKMeleeWeapon::OnHitCollisionHit(AActor* OtherActor)
         return;
     }
 
+    //효과가 걸린 대상만 맞힌 것으로 셈. 이미 쓰러진 대상을 먼저 스쳐도 이번 휘두르기의 내구도 소모가 건너뛰어지지 않음
+    if (!ApplyHitEffect(OtherActor, Wielder->GetActorForwardVector()))
+    {
+        return;
+    }
+
     //내구도는 공격 한 번당 깎는 값이라 한 번 휘두를 때 처음 맞힌 대상에서만 깎음
     const bool bFirstHit = HitActors.IsEmpty();
     HitActors.Add(OtherActor);
 
     //칼날이 서버에서 닿은 대상을 든 사람에서 이어 보여 줌
     MC_DrawAttackDebug(Start, OtherActor->GetActorLocation(), 0.0f, true);
+    //겹침 판정이라 맞은 점이 없어서 대상 중심에 띄움
+    MC_PlayHitParticle(OtherActor->GetActorLocation());
 
     //부수는 건 휘두르기가 끝난 뒤 FinishSwing에서 함
-    if (ApplyHitEffect(OtherActor, Wielder->GetActorForwardVector()) && bFirstHit)
+    if (bFirstHit)
     {
         ConsumeHitDurability();
     }
