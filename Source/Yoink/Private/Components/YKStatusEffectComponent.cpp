@@ -6,7 +6,10 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 UYKStatusEffectComponent::UYKStatusEffectComponent()
 {
@@ -14,25 +17,63 @@ UYKStatusEffectComponent::UYKStatusEffectComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 	SetIsReplicatedByDefault(true);
+
+	//플레이어·경찰 BP마다 따로 넣지 않게 기본 표를 연결해 둠
+	static ConstructorHelpers::FObjectFinder<UDataTable> TableFinder(
+		TEXT("/Game/AYoink/Core/Data/DT_YKStatusEffect.DT_YKStatusEffect"));
+	if (TableFinder.Succeeded())
+	{
+		StatusEffectTable = TableFinder.Object;
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("[StatusEffect] DT_YKStatusEffect could not be loaded."));
+	}
 }
 
-void UYKStatusEffectComponent::ApplyStatus(EYKStatusEffect NewStatus, float Duration)
+void UYKStatusEffectComponent::ApplyStatus(EYKStatusEffect NewStatus)
 {
 	if (!GetOwner()->HasAuthority() || NewStatus == EYKStatusEffect::None || CurrentStatus != EYKStatusEffect::None)
 	{
 		return;
 	}
 
+	const FYKStatusEffectRow* Row = FindStatusRow(NewStatus);
+	if (!Row)
+	{
+		return;
+	}
+
 	CurrentStatus = NewStatus;
 	HandleStatusChanged(EYKStatusEffect::None);
-	GetWorld()->GetTimerManager().SetTimer(RecoverTimer, this, &UYKStatusEffectComponent::ClearStatus, Duration * StatusDurationMultiplier);
+	GetWorld()->GetTimerManager().SetTimer(RecoverTimer, this, &UYKStatusEffectComponent::ClearStatus, Row->Duration * StatusDurationMultiplier);
 }
 
 void UYKStatusEffectComponent::ApplyRagdoll(const FVector& HitDirection, float Damage)
 {
-	const float LaunchSpeed = Damage * LaunchSpeedPerDamage;
-	RagdollVelocity = HitDirection.GetSafeNormal2D() * LaunchSpeed + FVector::UpVector * LaunchSpeed * LaunchUpRatio;
-	ApplyStatus(EYKStatusEffect::Ragdoll, RagdollRecoverTime);
+	const FYKStatusEffectRow* Row = FindStatusRow(EYKStatusEffect::Ragdoll);
+	if (!Row)
+	{
+		return;
+	}
+
+	//날아가지 않는 대상은 시작 속도를 0으로 둬서 그 자리에서 쓰러짐
+	const float LaunchSpeed = bCanBeLaunched ? Damage * Row->LaunchSpeedPerDamage : 0.0f;
+	RagdollVelocity = HitDirection.GetSafeNormal2D() * LaunchSpeed + FVector::UpVector * LaunchSpeed * Row->LaunchUpRatio;
+	ApplyStatus(EYKStatusEffect::Ragdoll);
+}
+
+const FYKStatusEffectRow* UYKStatusEffectComponent::FindStatusRow(EYKStatusEffect Status) const
+{
+	if (!StatusEffectTable)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[StatusEffect] %s has no StatusEffectTable."), *GetNameSafe(GetOwner()));
+		return nullptr;
+	}
+
+	//행 이름을 enum 이름과 맞춰 두어 상태를 추가해도 코드 수정 없이 행만 넣으면 됨
+	const FName RowName(StaticEnum<EYKStatusEffect>()->GetNameStringByValue(static_cast<int64>(Status)));
+	return StatusEffectTable->FindRow<FYKStatusEffectRow>(RowName, TEXT("StatusEffect"));
 }
 
 void UYKStatusEffectComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -43,9 +84,25 @@ void UYKStatusEffectComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const ACharacter* Character = GetOwner<ACharacter>();
 	if (Character)
 	{
-		const FVector CapsuleLocation = Character->GetMesh()->GetComponentLocation() + FVector::UpVector * Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		//래그돌 중 메시 위치는 골반 몸을 따라가서 바닥보다 높음. 그대로 쓰면 일어날 때 공중에서 떨어짐
+		//메시 아래로 바닥을 찾아 캡슐을 바닥 위에 세움. 바닥이 없으면 공중이라 메시 위치를 그대로 씀
+		const float HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const FVector MeshLocation = Character->GetMesh()->GetComponentLocation();
+		FCollisionQueryParams FloorParams;
+		FloorParams.AddIgnoredActor(GetOwner());
+		FHitResult FloorHit;
+		const bool bFoundFloor = GetWorld()->LineTraceSingleByChannel(FloorHit, MeshLocation, MeshLocation - FVector::UpVector * HalfHeight * 2.0f, ECC_Visibility, FloorParams);
+		const FVector CapsuleLocation = (bFoundFloor ? FloorHit.Location : MeshLocation) + FVector::UpVector * HalfHeight;
 		//벽 안으로 들어가지 않게 충돌을 검사하며 옮김
-		GetOwner()->SetActorLocation(CapsuleLocation, true);
+		FHitResult SweepHit;
+		GetOwner()->SetActorLocation(CapsuleLocation, true, &SweepHit);
+
+		//창틀 같은 모서리에 걸리면 계속 막혀서 캡슐이 맞은 자리에 남음. 메시 근처의 빈 자리를 찾아 바로 옮김
+		FVector FreeLocation = CapsuleLocation;
+		if (SweepHit.bBlockingHit && GetWorld()->FindTeleportSpot(GetOwner(), FreeLocation, GetOwner()->GetActorRotation()))
+		{
+			GetOwner()->SetActorLocation(FreeLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		}
 	}
 }
 
@@ -90,7 +147,37 @@ void UYKStatusEffectComponent::HandleStatusChanged(EYKStatusEffect PreviousStatu
 		EnterRagdoll();
 	}
 
+	RefreshStatusParticle();
+
 	OnStatusChanged.Broadcast(CurrentStatus);
+}
+
+void UYKStatusEffectComponent::RefreshStatusParticle()
+{
+	//이전 상태 파티클은 남은 입자가 자연스럽게 사라지게 끄기만 함. 다 사라지면 자동으로 지워짐
+	if (StatusParticle)
+	{
+		StatusParticle->Deactivate();
+		StatusParticle = nullptr;
+	}
+
+	//데디 서버는 화면이 없어서 띄우지 않음. 회복 상태(None)는 표에 행이 없어서 찾지 않음
+	if (GetNetMode() == NM_DedicatedServer || CurrentStatus == EYKStatusEffect::None)
+	{
+		return;
+	}
+
+	const FYKStatusEffectRow* Row = FindStatusRow(CurrentStatus);
+	if (!Row || !Row->Particle)
+	{
+		return;
+	}
+
+	//캡슐 꼭대기에 붙임. 래그돌 중에도 캡슐이 메시를 따라가서 같이 움직임
+	const ACharacter* Character = GetOwner<ACharacter>();
+	const FVector HeadOffset = FVector::UpVector * Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	StatusParticle = UNiagaraFunctionLibrary::SpawnSystemAttached(Row->Particle, Character->GetRootComponent(), NAME_None,
+		HeadOffset, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 }
 
 void UYKStatusEffectComponent::EnterRagdoll()
@@ -106,6 +193,19 @@ void UYKStatusEffectComponent::EnterRagdoll()
 	Mesh->SetCollisionProfileName(TEXT("Ragdoll"));
 	//캡슐을 옮겨도 메시가 끌려가지 않게 분리함
 	Mesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	//손전등·곤봉처럼 메시에 붙은 부품이 래그돌 몸과 겹쳐 있으면 서로 밀어내서 속도가 0이어도 날아감
+	//같은 액터의 부품은 래그돌 몸을 무시하게 함. 남이 든 아이템은 건드리지 않음
+	TArray<USceneComponent*> AttachedChildren;
+	Mesh->GetChildrenComponents(true, AttachedChildren);
+	for (USceneComponent* Child : AttachedChildren)
+	{
+		UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Child);
+		if (Primitive && Primitive->GetOwner() == Character)
+		{
+			Primitive->SetCollisionResponseToChannel(Mesh->GetCollisionObjectType(), ECR_Ignore);
+		}
+	}
+
 	Mesh->SetSimulatePhysics(true);
 	Mesh->SetAllPhysicsLinearVelocity(RagdollVelocity);
 	SetComponentTickEnabled(true);

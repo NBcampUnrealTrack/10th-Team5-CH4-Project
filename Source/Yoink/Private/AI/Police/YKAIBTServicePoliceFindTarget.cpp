@@ -13,6 +13,10 @@ UYKAIBTServicePoliceFindTarget::UYKAIBTServicePoliceFindTarget(const FObjectInit
 	NodeName = TEXT("대상 찾기");
 	BlackboardKey.AddObjectFilter(this, GET_MEMBER_NAME_CHECKED(UYKAIBTServicePoliceFindTarget, BlackboardKey), AActor::StaticClass());
 	BlackboardKey.SelectedKeyName = TEXT("TargetActor");
+
+	//시험용 값임. 기본 0.5초면 거리 감지 300cm를 걷는 속도로 지나가는 시간과 같아서 늦게 잡힘. 단위는 초임
+	Interval = 0.1f;
+	RandomDeviation = 0.0f;
 }
 
 uint16 UYKAIBTServicePoliceFindTarget::GetInstanceMemorySize() const
@@ -58,4 +62,11 @@ void UYKAIBTServicePoliceFindTarget::TickNode(UBehaviorTreeComponent& OwnerComp,
 	Memory->HiddenTime = 0.0f;
 	AActor* NewTarget = PoliceController->FindNearestDetectedPlayer();
 	BlackboardComponent->SetValueAsObject(BlackboardKey.SelectedKeyName, NewTarget);
+
+	//대상이 없다가 새로 잡히면 하던 순찰 이동·주변 살피기를 끊고 루트부터 다시 골라 바로 추격함
+	//트리의 데코레이터 중단 설정에 기대지 않고 여기서 보장함
+	if (!CurrentTarget && NewTarget)
+	{
+		OwnerComp.RestartTree();
+	}
 }

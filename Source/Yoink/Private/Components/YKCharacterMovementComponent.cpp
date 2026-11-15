@@ -1,10 +1,21 @@
 #include "Components/YKCharacterMovementComponent.h"
 
+#include "Components/YKCarryComponent.h"
 #include "Components/YKStaminaComponent.h"
 #include "GameFramework/Character.h"
+#include "Item/YKBaseItem.h"
 #include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
+#include "UObject/CoreNet.h"
 
-//달리기 입력을 이동 기록에 보존해 서버 전달과 보정 후 재실행에 사용함
+DEFINE_LOG_CATEGORY_STATIC(LogYKLedgeGrab, Log, All);
+
+namespace
+{
+	constexpr double LedgeInputDeadZone = 0.1;
+}
+
+//달리기·벽점프·손 놓기 입력과 등반 상태를 이동 기록에 보존함
 class FYKSavedMove : public FSavedMove_Character
 {
 public:
@@ -12,18 +23,28 @@ public:
 	{
 		FSavedMove_Character::Clear();
 		bSavedWantsToSprint = false;
+		bSavedWallJump = false;
+		bSavedLedgeRelease = false;
+		bSavedClimbing = false;
+		bSavedTurning = false;
+		SavedSupport.Reset();
 	}
 
 	virtual uint8 GetCompressedFlags() const override
 	{
-		return FSavedMove_Character::GetCompressedFlags() | (bSavedWantsToSprint ? FLAG_Custom_0 : 0);
+		return FSavedMove_Character::GetCompressedFlags() | (bSavedWantsToSprint ? FLAG_Custom_0 : 0)
+			| (bSavedWallJump ? FLAG_Custom_1 : 0) | (bSavedLedgeRelease ? FLAG_Custom_2 : 0);
 	}
 
 	virtual bool CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const override
 	{
 		//누르기/떼기 경계의 이동을 합치면 입력 전환 시점이 사라지므로 분리함
 		const FYKSavedMove* OtherMove = static_cast<const FYKSavedMove*>(NewMove.Get());
-		return bSavedWantsToSprint == OtherMove->bSavedWantsToSprint
+		return bSavedLedgeRelease == OtherMove->bSavedLedgeRelease
+			&& !bSavedTurning && !OtherMove->bSavedTurning
+			&& !bSavedClimbing && !OtherMove->bSavedClimbing
+			&& !bSavedWallJump && !OtherMove->bSavedWallJump
+			&& bSavedWantsToSprint == OtherMove->bSavedWantsToSprint
 			&& FSavedMove_Character::CanCombineWith(NewMove, InCharacter, MaxDelta);
 	}
 
@@ -32,6 +53,22 @@ public:
 		FSavedMove_Character::SetMoveFor(Character, InDeltaTime, NewAcceleration, ClientData);
 		const UYKCharacterMovementComponent* Movement = CastChecked<UYKCharacterMovementComponent>(Character->GetCharacterMovement());
 		bSavedWantsToSprint = Movement->IsSprintRequested();
+		bSavedWallJump = Movement->bWallJumpRequested;
+		bSavedLedgeRelease = Movement->bWantsLedgeRelease;
+		bSavedClimbing = Movement->IsLedgeClimbing();
+		bSavedTurning = Movement->MovementMode == MOVE_Custom && Movement->CustomMovementMode == UYKCharacterMovementComponent::LedgeCornerMode;
+		if (bSavedTurning)
+		{
+			SavedCornerElapsed = Movement->CornerElapsed;
+			SavedCornerTravel = Movement->CornerTravel;
+		}
+		if (bSavedClimbing)
+		{
+			SavedStart = Movement->ClimbStart;
+			SavedEnd = Movement->ClimbEnd;
+			SavedElapsed = Movement->ClimbElapsed;
+			SavedSupport = Movement->ClimbSupport;
+		}
 	}
 
 	virtual void PrepMoveFor(ACharacter* Character) override
@@ -39,10 +76,35 @@ public:
 		FSavedMove_Character::PrepMoveFor(Character);
 		UYKCharacterMovementComponent* Movement = CastChecked<UYKCharacterMovementComponent>(Character->GetCharacterMovement());
 		Movement->SetSprintRequested(bSavedWantsToSprint);
+		Movement->bWallJumpRequested = bSavedWallJump;
+		Movement->bWantsLedgeRelease = bSavedLedgeRelease;
+		//서버 보정 뒤에도 해당 이동이 시작된 시점의 등반 경로와 진행 시간을 사용함
+		if (bSavedTurning && Movement->MovementMode == MOVE_Custom && Movement->CustomMovementMode == UYKCharacterMovementComponent::LedgeCornerMode)
+		{
+			Movement->CornerElapsed = SavedCornerElapsed;
+			Movement->CornerTravel = SavedCornerTravel;
+		}
+		if (bSavedClimbing && Movement->IsLedgeClimbing())
+		{
+			Movement->ClimbStart = SavedStart;
+			Movement->ClimbEnd = SavedEnd;
+			Movement->ClimbElapsed = SavedElapsed;
+			Movement->ClimbSupport = SavedSupport;
+		}
 	}
 
 private:
 	bool bSavedWantsToSprint = false;
+	bool bSavedWallJump = false;
+	bool bSavedLedgeRelease = false;
+	bool bSavedClimbing = false;
+	bool bSavedTurning = false;
+	float SavedCornerElapsed = 0.0f;
+	float SavedCornerTravel = 0.0f;
+	FVector SavedStart = FVector::ZeroVector;
+	FVector SavedEnd = FVector::ZeroVector;
+	float SavedElapsed = 0.0f;
+	TWeakObjectPtr<UPrimitiveComponent> SavedSupport;
 };
 
 class FYKNetworkPredictionDataClient : public FNetworkPredictionData_Client_Character
@@ -59,9 +121,62 @@ public:
 	}
 };
 
+void FYKMoveResponseData::ServerFillResponseData(const UCharacterMovementComponent& CharacterMovement, const FClientAdjustment& PendingAdjustment)
+{
+	FCharacterMoveResponseDataContainer::ServerFillResponseData(CharacterMovement, PendingAdjustment);
+	const UYKCharacterMovementComponent& Movement = static_cast<const UYKCharacterMovementComponent&>(CharacterMovement);
+	//보정 시점에 서버가 진행 중인 경로와 경과 시간을 그대로 전달함
+	bHasClimbPath = IsCorrection() && Movement.IsLedgeClimbing();
+	if (bHasClimbPath)
+	{
+		ClimbStart = Movement.ClimbStart;
+		ClimbEnd = Movement.ClimbEnd;
+		ClimbElapsed = Movement.ClimbElapsed;
+		ClimbSupport = Movement.ClimbSupport;
+	}
+}
+
+bool FYKMoveResponseData::Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap)
+{
+	bool bSuccess = FCharacterMoveResponseDataContainer::Serialize(CharacterMovement, Ar, PackageMap);
+	if (!IsCorrection())
+	{
+		if (Ar.IsLoading())
+		{
+			bHasClimbPath = false;
+		}
+		return bSuccess;
+	}
+
+	Ar.SerializeBits(&bHasClimbPath, 1);
+	if (bHasClimbPath)
+	{
+		//등반 중 보정에서만 보내므로 양자화하지 않고 원래 정밀도로 보냄
+		Ar << ClimbStart;
+		Ar << ClimbEnd;
+		Ar << ClimbElapsed;
+		//레벨에 배치된 발판은 이름으로 찾을 수 있다. 찾지 못하면 비워 두고 등반을 낙하로 끝냄
+		UObject* Support = ClimbSupport.Get();
+		if (PackageMap)
+		{
+			PackageMap->SerializeObject(Ar, UPrimitiveComponent::StaticClass(), Support);
+		}
+		if (Ar.IsLoading())
+		{
+			ClimbSupport = Cast<UPrimitiveComponent>(Support);
+		}
+	}
+	return bSuccess && !Ar.IsError();
+}
+
 UYKCharacterMovementComponent::UYKCharacterMovementComponent()
 {
 	SetIsReplicatedByDefault(true);
+	SetMoveResponseDataContainer(YKMoveResponseData);
+	GravityScale = 2.0f;
+	JumpZVelocity = 900.0f;
+	AirControl = 1.0f;
+	FallingLateralFriction = 4.0f;
 }
 
 void UYKCharacterMovementComponent::SetSprintRequested(bool bRequested)
@@ -79,12 +194,52 @@ bool UYKCharacterMovementComponent::IsSprinting() const
 	return bIsSprinting;
 }
 
+void UYKCharacterMovementComponent::ApplyMoveSpeedBuff(float Multiplier, float Duration)
+{
+
+	// 서버에서만 버프를 적용함
+	if (!CharacterOwner || !CharacterOwner->HasAuthority())
+	{
+		return;
+	}
+
+	// 잘못된 입력 방지
+	if (!FMath::IsFinite(Multiplier) ||
+		!FMath::IsFinite(Duration) ||
+		Multiplier <= 1.0f ||
+		Duration <= 0.0f)
+	{
+		return;
+	}
+
+	// 기존 버프 타이머가 있다면 초기화
+	GetWorld()->GetTimerManager().ClearTimer(MoveSpeedBuffTimerHandle);
+
+	// 이동 속도 배율 적용
+	MoveSpeedBuffMultiplier = Multiplier;
+
+	// 지속시간이 끝나면 버프 종료
+	GetWorld()->GetTimerManager().SetTimer(
+		MoveSpeedBuffTimerHandle,
+		this,
+		&UYKCharacterMovementComponent::EndMoveSpeedBuff,
+		Duration,
+		false
+	);
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MoveSpeedBuff] Applied: %.2fx for %.1f seconds"),
+		MoveSpeedBuffMultiplier,
+		Duration);
+}
+
 void UYKCharacterMovementComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
 	SprintSpeedMultiplier = FMath::IsFinite(SprintSpeedMultiplier) ? FMath::Max(1.0f, SprintSpeedMultiplier) : 1.5f;
 	SprintStaminaCostPerSecond = FMath::IsFinite(SprintStaminaCostPerSecond) ? FMath::Max(0.0f, SprintStaminaCostPerSecond) : 100.0f / 4.2f;
+	CarryComponent = GetOwner()->FindComponentByClass<UYKCarryComponent>();
 	StaminaComponent = GetOwner()->FindComponentByClass<UYKStaminaComponent>();
 	if (StaminaComponent)
 	{
@@ -97,11 +252,212 @@ void UYKCharacterMovementComponent::BeginPlay()
 	}
 }
 
+void UYKCharacterMovementComponent::UpdateLedgeInput(const FVector2D& Axes, const FVector& CameraForward, const FVector& CameraRight)
+{
+	const auto InputSign = [](double Axis) { return FMath::Abs(Axis) > LedgeInputDeadZone ? FMath::Sign(Axis) : 0.0; };
+	const FVector2D Signs(InputSign(Axes.X), InputSign(Axes.Y));
+	const FVector2D PreviousSigns = HeldInputSigns;
+	HeldInputSigns = Signs;
+	if (Signs == PreviousSigns)
+	{
+		return;
+	}
+
+	//놓기를 시작한 키를 떼면 다음 턱을 다시 잡을 수 있다.
+	if (FVector2D::DotProduct(Signs, ReleaseInputAxis) <= 0.0)
+	{
+		bWantsLedgeRelease = false;
+	}
+	if (!IsLedgeHanging() || !UpdatedComponent)
+	{
+		return;
+	}
+
+	//벽 바깥 방향에 가장 가까운 화면 방향키를 매달린 뒤 새로 누를 때만 놓는다.
+	const FVector Outward = -UpdatedComponent->GetForwardVector().GetSafeNormal2D();
+	const FVector2D ScreenOutward(FVector::DotProduct(CameraRight, Outward), FVector::DotProduct(CameraForward, Outward));
+	const FVector2D AwayKey = FMath::Abs(ScreenOutward.X) > FMath::Abs(ScreenOutward.Y)
+		? FVector2D(FMath::Sign(ScreenOutward.X), 0.0)
+		: FVector2D(0.0, FMath::Sign(ScreenOutward.Y));
+	if (FVector2D::DotProduct(Signs, AwayKey) > 0.0 && FVector2D::DotProduct(PreviousSigns, AwayKey) <= 0.0
+		&& FVector2D::DotProduct(Axes.GetSafeNormal(), ScreenOutward) > LedgeReleaseMinDot)
+	{
+		ReleaseInputAxis = AwayKey;
+		bWantsLedgeRelease = true;
+	}
+}
+
+void UYKCharacterMovementComponent::RequestWallJump()
+{
+	bWallJumpRequested = IsFalling() || IsLedgeHanging();
+}
+
+FVector UYKCharacterMovementComponent::NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const
+{
+	FVector Result = Super::NewFallVelocity(InitialVelocity, Gravity, DeltaTime);
+	if (IsFalling() && bTouchingInputWall)
+	{
+		Result.Z = FMath::Max(Result.Z, -static_cast<double>(WallSlideSpeed));
+	}
+	return Result;
+}
+
+FVector UYKCharacterMovementComponent::GetAirControl(float DeltaTime, float TickAirControl, const FVector& FallAcceleration)
+{
+	//벽을 향해 계속 입력하면 바깥으로 도약한 뒤 같은 벽으로 돌아올 수 있게 함
+	return Super::GetAirControl(DeltaTime, bNearInputWall ? FMath::Max(TickAirControl, MinAirControlNearWall) : TickAirControl, FallAcceleration);
+}
+
+//이번 이동의 시작 상태와 충돌 결과를 판정과 진단에 함께 사용함
+struct UYKCharacterMovementComponent::FLedgeMove
+{
+	bool bWasHanging;
+	bool bWasFalling;
+	float EntryVelocityZ;
+	FVector Input;
+	FVector ProbeDirection;
+	FHitResult WallHit;
+	FHitResult Top;
+	FName GrabReason;
+};
+
 void UYKCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
 	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+	UpdateWallAndLedgeMovement();
+	UpdateSprintState();
+}
 
-	if (!bWantsToSprint)
+void UYKCharacterMovementComponent::UpdateWallAndLedgeMovement()
+{
+	FLedgeMove Move{};
+	Move.bWasHanging = IsLedgeHanging();
+	Move.bWasFalling = IsFalling();
+	Move.EntryVelocityZ = Velocity.Z;
+	UpdateWallContact(Move);
+	if (Move.bWasHanging)
+	{
+		UpdateHanging(Move);
+	}
+	else
+	{
+		TryWallJumpOrGrab(Move);
+	}
+	LogLedgeGrab(Move);
+	bWallJumpRequested = false;
+}
+
+void UYKCharacterMovementComponent::UpdateWallContact(FLedgeMove& Move)
+{
+	//매달린 뒤의 점프는 턱 오르기 요청이라 운반 중에도 유지함
+	if (bWallJumpRequested && !Move.bWasHanging && CarryComponent && !CarryComponent->AllowsWallJump())
+	{
+		bWallJumpRequested = false;
+	}
+	Move.Input = Acceleration.GetSafeNormal2D();
+	Move.ProbeDirection = Move.bWasHanging ? UpdatedComponent->GetForwardVector().GetSafeNormal2D() : Move.Input;
+	bNearInputWall = FindInputWall(Move.ProbeDirection, Move.WallHit);
+	bTouchingInputWall = bNearInputWall && Move.WallHit.Distance <= WallContactDistance;
+}
+
+void UYKCharacterMovementComponent::UpdateHanging(FLedgeMove& Move)
+{
+	//손을 놓는 입력 또는 사라진 발판은 낙하로, 새 점프 입력은 턱 위로 연결함
+	const TCHAR* ReleaseReason = nullptr;
+	if (!bTouchingInputWall)
+	{
+		ReleaseReason = TEXT("WallContactLost");
+	}
+	else if (bWantsLedgeRelease)
+	{
+		ReleaseReason = TEXT("AwayInput");
+	}
+	else if (!FindLedgeTop(Move.WallHit, Move.Top))
+	{
+		ReleaseReason = TEXT("TopLost");
+	}
+
+	if (ReleaseReason)
+	{
+		LogLedgeRelease(Move, ReleaseReason);
+		SetMovementMode(MOVE_Falling);
+	}
+	else if (bWallJumpRequested && CustomMovementMode == LedgeHangMode)
+	{
+		TryClimbLedge(Move.WallHit, Move.Top);
+	}
+}
+
+void UYKCharacterMovementComponent::LogLedgeRelease(const FLedgeMove& Move, const TCHAR* ReleaseReason) const
+{
+	if (CharacterOwner && CharacterOwner->IsLocallyControlled() && !CharacterOwner->bClientUpdating)
+	{
+		const float InputDot = FVector::DotProduct(Move.Input, Move.ProbeDirection);
+		UE_LOG(LogTemp, Log, TEXT("[LedgeGrab] Release Reason=%s Pawn=%s ValidWall=%d WallDist=%.3f InputDot=%.3f Wall=%s Top=%s TopPenetrating=%d TopNormalZ=%.3f"),
+			ReleaseReason, *GetNameSafe(CharacterOwner), bNearInputWall, Move.WallHit.bBlockingHit ? Move.WallHit.Distance : -1.0f,
+			InputDot, *GetPathNameSafe(Move.WallHit.GetComponent()), *GetPathNameSafe(Move.Top.GetComponent()),
+			Move.Top.bStartPenetrating, Move.Top.ImpactNormal.Z);
+	}
+}
+
+void UYKCharacterMovementComponent::TryWallJumpOrGrab(FLedgeMove& Move)
+{
+	//하강 중에 새로 누른 점프만 소비함. 상승하는 동안에는 같은 벽에서 재도약할 수 없음
+	if (bWallJumpRequested && bTouchingInputWall && Velocity.Z <= 0.0f)
+	{
+		Move.GrabReason = TEXT("WallJumpFirst");
+		const float WallJumpUpSpeed = JumpZVelocity * WallJumpUpSpeedMultiplier;
+		Velocity = Move.WallHit.ImpactNormal.GetSafeNormal2D() * WallJumpOutSpeed + FVector::UpVector * WallJumpUpSpeed;
+	}
+	else if (!bWantsLedgeRelease && bTouchingInputWall && Velocity.Z <= MaxGrabRiseSpeed && FindLedgeTop(Move.WallHit, Move.Top))
+	{
+		MoveUpdatedComponent(FVector::ZeroVector, (-Move.WallHit.ImpactNormal.GetSafeNormal2D()).Rotation(), false);
+		Velocity = FVector::ZeroVector;
+		SetMovementMode(MOVE_Custom, LedgeHangMode);
+		Move.GrabReason = TEXT("Hang");
+		UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] Hang Edge=%s"), *GetNameSafe(Move.Top.GetComponent()));
+	}
+}
+
+void UYKCharacterMovementComponent::LogLedgeGrab(const FLedgeMove& Move)
+{
+	//입력한 플레이어에서 실제 판정에 쓴 충돌 결과를 기록한다. 진단용 추가 트레이스는 하지 않는다.
+	if (Move.bWasFalling && CharacterOwner && CharacterOwner->IsLocallyControlled() && !CharacterOwner->bClientUpdating)
+	{
+		FName GrabReason = Move.GrabReason;
+		if (GrabReason.IsNone())
+		{
+			if (bWantsLedgeRelease)                           { GrabReason = TEXT("ReleaseHeld"); }
+			else if (Move.Input.IsNearlyZero())               { GrabReason = TEXT("NoInput"); }
+			else if (!bNearInputWall)                         { GrabReason = TEXT("NoValidWall"); }
+			else if (!bTouchingInputWall)                     { GrabReason = TEXT("WallTooFar"); }
+			else if (Move.EntryVelocityZ > MaxGrabRiseSpeed)  { GrabReason = TEXT("RisingTooFast"); }
+			else if (!Move.Top.bBlockingHit)                  { GrabReason = TEXT("TopMiss"); }
+			else if (Move.Top.bStartPenetrating)              { GrabReason = TEXT("TopPenetrating"); }
+			else if (!IsWalkable(Move.Top))                   { GrabReason = TEXT("TopNotWalkable"); }
+			else                                              { GrabReason = TEXT("TopNotJoined"); }
+		}
+		const bool bAction = GrabReason == TEXT("WallJumpFirst") || GrabReason == TEXT("Hang");
+		if (bAction || (GrabReason != LastLedgeGrabReason && UE_LOG_ACTIVE(LogYKLedgeGrab, Verbose)))
+		{
+			UE_LOG(LogTemp, Log, TEXT("[LedgeGrab] %s Pawn=%s Vz=%.1f MaxRise=%.1f WallDist=%.1f Wall=%s Top=%s TopNormalZ=%.2f"),
+				*GrabReason.ToString(), *GetNameSafe(CharacterOwner), Move.EntryVelocityZ, MaxGrabRiseSpeed,
+				Move.WallHit.bBlockingHit ? Move.WallHit.Distance : -1.0f, *GetPathNameSafe(Move.WallHit.GetComponent()),
+				*GetPathNameSafe(Move.Top.GetComponent()), Move.Top.ImpactNormal.Z);
+		}
+		LastLedgeGrabReason = GrabReason;
+	}
+	else if (!Move.bWasFalling)
+	{
+		LastLedgeGrabReason = NAME_None;
+	}
+}
+
+void UYKCharacterMovementComponent::UpdateSprintState()
+{
+	//키를 떼거나, 고갈 뒤 키를 누른 채 아이템 등으로 스태미나가 회복되면 다시 달릴 수 있게 함
+	//고갈 상태에서 키를 누르고 있는 동안은 회복이 막혀 있어 잔량이 0보다 크면 외부 회복으로 봄
+	if (!bWantsToSprint || (bSprintRequiresRelease && StaminaComponent && StaminaComponent->GetCurrentStamina() > 0.0f))
 	{
 		bSprintRequiresRelease = false;
 	}
@@ -113,10 +469,55 @@ void UYKCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float Del
 		&& StaminaComponent->GetCurrentStamina() > 0.0f;
 }
 
+void UYKCharacterMovementComponent::EndMoveSpeedBuff()
+{
+	if (!CharacterOwner || !CharacterOwner->HasAuthority())
+	{
+		return;
+	}
+
+	MoveSpeedBuffMultiplier = 1.0f;
+
+	UE_LOG(LogTemp, Log, TEXT("[MoveSpeedBuff] Ended"));
+}
+
+void UYKCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
+{
+	//밟고 있던 아이템을 주우면 클라이언트는 아직 그 아이템을 발판으로 알고 있어, 아이템이 세워지며 머리로 옮겨진 만큼
+	//캐릭터 위치와 시점을 같이 옮겨 카메라가 튐. 복제 순서와 상관없이 막도록 발판이 아이템이면 따라가지 않음
+	//다른 발판은 엔진 기본 동작을 따름
+	const UPrimitiveComponent* Base = GetMovementBase();
+	if (Base && Base->GetOwner() && Base->GetOwner()->IsA<AYKBaseItem>())
+	{
+		return;
+	}
+	Super::UpdateBasedMovement(DeltaSeconds);
+}
+
 float UYKCharacterMovementComponent::GetMaxSpeed() const
 {
 	const float BaseSpeed = Super::GetMaxSpeed();
-	return bIsSprinting && IsMovingOnGround() && !IsCrouching() ? BaseSpeed * SprintSpeedMultiplier : BaseSpeed;
+	if (!IsMovingOnGround())
+	{
+		return BaseSpeed;
+	}
+
+	// 달리기 속도
+	const float SprintMultiplier =
+		bIsSprinting && !IsCrouching()
+		? SprintSpeedMultiplier
+		: 1.0f;
+
+	// 아이템 운반 속도 페널티
+	const float CarryMultiplier =
+		CarryComponent
+		? CarryComponent->GetGroundSpeedMultiplier()
+		: 1.0f;
+
+	// 이동 속도 버프
+	const float BuffMultiplier = MoveSpeedBuffMultiplier;
+
+	return BaseSpeed * SprintMultiplier * CarryMultiplier * BuffMultiplier;
 }
 
 void UYKCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -158,6 +559,8 @@ void UYKCharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 {
 	Super::UpdateFromCompressedFlags(Flags);
 	bWantsToSprint = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
+	bWallJumpRequested = (Flags & FSavedMove_Character::FLAG_Custom_1) != 0;
+	bWantsLedgeRelease = (Flags & FSavedMove_Character::FLAG_Custom_2) != 0;
 }
 
 FNetworkPredictionData_Client* UYKCharacterMovementComponent::GetPredictionData_Client() const
@@ -174,11 +577,36 @@ bool UYKCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 {
 	//과거 이동의 재실행이 현재 키 상태와 서버에서 받은 고갈 제한을 덮어쓰지 않게 함
 	const bool bCurrentSprintRequest = bWantsToSprint;
+	const bool bPendingWallJump = bWallJumpRequested;
+	const bool bCurrentLedgeRelease = bWantsLedgeRelease;
 	const bool bCurrentRequiresRelease = bSprintRequiresRelease;
 	const bool bReplayedMoves = Super::ClientUpdatePositionAfterServerUpdate();
 	bWantsToSprint = bCurrentSprintRequest;
+	bWallJumpRequested = bPendingWallJump;
+	bWantsLedgeRelease = bCurrentLedgeRelease;
 	bSprintRequiresRelease = bCurrentRequiresRelease;
 	return bReplayedMoves;
+}
+
+void UYKCharacterMovementComponent::ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse)
+{
+	Super::ClientHandleMoveResponse(MoveResponse);
+
+	//클라이언트가 등반에 실패했는데 서버만 등반을 시작했으면, 보정으로 등반 모드만 받고 경로는 이전 값이 남는다.
+	//보정이 실제로 적용된 경우에만 서버 경로로 바꿔, 이후 이동 재실행이 같은 경로를 이어가게 함
+	const FYKMoveResponseData& Response = static_cast<const FYKMoveResponseData&>(MoveResponse);
+	const FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
+	if (!MoveResponse.IsCorrection() || !Response.bHasClimbPath || !IsLedgeClimbing() || !ClientData
+		|| !ClientData->LastAckedMove.IsValid() || ClientData->LastAckedMove->TimeStamp != MoveResponse.ClientAdjustment.TimeStamp)
+	{
+		return;
+	}
+	ClimbStart = Response.ClimbStart;
+	ClimbEnd = Response.ClimbEnd;
+	ClimbElapsed = Response.ClimbElapsed;
+	ClimbSupport = Response.ClimbSupport;
+	UE_LOG(LogTemp, Log, TEXT("[LedgeClimb] CorrectionPath Role=Client Elapsed=%.3f Start=%s End=%s Support=%s"),
+		ClimbElapsed, *ClimbStart.ToCompactString(), *ClimbEnd.ToCompactString(), *GetPathNameSafe(ClimbSupport.Get()));
 }
 
 void UYKCharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -187,4 +615,5 @@ void UYKCharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetimeP
 
 	DOREPLIFETIME_CONDITION(UYKCharacterMovementComponent, bSprintRequiresRelease, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UYKCharacterMovementComponent, bIsSprinting, COND_SkipOwner);
+	DOREPLIFETIME(UYKCharacterMovementComponent, MoveSpeedBuffMultiplier);
 }

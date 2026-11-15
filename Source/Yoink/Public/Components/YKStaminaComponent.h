@@ -26,6 +26,9 @@ public:
 	//서버에서 비용 전부를 지불할 수 있을 때만 차감함. 클라이언트 RPC가 아님
 	bool TryConsumeStamina(float Amount);
 
+	// 서버에서 스테미나를 회복함. 최대 스테미나를 초과하지 않음
+	bool RestoreStamina(float Amount);
+
 	//지속 행동의 시작/종료 시 서버에서 호출함. 소모 중에는 회복하지 않음
 	void SetStaminaConsumptionActive(bool bActive);
 

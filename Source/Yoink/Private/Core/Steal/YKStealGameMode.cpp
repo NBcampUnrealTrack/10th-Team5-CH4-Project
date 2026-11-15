@@ -4,7 +4,10 @@
 #include "Core/Steal/YKStealGameMode.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Core/Steal/YKStealPhaseData.h"
-
+#include "Core/YKDataTables.h"
+#include "Item/YKItemSpawnManager.h"
+#include "Item/YKItemSpawnVolume.h"
+#include "EngineUtils.h"
 
 AYKStealGameMode::AYKStealGameMode()
 {
@@ -18,12 +21,62 @@ void AYKStealGameMode::StartPlay()
 {
     Super::StartPlay();
 
+    // 스폰 매니저 생성
+    if (!ItemSpawnManagerClass)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("ItemSpawnManagerClass is missing."));
+        return;
+    }
+
+    FActorSpawnParameters SpawnParams;
+    SpawnParams.SpawnCollisionHandlingOverride =
+        ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+    ItemSpawnManager = GetWorld()->SpawnActor<AYKItemSpawnManager>(
+        ItemSpawnManagerClass,
+        FTransform::Identity,
+        SpawnParams
+    );
+
+    if (!IsValid(ItemSpawnManager))
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("Failed to spawn ItemSpawnManager."));
+        return;
+    }
+
+    UE_LOG(LogTemp, Log,
+        TEXT("ItemSpawnManager created successfully."));
+
+    // 레벨에 배치된 모든 SpawnVolume 탐색
+    int32 SpawnVolumeCount = 0;
+
+    for (TActorIterator<AYKItemSpawnVolume> It(GetWorld()); It; ++It)
+    {
+        AYKItemSpawnVolume* SpawnVolume = *It;
+
+        if (!IsValid(SpawnVolume))
+        {
+            continue;
+        }
+
+        SpawnVolumeCount++;
+
+        // Manager를 전달하고 초기 아이템 스폰
+        SpawnVolume->SpawnInitialItems(ItemSpawnManager);
+    }
+
+    UE_LOG(LogTemp, Log,
+        TEXT("Found SpawnVolumes: %d"),
+        SpawnVolumeCount);
+
+    // 기존 PhaseData 검증
     if (!ValidatePhaseData())
     {
         return;
     }
 
-    // 첫 번째 단계 시작
     StartPhase(0);
 }
 
@@ -123,20 +176,76 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
 // 다음 단계 전환
 void AYKStealGameMode::AdvancePhase()
 {
+    // 서버에서만 실행
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    // 현재 페이즈 정보 확인
+    if (!PhaseData ||
+        !PhaseData->PhaseList.IsValidIndex(CurrentPhaseIndex))
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("Phase Settlement Failed: Invalid Phase Data."));
+        return;
+    }
+
+    // 현재 종료된 페이즈
+    const EYKPhase FinishedPhase =
+        PhaseData->PhaseList[CurrentPhaseIndex].Phase;
+
+    // 팀별 누적 점수
+    const int32 Team0Score = TeamScores[0];
+    const int32 Team1Score = TeamScores[1];
+
+    // 페이즈 정산 로그
+    UE_LOG(LogTemp, Warning,
+        TEXT("========== PHASE SETTLEMENT =========="));
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Finished Phase: %d"),
+        static_cast<int32>(FinishedPhase));
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Team 0 Score: %d"),
+        Team0Score);
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Team 1 Score: %d"),
+        Team1Score);
+
+    // 승리 팀 판정
+    if (Team0Score > Team1Score)
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("PHASE WINNER: TEAM 0"));
+    }
+    else if (Team1Score > Team0Score)
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("PHASE WINNER: TEAM 1"));
+    }
+    else
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("PHASE RESULT: DRAW"));
+    }
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("======================================"));
+
+    // 다음 페이즈 확인
     const int32 NextPhaseIndex = CurrentPhaseIndex + 1;
 
-    // 마지막 단계인지 확인
-    if (!PhaseData ||
-        !PhaseData->PhaseList.IsValidIndex(NextPhaseIndex))
+    if (!PhaseData->PhaseList.IsValidIndex(NextPhaseIndex))
     {
         FinishMatch();
         return;
     }
 
-    // 다음 단계 시작
+    // 다음 페이즈 시작
     StartPhase(NextPhaseIndex);
-
-
 }
 
 void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
@@ -146,9 +255,9 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
     {
         return;
     }
-
-    // 음수 또는 0점은 무시
-    if (Points <= 0)
+    
+    // 0점은 무시
+    if (Points == 0)
     {
         return;
     }
@@ -161,7 +270,36 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
         return;
     }
 
-    TeamScores[TeamIndex] += Points;
+    // 변경 전 점수
+    const int32 PreviousScore = TeamScores[TeamIndex];
+
+    // 변경 후 점수 계산
+    const int32 NewScore = FMath::Max(0, PreviousScore + Points);
+
+    // 실제 점수가 변경되지 않았다면 종료
+    if (PreviousScore == NewScore)
+    {
+        return;
+    }
+
+    // 점수 적용
+    TeamScores[TeamIndex] = NewScore;
+
+    // 화면에 디버그 메시지 출력
+    if (GEngine)
+    {
+        GEngine->AddOnScreenDebugMessage(
+            -1,
+            3.0f,
+            FColor::Green,
+            FString::Printf(
+                TEXT("Team %d Score: %d -> %d"),
+                TeamIndex,
+                PreviousScore,
+                NewScore
+            )
+        );
+    }
 
     UE_LOG(
         LogTemp,

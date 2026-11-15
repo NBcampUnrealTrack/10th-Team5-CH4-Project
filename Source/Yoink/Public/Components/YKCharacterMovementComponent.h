@@ -4,7 +4,21 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "YKCharacterMovementComponent.generated.h"
 
+class UYKCarryComponent;
 class UYKStaminaComponent;
+
+//서버 보정에 등반 경로를 함께 실어, 서버만 등반을 시작한 경우에도 클라이언트가 같은 경로를 이어가게 함
+struct FYKMoveResponseData : public FCharacterMoveResponseDataContainer
+{
+	virtual void ServerFillResponseData(const UCharacterMovementComponent& CharacterMovement, const FClientAdjustment& PendingAdjustment) override;
+	virtual bool Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap) override;
+
+	bool bHasClimbPath = false;
+	FVector ClimbStart = FVector::ZeroVector;
+	FVector ClimbEnd = FVector::ZeroVector;
+	float ClimbElapsed = 0.0f;
+	TWeakObjectPtr<UPrimitiveComponent> ClimbSupport;
+};
 
 //기본 이동 기능을 유지하면서 달리기 입력과 속도 판정을 확장함
 UCLASS()
@@ -17,22 +31,129 @@ public:
 
 	void SetSprintRequested(bool bRequested);
 	bool IsSprintRequested() const;
+	void RequestWallJump();
+	void UpdateLedgeInput(const FVector2D& Axes, const FVector& CameraForward, const FVector& CameraRight);
+
+	UFUNCTION(BlueprintPure, Category = "Wall Movement")
+	bool IsLedgeHanging() const;
+
+	UFUNCTION(BlueprintPure, Category = "Wall Movement")
+	bool IsLedgeClimbing() const;
 
 	UFUNCTION(BlueprintPure, Category = "Sprint")
 	bool IsSprinting() const;
 
+	float GetSprintSpeedMultiplier() const { return SprintSpeedMultiplier; }
+
+	//고갈된 뒤에도 달리기 키를 계속 누르고 있는지 알려줌
+	bool IsHoldingSprintAfterExhaustion() const { return bSprintRequiresRelease && bWantsToSprint; }
+
+	// 서버에서 이동 속도 버프를 적용함
+	void ApplyMoveSpeedBuff(float Multiplier, float Duration);
 private:
+	friend class FYKSavedMove;
+	friend struct FYKMoveResponseData;
+	struct FLedgeMove;
+	void UpdateWallAndLedgeMovement();
+	void UpdateWallContact(FLedgeMove& Move);
+	void UpdateHanging(FLedgeMove& Move);
+	void TryWallJumpOrGrab(FLedgeMove& Move);
+	void LogLedgeGrab(const FLedgeMove& Move);
+	void LogLedgeRelease(const FLedgeMove& Move, const TCHAR* ReleaseReason) const;
+	void UpdateSprintState();
+
+	// 이동 속도 버프가 종료되면 배율을 원래대로 복구함
+	void EndMoveSpeedBuff();
+
+	static constexpr uint8 LedgeHangMode = 1;
+	static constexpr uint8 LedgeClimbMode = 2;
+	static constexpr uint8 LedgeCornerMode = 3;
+
+
+	bool FindInputWall(const FVector& Direction, FHitResult& Hit) const;
+	bool FindLedgeTop(const FHitResult& Wall, FHitResult& Top) const;
+	bool TryClimbLedge(const FHitResult& Wall, const FHitResult& Top);
+	void AdvanceLedgeClimb(float DeltaTime);
+	bool MoveAlongLedge(float Distance);
+	bool TryStartCornerTurn(float Side);
+	void AdvanceCornerTurn(float DeltaTime);
+	float CornerElapsed = 0.0f;
+	float CornerTravel = 0.0f;
+
+	//초반에는 잠시 손을 고정하고, 옆면에 가까워지면 다시 감속함
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.1", Units = "s"))
+	float LedgeCornerDuration = 0.45f;
+	FVector ClimbStart = FVector::ZeroVector;
+	FVector ClimbEnd = FVector::ZeroVector;
+	float ClimbElapsed = 0.0f;
+	TWeakObjectPtr<UPrimitiveComponent> ClimbSupport;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.10", Units = "s"))
+	float LedgeClimbDuration = 0.45f;
+
+	//매달린 채 턱을 따라 이동하는 속도(cm/s)
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
+	float LedgeShimmySpeed = 80.0f;
+
+	virtual void PhysCustom(float DeltaTime, int32 Iterations) override;
+	virtual void PhysicsRotation(float DeltaTime) override;
+	virtual FVector NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const override;
+	virtual FVector GetAirControl(float DeltaTime, float TickAirControl, const FVector& FallAcceleration) override;
+
+	//벽을 향해 입력하는 동안의 최대 하강 속도(cm/s)
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "1"))
+	float WallSlideSpeed = 140.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "1"))
+	float WallJumpOutSpeed = 180.0f;
+
+	//일반 점프 속도에 곱하는 수직 배율
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.01"))
+	float WallJumpUpSpeedMultiplier = 0.9f;
+
+	//0이면 정점·하강 중에만, 양수이면 그 속도 이하의 상승 중에도 턱을 잡는다.
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
+	float MaxGrabRiseSpeed = 100.0f;
+
+	//턱 진입과 옆이동에서 같은 벽 접촉 거리를 사용함
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", Units = "cm"))
+	float WallContactDistance = 7.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", ClampMax = "1"))
+	float MinAirControlNearWall = 0.65f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", ClampMax = "1"))
+	double LedgeReleaseMinDot = 0.4;
+
+	FVector2D HeldInputSigns = FVector2D::ZeroVector;
+	FVector2D ReleaseInputAxis = FVector2D::ZeroVector;
+	bool bWantsLedgeRelease = false;
+	bool bWallJumpRequested = false;
+	bool bNearInputWall = false;
+	bool bTouchingInputWall = false;
+
+	//로컬 진단용으로 직전 턱 잡기 결과만 보관함
+	FName LastLedgeGrabReason = NAME_None;
+
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
 	virtual float GetMaxSpeed() const override;
+	//밟고 있는 아이템이 움직이거나 돌아도 위치·회전·시점을 따라가지 않음
+	virtual void UpdateBasedMovement(float DeltaSeconds) override;
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 	virtual bool ClientUpdatePositionAfterServerUpdate() override;
+	virtual void ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	FYKMoveResponseData YKMoveResponseData;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UYKStaminaComponent> StaminaComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UYKCarryComponent> CarryComponent;
 
 	//기존 MaxWalkSpeed에 곱하며 단위는 배율임
 	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "1.0"))
@@ -50,4 +171,11 @@ private:
 	//고갈 후 키를 계속 누르고 있어도 자동으로 달리기를 재시작하지 않음
 	UPROPERTY(VisibleInstanceOnly, Replicated, Category = "Sprint")
 	bool bSprintRequiresRelease = false;
+
+	// 현재 적용 중인 이동 속도 버프 배율
+	UPROPERTY(VisibleInstanceOnly, Replicated, Category = "Move Speed Buff")
+	float MoveSpeedBuffMultiplier = 1.0f;
+
+	// 버프 지속시간을 관리하는 타이머
+	FTimerHandle MoveSpeedBuffTimerHandle;
 };

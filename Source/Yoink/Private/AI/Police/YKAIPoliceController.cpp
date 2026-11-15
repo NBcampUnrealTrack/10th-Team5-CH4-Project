@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "NavigationSystem.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Hearing.h"
 #include "Perception/AISenseConfig_Sight.h"
@@ -117,6 +118,45 @@ bool AYKAIPoliceController::IsTargetedByOtherPolice(const AActor* Actor) const
 	}
 
 	return false;
+}
+
+void AYKAIPoliceController::FindPathForMoveRequest(const FAIMoveRequest& MoveRequest, FPathFindingQuery& Query, FNavPathSharedPtr& OutPath) const
+{
+	Super::FindPathForMoveRequest(MoveRequest, Query, OutPath);
+	if (OutPath.IsValid())
+	{
+		//길 끝이 대상 발밑과 어긋나면 대상이 NavMesh 밖에 있는 것임. 못 가는 길로 표시해야 끝점에서 이동이 끝나고 벽 쪽으로 계속 걸어가지 않음
+		if (FVector::DistSquared2D(OutPath->GetEndLocation(), Query.EndLocation) > FMath::Square(10.0f))
+		{
+			OutPath->SetIsPartial(true);
+		}
+		return;
+	}
+
+	//기본 탐색은 옆 50cm라 창틀 위 대상이나 계단 끝에 걸친 경찰은 NavMesh를 못 찾음. 옆 150cm까지 넓혀서 찾음
+	const FVector SearchExtent(150.0f, 150.0f, 250.0f);
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	FNavLocation NavStart;
+	FNavLocation NavGoal;
+	if (!NavSys
+		|| !NavSys->ProjectPointToNavigation(Query.StartLocation, NavStart, SearchExtent, Query.NavData.Get(), Query.QueryFilter)
+		|| !NavSys->ProjectPointToNavigation(Query.EndLocation, NavGoal, SearchExtent, Query.NavData.Get(), Query.QueryFilter))
+	{
+		return;
+	}
+
+	FPathFindingQuery NavQuery(Query);
+	NavQuery.StartLocation = NavStart.Location;
+	NavQuery.EndLocation = NavGoal.Location;
+	const FPathFindingResult Result = NavSys->FindPathSync(NavQuery);
+	if (!Result.IsSuccessful() || !Result.Path.IsValid())
+	{
+		return;
+	}
+
+	//대상까지는 못 가는 길로 표시해야 끝점에서 이동이 끝나고 허공 쪽으로 더 걸어가지 않음
+	Result.Path->SetIsPartial(true);
+	OutPath = Result.Path;
 }
 
 void AYKAIPoliceController::OnPossess(APawn* InPawn)
