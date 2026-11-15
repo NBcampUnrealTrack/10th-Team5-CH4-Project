@@ -2,7 +2,6 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -96,7 +95,7 @@ void UYKStatusEffectComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			GetOwner()->SetActorLocation(FreeLocation, false, nullptr, ETeleportType::TeleportPhysics);
 		}
 
-		//확인용 로그임. 제자리 래그돌이 위로 뜨는 원인을 찾은 뒤 지움. 10프레임마다 위치·속도와 몸을 막고 있는 대상을 남김
+		//확인용 로그임. 제자리 래그돌이 위로 뜨지 않는지 확인한 뒤 지움. 10프레임마다 위치·속도를 남김
 		if (GFrameCounter % 10 == 0)
 		{
 			USkeletalMeshComponent* Mesh = Character->GetMesh();
@@ -104,17 +103,6 @@ void UYKStatusEffectComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 				*Character->GetName(), Character->HasAuthority() ? 1 : 0, *Mesh->GetComponentLocation().ToString(),
 				*Mesh->GetPhysicsLinearVelocity().ToString(), *Character->GetActorLocation().ToString(),
 				SweepHit.bBlockingHit ? *GetNameSafe(SweepHit.GetComponent()) : TEXT("none"));
-
-			TArray<FOverlapResult> Overlaps;
-			GetWorld()->ComponentOverlapMulti(Overlaps, Mesh, Mesh->GetComponentLocation(), Mesh->GetComponentQuat());
-			for (const FOverlapResult& Overlap : Overlaps)
-			{
-				if (Overlap.bBlockingHit)
-				{
-					UE_LOG(LogTemp, Log, TEXT("[Ragdoll][Tick] %s blocked by %s (%s)"),
-						*Character->GetName(), *GetNameSafe(Overlap.GetComponent()), *GetNameSafe(Overlap.GetActor()));
-				}
-			}
 		}
 	}
 }
@@ -190,6 +178,16 @@ void UYKStatusEffectComponent::EnterRagdoll()
 	}
 
 	Mesh->SetSimulatePhysics(true);
+
+	//서 있던 몸이 바닥이나 다른 몸에 묻힌 채 물리가 켜지면 밀려 나오는 속도 그대로 위로 튕김
+	//밀려 나오는 속도를 낮게 묶어서 천천히 빠져나오게 함. 시험용 값이고 단위는 cm/s임
+	for (FBodyInstance* Body : Mesh->Bodies)
+	{
+		if (Body)
+		{
+			Body->SetMaxDepenetrationVelocity(100.0f);
+		}
+	}
 	Mesh->SetAllPhysicsLinearVelocity(RagdollVelocity);
 
 	//확인용 로그임. 물리 에셋과 메시 크기, 중력 설정을 남김
