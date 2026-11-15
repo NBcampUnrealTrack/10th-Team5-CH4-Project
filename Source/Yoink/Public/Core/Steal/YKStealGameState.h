@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "Core/YKGameState.h"
 #include "Core/YKTypes.h"
-#include "Core/YKDataTables.h"
 #include "YKStealGameState.generated.h"
 
 /**

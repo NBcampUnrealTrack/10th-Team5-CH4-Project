@@ -5,11 +5,8 @@
 #include "Components/BoxComponent.h"
 #include "Item/YKBaseItem.h"
 #include "Core/Steal/YKStealGameMode.h"
-#include "Components/YKCarryComponent.h"
 #include "Core/YKTypes.h"
-#include "Characters/YKPlayerCharacter.h"
-#include "Components/PrimitiveComponent.h"
-#include "Components/SphereComponent.h"
+
 
 // Sets default values
 AYKStealDepositPoint::AYKStealDepositPoint()
@@ -20,7 +17,7 @@ AYKStealDepositPoint::AYKStealDepositPoint()
     // 네트워크 복제 설정
     bReplicates = true;
 
-    // 충돌 컴포넌트 생성
+    // 반납 구역 충돌 컴포넌트 생성
     DepositCollision =
         CreateDefaultSubobject<UBoxComponent>(TEXT("DepositCollision"));
 
@@ -33,32 +30,15 @@ AYKStealDepositPoint::AYKStealDepositPoint()
     DepositCollision->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     DepositCollision->SetCollisionObjectType(ECC_WorldDynamic);
     DepositCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
-
-    // 월드 아이템과 Overlap
-    DepositCollision->SetCollisionResponseToChannel(
-        ECC_WorldDynamic,
-        ECR_Overlap
-    );
+    DepositCollision->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Overlap);
 
     // Overlap 이벤트 활성화
     DepositCollision->SetGenerateOverlapEvents(true);
 
     // Overlap 이벤트 등록
-    /*DepositCollision->OnComponentBeginOverlap.AddDynamic(
-        this,
-        &AYKStealDepositPoint::OnDepositOverlap
-    );*/
-
-    // 아이템 진입 이벤트
     DepositCollision->OnComponentBeginOverlap.AddDynamic(
         this,
-        &AYKStealDepositPoint::OnItemBeginOverlap
-    );
-
-    // 아이템 이탈 이벤트
-    DepositCollision->OnComponentEndOverlap.AddDynamic(
-        this,
-        &AYKStealDepositPoint::OnItemEndOverlap
+        &AYKStealDepositPoint::OnDepositOverlap
     );
 
 }
@@ -77,179 +57,7 @@ void AYKStealDepositPoint::Tick(float DeltaTime)
 
 }
 
-void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
-{ // 서버에서만 점수 판정
-    if (!HasAuthority() || !bCanDeposit || !IsValid(Item))
-    {
-        return;
-    }
-
-    // 충돌 컴포넌트 유효성 검사
-    if (!IsValid(DepositCollision.Get()) ||
-        !IsValid(Item->InteractionCollision.Get()))
-    {
-        return;
-    }
-
-    // 실제로 두 충돌 영역이 겹쳐 있는지 확인
-    if (!DepositCollision->IsOverlappingComponent(
-        Item->InteractionCollision.Get()))
-    {
-        return;
-    }
-
-    // 운반 중인 아이템은 점수에 반영하지 않음
-    if (Item->ItemState != EYKItemState::Dropped &&
-        Item->ItemState != EYKItemState::Deposited)
-    {
-        return;
-    }
-
-    // 이미 점수에 반영된 아이템이면 중복 처리하지 않음
-    if (ScoredItems.Contains(Item))
-    {
-        return;
-    }
-
-    // 게임 모드 확인
-    AYKStealGameMode* StealGameMode =
-        Cast<AYKStealGameMode>(GetWorld()->GetAuthGameMode());
-
-    if (!IsValid(StealGameMode))
-    {
-        UE_LOG(LogTemp, Error, TEXT("[Deposit] StealGameMode Missing"));
-        return;
-    }
-
-    const int32 ItemValue = Item->GetCurrentItemValue();
-
-    if (ItemValue <= 0)
-    {
-        UE_LOG(LogTemp, Warning, TEXT("[Deposit] Invalid Item Value"));
-        return;
-    }
-
-    // 점수 반영 전에 아이템 상태 변경
-    if (Item->ItemState == EYKItemState::Dropped)
-    {
-        if (!Item->DepositItem(DepositTeamID))
-        {
-            return;
-        }
-    }
-
-    const EYKTeam DepositTeam =
-        static_cast<EYKTeam>(DepositTeamID);
-
-    // 점수 추가
-    StealGameMode->AddTeamScore(DepositTeam, ItemValue);
-    StealGameMode->PublishScores();
-
-    // 중복 점수 방지
-    ScoredItems.Add(Item);
-
-    UE_LOG(
-        LogTemp,
-        Warning,
-        TEXT("[Deposit] Score Added! Item: %s / Team: %d / Value: +%d"),
-        *Item->GetName(),
-        DepositTeamID,
-        ItemValue
-    );
-}
-
-//void AYKStealDepositPoint::OnDepositOverlap(
-//    UPrimitiveComponent* OverlappedComponent,
-//    AActor* OtherActor,
-//    UPrimitiveComponent* OtherComp,
-//    int32 OtherBodyIndex,
-//    bool bFromSweep,
-//    const FHitResult& SweepResult
-//)
-//{
-//    // 서버에서만 처리
-//    if (!HasAuthority())
-//    {
-//        return;
-//    }
-//
-//    if (!bCanDeposit || !IsValid(OtherActor))
-//    {
-//        return;
-//    }
-//
-//    // 팀 ID 확인
-//    if (DepositTeamID < 0 || DepositTeamID > 1)
-//    {
-//        UE_LOG(LogTemp, Warning,
-//            TEXT("Invalid Deposit Team ID: %d"), DepositTeamID);
-//        return;
-//    }
-//
-//    // 진입한 액터가 플레이어 캐릭터인지 확인
-//    AYKPlayerCharacter* Character = Cast<AYKPlayerCharacter>(OtherActor);
-//
-//    if (!IsValid(Character))
-//    {
-//        return;
-//    }
-//
-//    // 캐릭터의 CarryComponent 가져오기
-//    UYKCarryComponent* CarryComponent =
-//        Character->FindComponentByClass<UYKCarryComponent>();
-//
-//    if (!IsValid(CarryComponent))
-//    {
-//        return;
-//    }
-//
-//    // GameMode 확인
-//    AYKStealGameMode* StealGameMode =
-//        Cast<AYKStealGameMode>(GetWorld()->GetAuthGameMode());
-//
-//    if (!IsValid(StealGameMode))
-//    {
-//        UE_LOG(LogTemp, Error, TEXT("StealGameMode is missing."));
-//        return;
-//    }
-//
-//    // 아이템 반납
-//    int32 DepositedValue = 0;
-//
-//    const bool bDepositSuccess =
-//        CarryComponent->DepositCarriedItem(
-//            DepositTeamID,
-//            DepositedValue
-//        );
-//
-//    if (!bDepositSuccess)
-//    {
-//        return;
-//    }
-//
-//    // 반납 구역의 팀에 점수 지급
-//    const EYKTeam DepositTeam =
-//        static_cast<EYKTeam>(DepositTeamID);
-//
-//    StealGameMode->AddTeamScore(
-//        DepositTeam,
-//        DepositedValue
-//    );
-//
-//    // GameState에 점수 반영
-//    StealGameMode->PublishScores();
-//
-//    UE_LOG(
-//        LogTemp,
-//        Log,
-//        TEXT("Item Deposited! Character: %s, Team: %d, Score: %d"),
-//        *Character->GetName(),
-//        DepositTeamID,
-//        DepositedValue
-//    );
-//}
-
-void AYKStealDepositPoint::OnItemBeginOverlap(
+void AYKStealDepositPoint::OnDepositOverlap(
     UPrimitiveComponent* OverlappedComponent,
     AActor* OtherActor,
     UPrimitiveComponent* OtherComp,
@@ -258,11 +66,38 @@ void AYKStealDepositPoint::OnItemBeginOverlap(
     const FHitResult& SweepResult
 )
 {
+    // 1. 서버에서만 처리
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    // 2. 반납 기능이 비활성화되어 있으면 무시
+    if (!bCanDeposit)
+    {
+        return;
+    }
+
+    // 3. 유효하지 않은 Actor 무시
     if (!IsValid(OtherActor))
     {
         return;
     }
 
+    // 4. 반납 구역의 팀 ID 확인
+    if (DepositTeamID < 0 || DepositTeamID > 1)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("Invalid Deposit Team ID: %d"),
+            DepositTeamID
+        );
+
+        return;
+    }
+
+    // 5. 진입한 Actor가 아이템인지 확인
     AYKBaseItem* Item = Cast<AYKBaseItem>(OtherActor);
 
     if (!IsValid(Item))
@@ -270,142 +105,67 @@ void AYKStealDepositPoint::OnItemBeginOverlap(
         return;
     }
 
-    TryScoreItemIfOverlapping(Item);
-    /*
-    if (!HasAuthority() || !bCanDeposit || !IsValid(OtherActor))
+    // 6. 운반 중인 아이템인지 확인
+    if (Item->ItemState != EYKItemState::Carried)
     {
         return;
     }
 
-    AYKBaseItem* Item = Cast<AYKBaseItem>(OtherActor);
-
-    if (!IsValid(Item))
+    // 7. 아이템 점수 확인
+    if (Item->ItemValue <= 0)
     {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("Invalid Item Value: %d"),
+            Item->ItemValue
+        );
+
         return;
     }
 
-    UE_LOG(
-        LogTemp,
-        Warning,
-        TEXT("[Deposit] Overlap: %s / State: %d"),
-        *Item->GetName(),
-        static_cast<int32>(Item->ItemState)
-    );
-
-
-    // 운반 중인 아이템은 점수에 반영하지 않음
-    if (Item->ItemState != EYKItemState::Dropped &&
-        Item->ItemState != EYKItemState::Deposited)
-    {
-        return;
-    }
-
-    // 이미 점수에 반영된 아이템이면 중복 처리하지 않음
-    if (ScoredItems.Contains(Item))
-    {
-        return;
-    }
-
-    // 처음 영역에 들어온 아이템은 Deposited 상태로 변경
-    if (Item->ItemState == EYKItemState::Dropped)
-    {
-        if (!Item->DepositItem(DepositTeamID))
-        {
-            return;
-        }
-    }
-
+    // 8. GameMode 가져오기
     AYKStealGameMode* StealGameMode =
         Cast<AYKStealGameMode>(GetWorld()->GetAuthGameMode());
 
     if (!IsValid(StealGameMode))
     {
+        UE_LOG(
+            LogTemp,
+            Error,
+            TEXT("StealGameMode is missing.")
+        );
+
         return;
     }
 
-    const EYKTeam DepositTeam =
-        static_cast<EYKTeam>(DepositTeamID);
+    // 9. 아이템 반납 처리
+    const bool bDepositSuccess =
+        Item->DepositItem(DepositTeamID);
 
-    const int32 ItemValue = Item->GetCurrentItemValue();
-
-    if (ItemValue <= 0)
+    if (!bDepositSuccess)
     {
         return;
     }
 
-    // 점수 추가
-    StealGameMode->AddTeamScore(DepositTeam, ItemValue);
+    // 10. 반납 구역의 팀에 점수 지급
+    const EYKTeam DepositTeam =
+        static_cast<EYKTeam>(DepositTeamID);
 
+    StealGameMode->AddTeamScore(
+        DepositTeam,
+        Item->ItemValue
+    );
+
+    // 11. 변경된 점수를 GameState에 공개
     StealGameMode->PublishScores();
 
     UE_LOG(
         LogTemp,
-        Warning,
-        TEXT("[Deposit] Score Added! Team: %d / Value: %d"),
+        Log,
+        TEXT("Item Deposited! Team: %d, Item: %s, Score: %d"),
         DepositTeamID,
-        ItemValue
-    );
-
-    // 점수 반영 목록에 등록
-    ScoredItems.Add(Item);
-
-    UE_LOG(
-        LogTemp,
-        Log,
-        TEXT("Item Entered DepositBox: %s / Score: +%d"),
         *Item->GetName(),
-        ItemValue
-    );*/
-}
-
-void AYKStealDepositPoint::OnItemEndOverlap(
-    UPrimitiveComponent* OverlappedComponent,
-    AActor* OtherActor,
-    UPrimitiveComponent* OtherComp,
-    int32 OtherBodyIndex
-)
-{
-    if (!HasAuthority() || !IsValid(OtherActor))
-    {
-        return;
-    }
-
-    AYKBaseItem* Item = Cast<AYKBaseItem>(OtherActor);
-
-    if (!IsValid(Item))
-    {
-        return;
-    }
-
-    // 점수에 반영되지 않은 아이템이면 무시
-    if (!ScoredItems.Remove(Item))
-    {
-        return;
-    }
-
-    AYKStealGameMode* StealGameMode =
-        Cast<AYKStealGameMode>(GetWorld()->GetAuthGameMode());
-
-    if (!IsValid(StealGameMode))
-    {
-        return;
-    }
-
-    const EYKTeam DepositTeam =
-        static_cast<EYKTeam>(DepositTeamID);
-
-    const int32 ItemValue = Item->GetCurrentItemValue();
-
-    // 점수 차감
-    StealGameMode->AddTeamScore(DepositTeam, -ItemValue);
-
-    StealGameMode->PublishScores();
-
-    UE_LOG(
-        LogTemp,
-        Log,
-        TEXT("Item Left DepositBox: %s / Score: -%d"),
-        *Item->GetName(),
-        ItemValue
+        Item->ItemValue
     );
 }

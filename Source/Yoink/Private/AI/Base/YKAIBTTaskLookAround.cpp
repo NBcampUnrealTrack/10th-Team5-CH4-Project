@@ -1,6 +1,5 @@
 #include "AI/Base/YKAIBTTaskLookAround.h"
 
-#include "AI/Base/YKAICharacter.h"
 #include "AIController.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "GameFramework/Pawn.h"
@@ -34,23 +33,7 @@ EBTNodeResult::Type UYKAIBTTaskLookAround::ExecuteTask(UBehaviorTreeComponent& O
 	FYKAIBTTaskLookAroundMemory* Memory = CastInstanceNodeMemory<FYKAIBTTaskLookAroundMemory>(NodeMemory);
 	Memory->ElapsedTime = 0.0f;
 	Memory->StartYaw = ControlledPawn->GetActorRotation().Yaw;
-	SetLookingAround(OwnerComp, true);
 	return EBTNodeResult::InProgress;
-}
-
-void UYKAIBTTaskLookAround::OnTaskFinished(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTNodeResult::Type TaskResult)
-{
-	SetLookingAround(OwnerComp, false);
-	Super::OnTaskFinished(OwnerComp, NodeMemory, TaskResult);
-}
-
-void UYKAIBTTaskLookAround::SetLookingAround(const UBehaviorTreeComponent& OwnerComp, bool bLookingAround)
-{
-	const AAIController* AIController = OwnerComp.GetAIOwner();
-	if (AYKAICharacter* AICharacter = AIController ? Cast<AYKAICharacter>(AIController->GetPawn()) : nullptr)
-	{
-		AICharacter->SetLookingAround(bLookingAround);
-	}
 }
 
 void UYKAIBTTaskLookAround::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)

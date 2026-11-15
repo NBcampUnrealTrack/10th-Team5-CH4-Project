@@ -22,15 +22,12 @@ public:
 	//입력 에셋의 기본 참조를 연결해 BP 수동 지정을 생략할 수 있게 함
 	AYKPlayerController();
 
-	//상호작용 키를 누르고 있는 시간이며 단위는 초임. 누르고 있지 않으면 음수임
-	float GetInteractHeldSeconds() const;
-	float GetInteractTapSeconds() const { return InteractTapSeconds; }
-
 private:
-
 	//소유 클라이언트의 카메라 상하 제한과 입력 매핑을 설정함
 	virtual void BeginPlay() override;
 
+	//로컬 플레이어가 폰 조작을 시작할 때 기본 시점 각도를 적용함
+	virtual void ClientRestart_Implementation(APawn* NewPawn) override;
 
 	//스폰 회전 설정이 끝난 뒤 첫 시점 갱신에서 기본 Pitch를 적용함
 	virtual void UpdateRotation(float InDeltaTime) override;
@@ -43,7 +40,6 @@ private:
 
 	//시점의 좌우 방향을 기준으로 소유한 폰에 이동 입력을 전달함
 	void Move(const FInputActionValue& Value);
-	void StopMove();
 
 	//마우스의 두 축 값을 컨트롤러 시점 회전에 전달함
 	void Look(const FInputActionValue& Value);
@@ -54,21 +50,9 @@ private:
 	void StopJump();
 	void Attack();
 	void Interact();
-	void InteractReleased();
-	void InteractHoldStarted();
-
-	//이 시간보다 짧게 누르면 내려놓기, 길게 누르면 줍기나 먹기로 봄. 단위는 초
-	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0.05"))
-	float InteractTapSeconds = 0.3f;
-
-	FTimerHandle InteractHoldTimer;
-	double InteractPressTime = -1.0;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;
-
-	//미믹 설치 입력을 캐릭터의 서버 요청으로 넘김
-	void PlaceMimic();
 
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugRagdoll();
@@ -77,8 +61,8 @@ private:
 	TSoftObjectPtr<UInputAction> DebugRagdollAction;
 
 
-	//같은 폰의 조종 확인이 재전송되어도 시점 초기화를 반복하지 않음
-	TWeakObjectPtr<APawn> CameraInitializedPawn;
+	//일반 시점 조작은 유지하고 폰 재시작 직후 한 번만 초기화함
+	bool bPendingInitialCameraRotation = false;
 
 	//C++에서 기본 매핑을 연결하며 필요하면 BP에서 교체할 수 있음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))

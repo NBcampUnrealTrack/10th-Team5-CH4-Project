@@ -1,6 +1,5 @@
 #include "Characters/YKPlayerController.h"
 #include "Components/InputComponent.h"
-#include "Components/YKCharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "InputCoreTypes.h"
@@ -121,27 +120,27 @@ void AYKPlayerController::BeginPlay()
 	}
 }
 
+void AYKPlayerController::ClientRestart_Implementation(APawn* NewPawn)
+{
+	Super::ClientRestart_Implementation(NewPawn);
+
+	//GameMode가 ClientRestart 이후 스폰 회전을 다시 설정하므로 첫 시점 갱신까지 적용을 미룸
+	bPendingInitialCameraRotation = IsLocalController() && IsValid(NewPawn) && GetPawn() == NewPawn;
+}
 
 void AYKPlayerController::UpdateRotation(float InDeltaTime)
 {
-	//복제된 폰이 먼저 화면에 잡힐 수 있어 첫 회전 갱신에서 기본 각도를 적용함
-	APawn* ControlledPawn = GetPawn();
-	if (!ControlledPawn)
-	{
-		CameraInitializedPawn.Reset();
-	}
-	else if (IsLocalController() && IsValid(ControlledPawn) && CameraInitializedPawn.Get() != ControlledPawn)
+	if (bPendingInitialCameraRotation && IsValid(GetPawn()))
 	{
 		FRotator ViewRotation = GetControlRotation();
 		ViewRotation.Pitch = DefaultCameraPitch;
 		SetControlRotation(ViewRotation);
-		CameraInitializedPawn = ControlledPawn;
+		bPendingInitialCameraRotation = false;
 	}
 
 	//초기화 후에도 엔진의 입력 처리와 Pitch 제한은 그대로 사용함
 	Super::UpdateRotation(InDeltaTime);
 }
-
 
 void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
@@ -185,9 +184,6 @@ void AYKPlayerController::SetupInputComponent()
 	//시연용 임시 시작 키. (현재 enter)
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
 
-	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
-	InputComponent->BindKey(EKeys::G, IE_Pressed, this, &AYKPlayerController::PlaceMimic);
-
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
 	if (!EnhancedInput)
 	{
@@ -209,8 +205,6 @@ void AYKPlayerController::SetupInputComponent()
 	if (UInputAction* Action = InteractAction.LoadSynchronous())
 	{
 		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::Interact);
-		//누르고 있어야 줍는 아이템은 키를 떼면 취소함
-		EnhancedInput->BindAction(Action, ETriggerEvent::Completed, this, &AYKPlayerController::InteractReleased);
 	}
 	else
 	{
@@ -219,8 +213,6 @@ void AYKPlayerController::SetupInputComponent()
 	if (MoveAction)
 	{
 		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AYKPlayerController::Move);
-		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Completed, this, &AYKPlayerController::StopMove);
-		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Canceled, this, &AYKPlayerController::StopMove);
 	}
 	if (LookAction)
 	{
@@ -264,26 +256,8 @@ void AYKPlayerController::Move(const FInputActionValue& Value)
 	const FRotator YawRotation(0.0f, GetControlRotation().Yaw, 0.0f);
 	const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
 	const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
-	const AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(ControlledPawn);
-	auto* Movement = PlayerCharacter ? Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()) : nullptr;
-	if (Movement)
-	{
-		Movement->UpdateLedgeInput(MovementInput, ForwardDirection, RightDirection);
-	}
 	ControlledPawn->AddMovementInput(ForwardDirection, MovementInput.Y);
 	ControlledPawn->AddMovementInput(RightDirection, MovementInput.X);
-}
-
-void AYKPlayerController::StopMove()
-{
-	//모든 방향키를 놓으면 Triggered가 호출되지 않으므로 매달리기 입력도 여기서 해제한다.
-	if (const auto* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
-	{
-		if (auto* Movement = Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()))
-		{
-			Movement->UpdateLedgeInput(FVector2D::ZeroVector, FVector::ZeroVector, FVector::ZeroVector);
-		}
-	}
 }
 
 void AYKPlayerController::Look(const FInputActionValue& Value)
@@ -319,11 +293,6 @@ void AYKPlayerController::StartJump()
 {
 	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
 	{
-		//지상 점프는 그대로 처리하고, 공중에서 새로 누른 입력은 이동 예측에도 기록함
-		if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()))
-		{
-			Movement->RequestWallJump();
-		}
 		PlayerCharacter->Jump();
 	}
 }
@@ -338,50 +307,9 @@ void AYKPlayerController::StopJump()
 
 void AYKPlayerController::Interact()
 {
-	//짧게와 길게는 키를 누른 쪽에서 판정해 네트워크 지연이 판정에 섞이지 않게 함
-	InteractPressTime = GetWorld()->GetTimeSeconds();
-	GetWorldTimerManager().SetTimer(InteractHoldTimer, this, &AYKPlayerController::InteractHoldStarted, InteractTapSeconds, false);
-}
-
-float AYKPlayerController::GetInteractHeldSeconds() const
-{
-	return InteractPressTime < 0.0 ? -1.0f : static_cast<float>(GetWorld()->GetTimeSeconds() - InteractPressTime);
-}
-
-void AYKPlayerController::InteractHoldStarted()
-{
 	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
 	{
 		PlayerCharacter->CTS_Interact();
-	}
-}
-
-void AYKPlayerController::InteractReleased()
-{
-	InteractPressTime = -1.0;
-	AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>();
-	if (GetWorldTimerManager().IsTimerActive(InteractHoldTimer))
-	{
-		//기준 시간 전에 뗐으면 짧게 누른 것으로 보고 내려놓음
-		GetWorldTimerManager().ClearTimer(InteractHoldTimer);
-		if (PlayerCharacter)
-		{
-			PlayerCharacter->CTS_InteractTap();
-		}
-		return;
-	}
-
-	if (PlayerCharacter)
-	{
-		PlayerCharacter->CTS_InteractReleased();
-	}
-}
-
-void AYKPlayerController::PlaceMimic()
-{
-	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
-	{
-		PlayerCharacter->CTS_PlaceMimic();
 	}
 }
 

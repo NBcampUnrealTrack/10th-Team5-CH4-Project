@@ -50,42 +50,6 @@ bool UYKStaminaComponent::TryConsumeStamina(float Amount)
 	return true;
 }
 
-bool UYKStaminaComponent::RestoreStamina(float Amount)
-{
-
-	if (!GetOwner() ||
-		!GetOwner()->HasAuthority() ||
-		!HasBegunPlay() ||
-		!FMath::IsFinite(Amount) ||
-		Amount <= 0.0f)
-	{
-		return false;
-	}
-
-	// 최대 스테미나를 초과하지 않도록 회복
-	const float PreviousStamina = CurrentStamina;
-	CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + Amount);
-
-	// 실제 회복된 양이 없다면 실패
-	if (CurrentStamina <= PreviousStamina)
-	{
-		return false;
-	}
-
-	// 아이템으로 회복했다면 고갈 상태에서 벗어난 것으로 처리
-	bRecoveringFromExhaustion = false;
-
-	// 회복 Tick 상태 갱신
-	UpdateRecoveryTick();
-
-	UE_LOG(LogTemp, Log,
-		TEXT("[Stamina] Restored: %.1f -> %.1f"),
-		PreviousStamina,
-		CurrentStamina);
-
-	return true;
-}
-
 void UYKStaminaComponent::SetStaminaConsumptionActive(bool bActive)
 {
 	if (!HasBegunPlay() || !GetOwner() || !GetOwner()->HasAuthority())

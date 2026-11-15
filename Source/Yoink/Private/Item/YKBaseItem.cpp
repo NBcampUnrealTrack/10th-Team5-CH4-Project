@@ -5,9 +5,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SphereComponent.h"
-#include "Engine/DataTable.h"
-#include "Core/YKDataTables.h"
-
+#include "Core/YKTypes.h"
 
 // Sets default values
 AYKBaseItem::AYKBaseItem()
@@ -37,19 +35,12 @@ AYKBaseItem::AYKBaseItem()
 	InteractionCollision->SetCollisionObjectType(ECC_WorldDynamic);
 	InteractionCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractionCollision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-	InteractionCollision->SetCollisionResponseToChannel(
-		ECC_WorldDynamic,
-		ECR_Overlap
-	);
-
-	InteractionCollision->SetGenerateOverlapEvents(true);
 }
 
 bool AYKBaseItem::CanBePickedUp() const
 {
 	return ItemState == EYKItemState::World ||
-		ItemState == EYKItemState::Dropped ||
-		ItemState == EYKItemState::Deposited;
+		ItemState == EYKItemState::Dropped;
 }
 
 bool AYKBaseItem::PickupItem()
@@ -89,12 +80,8 @@ bool AYKBaseItem::DepositItem(int32 TeamID)
 	if (!HasAuthority())
 		return false;
 
-	// 운반 중이거나 내려놓은 아이템만 허용
-	if (ItemState != EYKItemState::Carried &&
-		ItemState != EYKItemState::Dropped)
-	{
+	if (ItemState != EYKItemState::Carried)
 		return false;
-	}
 
 	if (TeamID == INDEX_NONE)
 		return false;
@@ -107,63 +94,11 @@ bool AYKBaseItem::DepositItem(int32 TeamID)
 	return true;
 }
 
-int32 AYKBaseItem::GetCurrentItemValue() const
-{
-	return ItemValue;
-}
-
-void AYKBaseItem::InitializeItemData()
-{
-	if (!ItemDataTable)
-	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("ItemDataTable is not assigned: %s"),
-			*GetName());
-
-		return;
-	}
-
-	if (ItemID.IsNone())
-	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("ItemID is None: %s"),
-			*GetName());
-
-		return;
-	}
-
-	const FYKItemData* Data =
-		ItemDataTable->FindRow<FYKItemData>(
-			ItemID,
-			TEXT("InitializeItemData")
-		);
-
-	if (!Data)
-	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("Item Data not found: %s"),
-			*ItemID.ToString());
-
-		return;
-	}
-
-	ItemName = Data->ItemName;
-	ItemValue = Data->ItemValue;
-	ItemWeight = Data->ItemWeight;
-
-	UE_LOG(LogTemp, Log,
-		TEXT("Item Data Loaded: %s / Value: %d / Weight: %d"),
-		*ItemName.ToString(),
-		ItemValue,
-		ItemWeight);
-}
-
 // Called when the game starts or when spawned
 void AYKBaseItem::BeginPlay()
 {
 	Super::BeginPlay();
 	
-	InitializeItemData();
 }
 
 void AYKBaseItem::OnRep_ItemState()
@@ -183,11 +118,6 @@ void AYKBaseItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 
 	DOREPLIFETIME(AYKBaseItem, ItemState);
 	DOREPLIFETIME(AYKBaseItem, DepositedTeamID);
-}
-
-bool AYKBaseItem::UseItem(AYKPlayerCharacter* Player)
-{
-	return false;
 }
 
 

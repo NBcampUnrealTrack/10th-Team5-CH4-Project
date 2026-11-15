@@ -3,7 +3,6 @@
 
 #include "Core/Steal/YKStealGameState.h"
 #include "Net/UnrealNetwork.h"
-#include "Core/YKDataTables.h"
 
 AYKStealGameState::AYKStealGameState()
 {

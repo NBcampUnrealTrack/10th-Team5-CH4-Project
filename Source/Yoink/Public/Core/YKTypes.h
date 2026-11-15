@@ -7,7 +7,7 @@
 
 // 게임 진행 날짜
 UENUM(BlueprintType)
-enum class EYKPhaseTemp : uint8
+enum class EYKPhase : uint8
 {
     NotStarted UMETA(DisplayName = "Not Started"),
 
@@ -28,7 +28,7 @@ enum class EYKPhaseTemp : uint8
 
 // 팀 구분
 UENUM(BlueprintType)
-enum class EYKTeamTemp : uint8
+enum class EYKTeam : uint8
 {
     Team0,
     Team1
@@ -36,7 +36,7 @@ enum class EYKTeamTemp : uint8
 
 // 아이템 상태
 UENUM(BlueprintType)
-enum class EYKItemStateTemp : uint8
+enum class EYKItemState : uint8
 {
     //Idle,
     //BeingStolen,
@@ -50,7 +50,7 @@ enum class EYKItemStateTemp : uint8
 };
 
 UENUM(BlueprintType)
-enum class EYKMatchResultTemp : uint8
+enum class EYKMatchResult : uint8
 {
     Undecided UMETA(DisplayName = "Undecided"),
     Team0Win UMETA(DisplayName = "Team 0 Win"),

@@ -7,7 +7,7 @@
 #include "YKStealGameMode.generated.h"
 
 class UYKStealPhaseData;
-class AYKItemSpawnManager;
+
 enum class EYKTeam : uint8;
 
 UCLASS()
@@ -27,19 +27,6 @@ public:
 
     // 경기 종료 및 승자 판정
     void FinishMatch();
-
-    // 생성할 스폰 매니저 클래스
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Spawn")
-    TSubclassOf<AYKItemSpawnManager> ItemSpawnManagerClass;
-
-    // 런타임에 생성된 스폰 매니저
-    UPROPERTY(Transient)
-    TObjectPtr<AYKItemSpawnManager> ItemSpawnManager;
-
-    AYKItemSpawnManager* GetItemSpawnManager() const
-    {
-        return ItemSpawnManager;
-    }
 
 protected:
 
@@ -61,8 +48,6 @@ protected:
 
     // 경기 종료 여부
     bool bIsMatchFinished = false;
-
-
 protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Phase")
