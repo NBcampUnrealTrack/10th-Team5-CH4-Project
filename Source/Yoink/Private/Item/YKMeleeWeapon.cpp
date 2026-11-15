@@ -115,7 +115,7 @@ void AYKMeleeWeapon::OnHitCollisionHit(AActor* OtherActor)
     //칼날이 서버에서 닿은 대상을 든 사람에서 이어 보여 줌
     MC_DrawAttackDebug(Start, OtherActor->GetActorLocation(), 0.0f, true);
     //겹침 판정이라 맞은 점이 없어서 대상 중심에 띄움
-    MC_PlayHitParticle(OtherActor->GetActorLocation());
+    MC_PlayHitEffect(OtherActor->GetActorLocation());
 
     //부수는 건 휘두르기가 끝난 뒤 FinishSwing에서 함
     if (bFirstHit)

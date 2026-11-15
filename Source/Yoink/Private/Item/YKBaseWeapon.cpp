@@ -8,6 +8,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/DataTable.h"
 #include "Net/UnrealNetwork.h"
+#include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 
@@ -207,12 +208,21 @@ void AYKBaseWeapon::MC_DrawAttackDebug_Implementation(FVector Start, FVector End
 #endif
 }
 
-void AYKBaseWeapon::MC_PlayHitParticle_Implementation(FVector_NetQuantize Location)
+void AYKBaseWeapon::MC_PlayHitEffect_Implementation(FVector_NetQuantize Location)
 {
-    //데디 서버는 화면이 없어서 띄우지 않음
-    if (HitParticle && GetNetMode() != NM_DedicatedServer)
+    //데디 서버는 화면과 스피커가 없어서 건너뜀
+    if (GetNetMode() == NM_DedicatedServer)
+    {
+        return;
+    }
+
+    if (HitParticle)
     {
         UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, HitParticle, Location);
+    }
+    if (HitSound)
+    {
+        UGameplayStatics::PlaySoundAtLocation(this, HitSound, Location);
     }
 }
 
