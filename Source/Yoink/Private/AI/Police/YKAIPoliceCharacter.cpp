@@ -29,8 +29,8 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	PatrolComponent = CreateDefaultSubobject<UYKAIPatrolComponent>(TEXT("PatrolComponent"));
 
 	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
-	//시험용 값임. 플레이어보다 절반 빨리 풀림
-	StatusEffectComponent->StatusDurationMultiplier = 0.5f;
+	//시험용 값임. 플레이어와 같은 시간 동안 걸려 있음. 0.5일 때는 공중에 떠 있는 동안 풀렸음
+	StatusEffectComponent->StatusDurationMultiplier = 1.0f;
 	//플레이어 무기에 맞아도 날아가지 않고 그 자리에서 쓰러짐
 	StatusEffectComponent->bCanBeLaunched = false;
 
