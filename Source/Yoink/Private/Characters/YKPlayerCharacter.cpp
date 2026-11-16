@@ -17,9 +17,11 @@
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
+#include "Components/YKMeleeHitBoxComponent.h"
 #include "Components/YKOcclusionComponent.h"
 #include "Components/YKSoundComponent.h"
 #include "Components/YKStaminaComponent.h"
@@ -115,6 +117,37 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	{
 		UE_LOG(LogTemp, Error, TEXT("[Attack] Missing default sword clip: Attack=%s Slash=%s"),
 			*GetNameSafe(SwordAttackAnimation), *GetNameSafe(SwordSlashAnimation));
+	}
+
+	//주먹 판정은 경찰 주먹과 같은 박스를 씀. 콜리전 설정은 컴포넌트가 맡음
+	PunchHitCollision = CreateDefaultSubobject<UYKMeleeHitBoxComponent>(TEXT("PunchHitCollision"));
+	PunchHitCollision->SetupAttachment(GetMesh(), TEXT("hand_r"));
+	PunchHitCollision->SetBoxExtent(FVector(15.0f, 15.0f, 15.0f));
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> PunchHitClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_RecivingHeavyDamage.Anim_Vexa_RecivingHeavyDamage"));
+	PunchHitAnimation = PunchHitClip.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FlashMaterial(
+		TEXT("/Game/AYoink/Characters/Materials/M_PunchFlash.M_PunchFlash"));
+	PunchFlashMaterial = FlashMaterial.Object;
+	if (!PunchHitClip.Succeeded())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Punch] Default hit reaction animation could not be loaded."));
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> PunchClip(
+		TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Mutant_Punch_Right.Anim_Mutant_Punch_Right"));
+	PunchAnimation = PunchClip.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> LeftPunchClip(
+		TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Mutant_Punch_Left.Anim_Mutant_Punch_Left"));
+	LeftPunchAnimation = LeftPunchClip.Object;
+	if (!LeftPunchClip.Succeeded())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Punch] Default left punch animation could not be loaded."));
+	}
+	if (!PunchClip.Succeeded())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Punch] Default punch animation could not be loaded."));
 	}
 
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> FireClip(
@@ -214,8 +247,22 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 
 	//키를 누른 순간부터 진행을 세도록 짧게/길게 판정에 쓴 시간을 넘김
 	const AYKPlayerController* PlayerController = Cast<AYKPlayerController>(Controller);
-	const float HeldSeconds = PlayerController ? PlayerController->GetInteractTapSeconds() : 0.0f;
+	TryInteract(PlayerController ? PlayerController->GetInteractTapSeconds() : 0.0f, true);
+}
 
+void AYKPlayerCharacter::CTS_InteractRetry_Implementation()
+{
+	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None || CarryComponent->GetPickupProgress() >= 0.0f)
+	{
+		return;
+	}
+
+	//범위에 막 들어온 아이템이라 처음부터 셈. 먹기는 키를 누른 순간에만 시작함
+	TryInteract(0.0f, false);
+}
+
+void AYKPlayerCharacter::TryInteract(float HeldSeconds, bool bAllowUse)
+{
 	//주울 수 있는 아이템이 있으면 줍기를 먼저 함. 결과는 HandlePickupFinished에서 기록함
 	AYKBaseItem* Candidate = CarryComponent->FindPickupCandidate();
 	if (Candidate && CarryComponent->CanCarry(Candidate))
@@ -239,6 +286,11 @@ void AYKPlayerCharacter::CTS_Interact_Implementation()
 			return;
 		}
 		CarryComponent->BeginPickup(Candidate, HeldSeconds);
+		return;
+	}
+
+	if (!bAllowUse)
+	{
 		return;
 	}
 
@@ -391,6 +443,9 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	//들고 있던 아이템 정리는 운반 컴포넌트의 EndPlay에서 처리함
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
 	GetWorldTimerManager().ClearTimer(RangedFireTimer);
+	GetWorldTimerManager().ClearTimer(MeleeLungeTimer);
+	FinishPunchFlash();
+	EndPunch();
 	StatusEffectComponent->OnStatusChanged.RemoveDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
 	AHUD::OnHUDPostRender.Remove(InteractLogDrawHandle);
 	Super::EndPlay(EndPlayReason);
@@ -422,7 +477,11 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 	AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(GetCarriedItem());
 	if (!IsValid(Weapon) || Weapon->ItemState != EYKItemState::Carried)
 	{
-		UE_LOG(LogTemp, Log, TEXT("[Attack][Server] %s attacked (request only)."), *GetName());
+		//무기가 없으면 주먹으로 공격함. 무기가 아닌 물건을 들고 있으면 공격 키가 아무것도 하지 않음
+		if (!CarryComponent->IsCarrying())
+		{
+			StartPunch();
+		}
 		return;
 	}
 
@@ -454,6 +513,22 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 		//한 번의 휘두르기에 한 번만 호출한다. 명중 판정과 내구도 소모는 무기가 처리함
 		//판정은 모션 시작부터 끝까지 켜서 위에서 모션을 튼 바로 뒤에 요청함
 		Melee->Attack();
+
+		//휘두를 때 앞으로 내디뎌 리치를 보완함
+		const int32 LungeFrame = Clip == SwordSlashAnimation ? SwordSlashLungeFrame : SwordAttackLungeFrame;
+		const double ClipFrameRate = FMath::Max(1.0, Clip->GetSamplingFrameRate().AsDecimal());
+		const float LungeDelay = static_cast<float>(LungeFrame / ClipFrameRate / (AssetRate * Rate));
+		if (LungeDelay > 0.0f)
+		{
+			GetWorldTimerManager().SetTimer(MeleeLungeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				StartAttackLunge(AttackLungeSpeed);
+			}), LungeDelay, false);
+		}
+		else
+		{
+			StartAttackLunge(AttackLungeSpeed);
+		}
 	}
 	else
 	{
@@ -468,6 +543,7 @@ void AYKPlayerCharacter::BeginPlay()
 	{
 		StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
 		CarryComponent->OnPickupFinished.AddUObject(this, &AYKPlayerCharacter::HandlePickupFinished);
+		PunchHitCollision->OnMeleeHit.AddUObject(this, &AYKPlayerCharacter::OnPunchHit);
 	}
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
@@ -484,6 +560,227 @@ void AYKPlayerCharacter::BeginPlay()
 		TestStatus->RegisterComponent();
 	}
 #endif
+}
+
+void AYKPlayerCharacter::StartPunch()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if ((!PunchAnimation && !LeftPunchAnimation) || Now < NextPunchTime || PunchMontage.IsValid())
+	{
+		return;
+	}
+
+	//주먹 박스가 손을 따라가야 해서 데디 서버에서도 모션을 틀고, 그 모션이 끝날 때 판정을 끝냄
+	const float Rate = FMath::Max(0.1f, PunchPlayRate);
+	const bool bLeftPunch = LeftPunchAnimation && (!PunchAnimation || FMath::RandBool());
+	const FName HandBone = bLeftPunch ? TEXT("hand_l") : TEXT("hand_r");
+	PunchHitCollision->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepRelativeTransform, HandBone);
+	//손목 회전과 상관없이 위아래가 월드 기준이 되게 해서, 점프 중에도 아래쪽 상대에게 닿게 높이를 따로 키움
+	PunchHitCollision->SetUsingAbsoluteRotation(true);
+	PunchHitCollision->SetWorldRotation(FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
+	PunchHitCollision->SetBoxExtent(FVector(PunchHitBoxExtent, PunchHitBoxExtent, PunchHitBoxHalfHeight));
+	UAnimSequence* PunchClip = bLeftPunch ? LeftPunchAnimation.Get() : PunchAnimation.Get();
+	MC_PlayCombatAnimation(PunchClip, Rate, 0.18f, 0.18f);
+
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (!AnimInstance || !AnimInstance->IsAnyMontagePlaying())
+	{
+		return;
+	}
+
+	NextPunchTime = Now + PunchCooldownSeconds;
+	PunchMontage = AnimInstance->GetCurrentActiveMontage();
+	AnimInstance->OnMontageEnded.AddDynamic(this, &AYKPlayerCharacter::OnPunchMontageEnded);
+
+	//팔을 뻗는 프레임 구간에서만 판정함. 재생 속도가 느리면 실제 시간도 그만큼 늘어남
+	const double FrameRate = FMath::Max(1.0, PunchClip->GetSamplingFrameRate().AsDecimal());
+	const float StartDelay = static_cast<float>(PunchHitStartFrame / FrameRate / Rate);
+	const float WindowSeconds = static_cast<float>(FMath::Max(1, PunchHitEndFrame - PunchHitStartFrame) / FrameRate / Rate);
+	const FTimerDelegate EndWindow = FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		PunchHitCollision->EndHitTrace();
+	});
+	const FTimerDelegate BeginWindow = FTimerDelegate::CreateWeakLambda(this, [this, EndWindow, WindowSeconds]()
+	{
+		//켜는 순간 이미 주먹 안에 있는 대상도 바로 확인함
+		PunchHitCollision->BeginHitTrace();
+		GetWorldTimerManager().SetTimer(PunchHitWindowTimer, EndWindow, WindowSeconds, false);
+		//팔을 뻗는 순간 한 발 내디뎌 리치를 보완함
+		StartAttackLunge(AttackLungeSpeed);
+	});
+	if (StartDelay > 0.0f)
+	{
+		GetWorldTimerManager().SetTimer(PunchHitWindowTimer, BeginWindow, StartDelay, false);
+	}
+	else
+	{
+		BeginWindow.Execute();
+	}
+}
+
+void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)
+{
+	//휘두르다 상태이상에 걸리면 남은 판정을 끝냄
+	if (StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
+	{
+		EndPunch();
+		return;
+	}
+
+	//주먹은 플레이어만 맞힘. 경찰은 맞지 않음
+	AYKPlayerCharacter* Target = Cast<AYKPlayerCharacter>(OtherActor);
+	if (!Target || Target == this || PunchHitActors.Contains(Target))
+	{
+		return;
+	}
+
+	//벽 너머 대상은 맞지 않게 둘 사이가 막혔는지 확인함
+	FCollisionQueryParams SightParams;
+	SightParams.AddIgnoredActor(this);
+	SightParams.AddIgnoredActor(Target);
+	//두 캐릭터가 들고 있는 아이템도 벽으로 보지 않게 제외함
+	TArray<AActor*> AttachedActors;
+	GetAttachedActors(AttachedActors);
+	Target->GetAttachedActors(AttachedActors, false);
+	SightParams.AddIgnoredActors(AttachedActors);
+	if (GetWorld()->LineTraceTestByChannel(GetActorLocation(), Target->GetActorLocation(), ECC_Visibility, SightParams))
+	{
+		return;
+	}
+
+	//맞은 뒤 무적 시간 안이면 효과를 걸지 않음
+	if (Target->IsHitInvincible())
+	{
+		return;
+	}
+
+	PunchHitActors.Add(Target);
+
+	//같은 팀도 맞음. 팀원 아이템을 떨어뜨릴지는 설정으로 정함
+	const AYKPlayerState* MyState = GetPlayerState<AYKPlayerState>();
+	const AYKPlayerState* TargetState = Target->GetPlayerState<AYKPlayerState>();
+	const bool bTeammate = MyState && TargetState && MyState->GetTeamId() != EYKTeam::None && MyState->GetTeamId() == TargetState->GetTeamId();
+	if (!bTeammate || bPunchDropsTeammateItem)
+	{
+		//바닥이 없어도 떨어뜨려야 해서 쓰러질 때처럼 물리로 놓음
+		Target->CarryComponent->ReleaseLastCarriedItem(EYKItemReleaseReason::Ragdoll);
+	}
+	Target->StatusEffectComponent->ApplyStatus(PunchStatusEffect);
+	Target->StartHitInvincibility();
+	if (Target->PunchHitAnimation)
+	{
+		Target->MC_PlayCombatAnimation(Target->PunchHitAnimation, 0.75f);
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[Punch][Server] %s hit %s (Teammate=%d)."), *GetName(), *Target->GetName(), bTeammate ? 1 : 0);
+}
+
+bool AYKPlayerCharacter::IsHitInvincible() const
+{
+	return GetWorld() && GetWorld()->GetTimeSeconds() < HitInvincibleEndTime;
+}
+
+void AYKPlayerCharacter::StartHitInvincibility()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	HitInvincibleEndTime = GetWorld()->GetTimeSeconds() + HitInvincibleSeconds;
+	MC_PlayPunchFlash();
+}
+
+void AYKPlayerCharacter::MC_PlayPunchFlash_Implementation()
+{
+	if (GetNetMode() == NM_DedicatedServer || !PunchFlashMaterial || !GetMesh())
+	{
+		return;
+	}
+
+	if (!PunchFlashInstance)
+	{
+		PunchFlashInstance = UMaterialInstanceDynamic::Create(PunchFlashMaterial, this);
+	}
+	//원래 머티리얼은 두고 그 위에 흰색을 덧씌워 맞는 즉시 가장 밝게 보이게 함
+	PunchFlashStartTime = GetWorld()->GetTimeSeconds();
+	PunchFlashInstance->SetScalarParameterValue(TEXT("Amount"), PunchFlashMaxAmount);
+	GetMesh()->SetOverlayMaterial(PunchFlashInstance);
+	GetWorldTimerManager().SetTimer(PunchFlashTimer, this, &AYKPlayerCharacter::UpdatePunchFlash, 1.0f / 60.0f, true);
+}
+
+void AYKPlayerCharacter::UpdatePunchFlash()
+{
+	const float Alpha = static_cast<float>((GetWorld()->GetTimeSeconds() - PunchFlashStartTime) / HitInvincibleSeconds);
+	if (Alpha >= 1.0f || !PunchFlashInstance)
+	{
+		FinishPunchFlash();
+		return;
+	}
+	//전체 밝기는 시간에 따라 줄고, 그 안에서 켜짐과 꺼짐을 번갈아 깜빡임. 첫 구간은 켜짐
+	const double Elapsed = GetWorld()->GetTimeSeconds() - PunchFlashStartTime;
+	const bool bBlinkOn = FMath::FloorToInt(Elapsed / PunchFlashBlinkSeconds) % 2 == 0;
+	PunchFlashInstance->SetScalarParameterValue(TEXT("Amount"), bBlinkOn ? PunchFlashMaxAmount * (1.0f - Alpha) : 0.0f);
+}
+
+void AYKPlayerCharacter::FinishPunchFlash()
+{
+	GetWorldTimerManager().ClearTimer(PunchFlashTimer);
+	if (GetMesh() && PunchFlashInstance && GetMesh()->GetOverlayMaterial() == PunchFlashInstance)
+	{
+		GetMesh()->SetOverlayMaterial(nullptr);
+	}
+}
+
+void AYKPlayerCharacter::StartAttackLunge(float Speed)
+{
+	if (Speed <= 0.0f)
+	{
+		return;
+	}
+	//서버와 때리는 클라이언트가 같은 속도로 내디뎌서 위치 보정이 튀지 않게 함. 호스트는 서버에서 바로 처리됨
+	ApplyAttackLunge(Speed);
+	if (!IsLocallyControlled())
+	{
+		STC_AttackLunge(Speed);
+	}
+}
+
+void AYKPlayerCharacter::STC_AttackLunge_Implementation(float Speed)
+{
+	ApplyAttackLunge(Speed);
+}
+
+void AYKPlayerCharacter::ApplyAttackLunge(float Speed)
+{
+	//땅과 공중 모두 내디딤. 수평 속도만 덮어써서 위아래 움직임은 그대로 둠
+	LaunchCharacter(GetActorForwardVector() * Speed, true, false);
+}
+
+void AYKPlayerCharacter::OnPunchMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	//다른 모션이 끝난 알림이면 무시함
+	if (Montage != PunchMontage.Get())
+	{
+		return;
+	}
+
+	EndPunch();
+}
+
+void AYKPlayerCharacter::EndPunch()
+{
+	GetWorldTimerManager().ClearTimer(PunchHitWindowTimer);
+	if (PunchHitCollision)
+	{
+		PunchHitCollision->EndHitTrace();
+	}
+	PunchHitActors.Reset();
+
+	if (UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		AnimInstance->OnMontageEnded.RemoveDynamic(this, &AYKPlayerCharacter::OnPunchMontageEnded);
+	}
+	PunchMontage.Reset();
 }
 
 void AYKPlayerCharacter::HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus)
@@ -570,7 +867,7 @@ bool AYKPlayerCharacter::ReceiveMeleeHit()
 	return true;
 }
 
-void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* Animation, float PlayRate)
+void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* Animation, float PlayRate, float BlendOutSeconds, float BlendInSeconds)
 {
 	//무기 콜리전이 칼 위치를 따라가야 해서 데디 서버에서도 재생함
 	if (!Animation)
@@ -581,6 +878,6 @@ void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* An
 	//서버가 고른 공격 클립을 상체 슬롯에서 재생함
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
-		AnimInstance->PlaySlotAnimationAsDynamicMontage(Animation, TEXT("DefaultSlot"), 0.05f, 0.08f, PlayRate);
+		AnimInstance->PlaySlotAnimationAsDynamicMontage(Animation, TEXT("DefaultSlot"), BlendInSeconds, BlendOutSeconds, PlayRate);
 	}
 }
