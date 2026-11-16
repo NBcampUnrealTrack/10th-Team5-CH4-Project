@@ -7,7 +7,8 @@
 #include "Components/SphereComponent.h"
 #include "Engine/DataTable.h"
 #include "Core/YKDataTables.h"
-
+#include "GameFramework/Pawn.h"
+#include "Components/PrimitiveComponent.h"
 
 // Sets default values
 AYKBaseItem::AYKBaseItem()
@@ -42,7 +43,23 @@ AYKBaseItem::AYKBaseItem()
 		ECR_Overlap
 	);
 
+	// 충돌 이벤트 활성화
 	InteractionCollision->SetGenerateOverlapEvents(true);
+
+	// 외곽선 초기 설정
+	ItemMesh->SetRenderCustomDepth(false);
+	ItemMesh->SetCustomDepthStencilValue(OutlineStencilValue);
+
+	// 충돌 이벤트 등록
+	InteractionCollision->OnComponentBeginOverlap.AddDynamic(
+		this,
+		&AYKBaseItem::OnInteractionBeginOverlap
+	);
+
+	InteractionCollision->OnComponentEndOverlap.AddDynamic(
+		this,
+		&AYKBaseItem::OnInteractionEndOverlap
+	);
 }
 
 bool AYKBaseItem::CanBePickedUp() const
@@ -196,5 +213,53 @@ bool AYKBaseItem::UseItem(AYKPlayerCharacter* Player)
 	return false;
 }
 
+void AYKBaseItem::SetOutlineEnabled(bool bEnabled)
+{
+	if (!IsValid(ItemMesh))
+		return;
 
+	ItemMesh->SetRenderCustomDepth(bEnabled);
+}
 
+void AYKBaseItem::OnInteractionBeginOverlap(
+	UPrimitiveComponent* OverlappedComponent,
+	AActor* OtherActor,
+	UPrimitiveComponent* OtherComp,
+	int32 OtherBodyIndex,
+	bool bFromSweep,
+	const FHitResult& SweepResult
+)
+{
+	APawn* OverlappingPawn = Cast<APawn>(OtherActor);
+
+	if (!IsValid(OverlappingPawn))
+		return;
+
+	// 로컬 플레이어만 처리
+	if (!OverlappingPawn->IsLocallyControlled())
+		return;
+
+	// 획득 가능한 아이템만 외곽선 표시
+	if (!CanBePickedUp())
+		return;
+
+	SetOutlineEnabled(true);
+}
+
+void AYKBaseItem::OnInteractionEndOverlap(
+	UPrimitiveComponent* OverlappedComponent,
+	AActor* OtherActor,
+	UPrimitiveComponent* OtherComp,
+	int32 OtherBodyIndex
+)
+{
+	APawn* OverlappingPawn = Cast<APawn>(OtherActor);
+
+	if (!IsValid(OverlappingPawn))
+		return;
+
+	if (!OverlappingPawn->IsLocallyControlled())
+		return;
+
+	SetOutlineEnabled(false);
+}

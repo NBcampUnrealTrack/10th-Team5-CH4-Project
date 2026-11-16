@@ -10,6 +10,7 @@
 class USphereComponent;
 class UDataTable;
 class AYKPlayerCharacter;
+class UPrimitiveComponent;
 
 UCLASS(BlueprintType, Blueprintable)
 class YOINK_API AYKBaseItem : public AActor
@@ -70,6 +71,10 @@ public:
     UFUNCTION(BlueprintPure, Category = "Item")
     float GetPickupSeconds() const;
 
+    // 아이템 외곽선 활성화/비활성화
+    UFUNCTION(BlueprintCallable, Category = "Item|Outline")
+    void SetOutlineEnabled(bool bEnabled);
+
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
@@ -83,6 +88,29 @@ protected:
 
     // DataTable에서 아이템 정보 초기화
     virtual void InitializeItemData();
+
+    // 아이템 줍기 범위 진입
+    UFUNCTION()
+    void OnInteractionBeginOverlap(
+        UPrimitiveComponent* OverlappedComponent,
+        AActor* OtherActor,
+        UPrimitiveComponent* OtherComp,
+        int32 OtherBodyIndex,
+        bool bFromSweep,
+        const FHitResult& SweepResult
+    );
+
+    // 아이템 줍기 범위 이탈
+    UFUNCTION()
+    void OnInteractionEndOverlap(
+        UPrimitiveComponent* OverlappedComponent,
+        AActor* OtherActor,
+        UPrimitiveComponent* OtherComp,
+        int32 OtherBodyIndex
+    );
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Outline")
+    int32 OutlineStencilValue = 1;
 public:	
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
