@@ -114,6 +114,11 @@ void AYKMeleeWeapon::OnHitCollisionHit(AActor* OtherActor)
     SightParams.AddIgnoredActor(this);
     SightParams.AddIgnoredActor(Wielder);
     SightParams.AddIgnoredActor(OtherActor);
+    //양쪽 캐릭터가 들고 있는 아이템은 벽 검사에서 제외함
+    TArray<AActor*> AttachedActors;
+    Wielder->GetAttachedActors(AttachedActors);
+    OtherActor->GetAttachedActors(AttachedActors, false);
+    SightParams.AddIgnoredActors(AttachedActors);
     if (GetWorld()->LineTraceTestByChannel(Start, OtherActor->GetActorLocation(), ECC_Visibility, SightParams))
     {
         return;

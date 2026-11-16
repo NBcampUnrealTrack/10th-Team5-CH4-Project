@@ -2,6 +2,7 @@
 
 
 #include "Item/YKBaseWeapon.h"
+#include "Characters/YKPlayerCharacter.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/YKCarryComponent.h"
 #include "Components/YKStatusEffectComponent.h"
@@ -150,6 +151,13 @@ bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
 
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
 {
+    //플레이어가 피격 무적 중이면 효과와 내구도 소모를 건너뜀
+    AYKPlayerCharacter* HitPlayer = Cast<AYKPlayerCharacter>(HitActor);
+    if (HitPlayer && HitPlayer->IsHitInvincible())
+    {
+        return false;
+    }
+
     UYKStatusEffectComponent* StatusEffectComponent = HitActor ? HitActor->FindComponentByClass<UYKStatusEffectComponent>() : nullptr;
     //이미 상태이상에 걸린 대상은 효과가 다시 걸리지 않아서 맞힌 것으로 세지 않음. 내구도도 닳지 않음
     if (!StatusEffectComponent || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
@@ -165,6 +173,11 @@ bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection
     else
     {
         StatusEffectComponent->ApplyStatus(HitStatusEffect);
+    }
+
+    if (HitPlayer)
+    {
+        HitPlayer->StartHitInvincibility();
     }
     return true;
 }

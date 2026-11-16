@@ -365,6 +365,11 @@ void AYKAIPoliceCharacter::OnAttackHit(AActor* OtherActor)
 	FCollisionQueryParams SightParams;
 	SightParams.AddIgnoredActor(this);
 	SightParams.AddIgnoredActor(OtherActor);
+	//양쪽 캐릭터가 들고 있는 아이템은 벽 검사에서 제외함
+	TArray<AActor*> AttachedActors;
+	GetAttachedActors(AttachedActors);
+	OtherActor->GetAttachedActors(AttachedActors, false);
+	SightParams.AddIgnoredActors(AttachedActors);
 	if (GetWorld()->LineTraceTestByChannel(GetActorLocation(), OtherActor->GetActorLocation(), ECC_Visibility, SightParams))
 	{
 		return;
