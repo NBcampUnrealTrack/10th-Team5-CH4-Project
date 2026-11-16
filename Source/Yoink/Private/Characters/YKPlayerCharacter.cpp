@@ -648,8 +648,8 @@ void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)
 		return;
 	}
 
-	//맞은 뒤 무적 시간 안이면 효과를 걸지 않음
-	if (Target->IsHitInvincible())
+	//맞은 뒤 무적 시간 안이거나 이미 래그돌·기절 등 상태이상이면 효과를 걸지 않음
+	if (Target->IsHitInvincible() || Target->StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
 	{
 		return;
 	}
