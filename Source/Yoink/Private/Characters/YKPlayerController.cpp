@@ -494,3 +494,57 @@ void AYKPlayerController::CreateStealHUD()
 	// 화면에 표시
 	StealHUD->AddToViewport();
 }
+void AYKPlayerController::YKApplyStatus(const FString& StatusName)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	//이름으로 상태를 찾음. 예: Frozen, Dancing, Stunned, Ragdoll
+	const UEnum* StatusEnum = StaticEnum<EYKStatusEffect>();
+	const int64 Value = StatusEnum ? StatusEnum->GetValueByNameString(StatusName) : INDEX_NONE;
+	if (Value == INDEX_NONE)
+	{
+		ClientMessage(FString::Printf(TEXT("[DebugStatus] Unknown status: %s"), *StatusName));
+		return;
+	}
+	CTS_DebugApplyStatus(static_cast<EYKStatusEffect>(Value));
+#endif
+}
+
+void AYKPlayerController::CTS_DebugApplyStatus_Implementation(EYKStatusEffect Status)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	APawn* MyPawn = GetPawn();
+	if (!MyPawn)
+	{
+		return;
+	}
+	//앞쪽 4m 안에서 가장 가까운 다른 플레이어를 고르고, 없으면 나에게 검
+	APawn* Target = MyPawn;
+	float BestDistanceSquared = FMath::Square(400.0f);
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APawn* Other = It->IsValid() ? (*It)->GetPawn() : nullptr;
+		if (!Other || Other == MyPawn)
+		{
+			continue;
+		}
+		const FVector ToOther = Other->GetActorLocation() - MyPawn->GetActorLocation();
+		const float DistanceSquared = ToOther.SizeSquared();
+		if (DistanceSquared < BestDistanceSquared && FVector::DotProduct(ToOther.GetSafeNormal2D(), MyPawn->GetActorForwardVector()) > 0.0f)
+		{
+			BestDistanceSquared = DistanceSquared;
+			Target = Other;
+		}
+	}
+	if (UYKStatusEffectComponent* TargetStatus = Target->FindComponentByClass<UYKStatusEffectComponent>())
+	{
+		if (Status == EYKStatusEffect::Ragdoll)
+		{
+			TargetStatus->ApplyRagdoll(MyPawn->GetActorForwardVector(), 10.0f);
+		}
+		else
+		{
+			TargetStatus->ApplyStatus(Status);
+		}
+	}
+#endif
+}

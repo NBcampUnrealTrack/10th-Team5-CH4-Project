@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -25,6 +25,8 @@ class UYKStaminaComponent;
 class UYKStatusEffectComponent;
 class UNiagaraSystem;
 class UNiagaraComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
 class USoundBase;
 
 USTRUCT()
@@ -393,6 +395,43 @@ private:
 
 	UFUNCTION()
 	void HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus);
+
+	//상태이상별 겉모습 연출. 모든 화면에서 상태 변화 알림을 받아 켜고 끔
+	UFUNCTION()
+	void HandleStatusVisualChanged(EYKStatusEffect NewStatus);
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
+	TSoftObjectPtr<USoundBase> FrozenSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/AYoink/Audio/S_FrozenIce.S_FrozenIce")));
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayFrozenSound(float StartSeconds);
+
+	void StartFrozenVisual();
+	void StopFrozenVisual();
+
+	//얼음에 갇혔을 때 캐릭터를 감싸는 얼음 덩어리 메시와 머티리얼
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
+	TObjectPtr<UStaticMesh> FrozenIceMesh;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
+	TObjectPtr<UMaterialInterface> FrozenIceMaterial;
+
+	//얼음 크기 배율. 높이는 캐릭터 키, 폭은 캐릭터 너비에 맞춘 뒤 이 범위 안의 값을 곱해 맞을 때마다 조금씩 달라짐
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status", meta = (ClampMin = "0.1"))
+	float FrozenIceMinSizeRatio = 1.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status", meta = (ClampMin = "0.1"))
+	float FrozenIceMaxSizeRatio = 1.55f;
+
+	//얼음 폭. 캐릭터 너비(캡슐 지름)에 대한 비율이며 위 크기 배율이 한 번 더 곱해짐
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status", meta = (ClampMin = "0.1"))
+	float FrozenIceWidthRatio = 1.5f;
+
+	//얼음이 기울어지는 최대 각도. 좌우로는 아무 방향이나 돌림
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status", meta = (ClampMin = "0.0", ClampMax = "45.0"))
+	float FrozenIceMaxTiltDegrees = 10.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> FrozenIceComponent;
 
 	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))

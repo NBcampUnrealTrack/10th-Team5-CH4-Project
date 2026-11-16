@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "Core/YKDataTables.h"
 #include "YKPlayerController.generated.h"
 
 class UInputAction;
@@ -80,6 +81,13 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugRagdoll();
+
+	//[테스트] 콘솔에서 YKApplyStatus Frozen 처럼 입력하면 앞에 있는 가장 가까운 플레이어(없으면 나)에게 상태이상을 검
+	UFUNCTION(Exec)
+	void YKApplyStatus(const FString& StatusName);
+
+	UFUNCTION(Server, Reliable)
+	void CTS_DebugApplyStatus(EYKStatusEffect Status);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Debug")
 	TSoftObjectPtr<UInputAction> DebugRagdollAction;

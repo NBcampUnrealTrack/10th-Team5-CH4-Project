@@ -26,6 +26,9 @@
 #include "Components/YKSoundComponent.h"
 #include "Components/YKStaminaComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -35,6 +38,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/YKTestStatusComponent.h" //[테스트 UI] 제거 시 삭제
@@ -146,6 +150,11 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	PunchHitEffects = { HitEffectA.Object, HitEffectB.Object };
 	static ConstructorHelpers::FObjectFinder<USoundBase> HitSound(TEXT("/Game/AYoink/Audio/SC_PunchHit.SC_PunchHit"));
 	PunchHitSound = HitSound.Object;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> IceMesh(TEXT("/Game/Marketplace/LPRiverForest/Meshes/Rocks/SM_LPRock01.SM_LPRock01"));
+	FrozenIceMesh = IceMesh.Object;
+	//빙결 시 바위 메시에 반투명 얼음 머티리얼을 적용함
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> IceMaterial(TEXT("/Game/AYoink/Characters/Materials/M_FrozenIceChunk.M_FrozenIceChunk"));
+	FrozenIceMaterial = IceMaterial.Object;
 	if (!PunchHitClip.Succeeded())
 	{
 		UE_LOG(LogTemp, Error, TEXT("[Punch] Default hit reaction animation could not be loaded."));
@@ -636,6 +645,8 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 void AYKPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	//상태이상 겉모습은 모든 화면에서 보여야 해서 서버·클라이언트 모두 받음
+	StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKPlayerCharacter::HandleStatusVisualChanged);
 	if (HasAuthority())
 	{
 		StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
@@ -988,5 +999,94 @@ void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* An
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
 		AnimInstance->PlaySlotAnimationAsDynamicMontage(Animation, TEXT("DefaultSlot"), BlendInSeconds, BlendOutSeconds, PlayRate);
+	}
+}
+
+void AYKPlayerCharacter::HandleStatusVisualChanged(EYKStatusEffect NewStatus)
+{
+	if (HasAuthority() && NewStatus == EYKStatusEffect::Frozen)
+	{
+		MulticastPlayFrozenSound(FMath::FRandRange(0.2f, 3.8f));
+	}
+	//데디 서버는 화면이 없어서 연출하지 않음
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	//이전 상태 연출을 먼저 정리하고 새 상태 연출을 켬
+	StopFrozenVisual();
+	if (NewStatus == EYKStatusEffect::Frozen)
+	{
+		StartFrozenVisual();
+	}
+}
+
+void AYKPlayerCharacter::MulticastPlayFrozenSound_Implementation(float StartSeconds)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	if (USoundBase* Sound = FrozenSound.LoadSynchronous())
+	{
+		if (UAudioComponent* Audio = UGameplayStatics::SpawnSoundAtLocation(this, Sound, GetActorLocation(),
+			FRotator::ZeroRotator, 1.0f, 1.0f, StartSeconds))
+		{
+			Audio->StopDelayed(1.0f);
+		}
+	}
+}
+
+void AYKPlayerCharacter::StartFrozenVisual()
+{
+	//맞은 순간 자세 그대로 멈춤
+	GetMesh()->bPauseAnims = true;
+
+	if (!FrozenIceMesh)
+	{
+		return;
+	}
+	if (!FrozenIceComponent)
+	{
+		//애니메이션을 따라가지 않게 몸 메시가 아니라 캡슐에 붙임. 충돌·그림자 없이 겉모습만 그림
+		FrozenIceComponent = NewObject<UStaticMeshComponent>(this, TEXT("FrozenIce"));
+		FrozenIceComponent->SetupAttachment(GetCapsuleComponent());
+		FrozenIceComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FrozenIceComponent->SetCastShadow(false);
+		FrozenIceComponent->RegisterComponent();
+	}
+	FrozenIceComponent->SetStaticMesh(FrozenIceMesh);
+	if (FrozenIceMaterial)
+	{
+		for (int32 Slot = 0; Slot < FrozenIceComponent->GetNumMaterials(); ++Slot)
+		{
+			FrozenIceComponent->SetMaterial(Slot, FrozenIceMaterial);
+		}
+	}
+
+	//메시 모양과 상관없이 높이는 캐릭터 키, 앞뒤·좌우 폭은 캐릭터 너비에 각각 맞춰서 몸을 감싸는 덩어리가 되게 함
+	//크기는 세 방향에 같은 랜덤 배율을 곱해 조금씩 다르게 함
+	const FBoxSphereBounds MeshBounds = FrozenIceMesh->GetBounds();
+	const FVector MeshSize = (MeshBounds.BoxExtent * 2.0f).ComponentMax(FVector(KINDA_SMALL_NUMBER));
+	const float CharacterHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 2.0f;
+	const float CharacterWidth = GetCapsuleComponent()->GetScaledCapsuleRadius() * 2.0f * FrozenIceWidthRatio;
+	const float SizeRatio = FMath::FRandRange(FMath::Min(FrozenIceMinSizeRatio, FrozenIceMaxSizeRatio), FMath::Max(FrozenIceMinSizeRatio, FrozenIceMaxSizeRatio));
+	const FVector Scale = FVector(CharacterWidth / MeshSize.X, CharacterWidth / MeshSize.Y, CharacterHeight / MeshSize.Z) * SizeRatio;
+	const FRotator Rotation(FMath::FRandRange(-FrozenIceMaxTiltDegrees, FrozenIceMaxTiltDegrees), FMath::FRandRange(0.0f, 360.0f),
+		FMath::FRandRange(-FrozenIceMaxTiltDegrees, FrozenIceMaxTiltDegrees));
+	FrozenIceComponent->SetRelativeRotation(Rotation);
+	FrozenIceComponent->SetRelativeScale3D(Scale);
+	//메시 중심이 원점이 아니어도 캡슐 가운데에 오게 맞춤
+	FrozenIceComponent->SetRelativeLocation(-Rotation.RotateVector(MeshBounds.Origin * Scale));
+	FrozenIceComponent->SetVisibility(true);
+}
+
+void AYKPlayerCharacter::StopFrozenVisual()
+{
+	GetMesh()->bPauseAnims = false;
+	if (FrozenIceComponent)
+	{
+		FrozenIceComponent->SetVisibility(false);
 	}
 }
