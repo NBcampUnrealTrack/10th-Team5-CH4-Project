@@ -17,12 +17,15 @@
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "UObject/ConstructorHelpers.h"
+#include "HAL/IConsoleManager.h"
 //HUD희중
 #include "Blueprint/UserWidget.h"
 #include "Core/Steal/YKStealGameState.h"
 
 namespace
 {
+	//[테스트] 1이면 상호작용 키를 길게 누르다 떼도 줍기를 취소하지 않음. 같이 훔치기를 혼자 확인할 때 씀
+	TAutoConsoleVariable<int32> CVarYKKeepInteract(TEXT("yk.Debug.KeepInteract"), 0, TEXT("Keep pickup progress after releasing the interact key (test co-op stealing alone)."));
 	//아래로 40도 내려다보며 시작하고, 아래로 10도·위로 20도 더 회전할 수 있음
 	constexpr float DefaultCameraPitch = -40.0f;
 	constexpr float CameraPitchDownRange = 10.0f;
@@ -420,6 +423,12 @@ void AYKPlayerController::InteractReleased()
 		{
 			PlayerCharacter->CTS_InteractTap();
 		}
+		return;
+	}
+
+	//[테스트] 같이 훔치기를 혼자 확인하려고, 켜 두면 길게 누르다 떼도 줍기가 이어짐. 창을 바꿔 다른 캐릭터로 같은 물건을 누를 수 있음
+	if (CVarYKKeepInteract.GetValueOnGameThread() != 0)
+	{
 		return;
 	}
 

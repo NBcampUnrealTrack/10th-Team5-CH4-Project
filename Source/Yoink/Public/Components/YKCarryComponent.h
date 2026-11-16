@@ -180,6 +180,19 @@ private:
 
 	//줍는 동안 범위를 벗어났는지와 끝났는지를 짧은 간격으로 확인함
 	void UpdatePickup();
+
+	//[같이 훔치기] 혼자 주울 때 걸리는 시간과, 이 아이템을 줍기 시작한 서버 시각. 같은 아이템을 먼저 누른 사람이 앞장섬
+	float PickupBaseSeconds = 0.0f;
+	double PickupJoinTime = 0.0;
+
+	//같은 팀이 같은 아이템을 줍는 중이면 진행을 공유함. 앞장선 사람이 인원에 맞춰 속도를 바꾸고, 나머지는 그 진행을 그대로 따라감
+	//나를 포함해 같은 아이템을 줍는 같은 팀 목록을 돌려줌. 앞장선 사람이 맨 앞임
+	void GetCoopPickupGroup(TArray<UYKCarryComponent*>& OutGroup) const;
+	bool IsCoopPickupValid() const;
+
+	//같은 팀 인원이 n명일 때 줍기 속도 배율 = n^CoopPickupExponent. 1이면 인원수만큼, 작을수록 한 명 더 올 때 효과가 줄어듦
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CoopPickupExponent = 0.75f;
 	void FinishPickup(bool bComplete);
 	float GetServerTime() const;
 
@@ -218,9 +231,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
 	float DropVelocityScale = 0.5f;
 
-	//[테스트] 아이템의 ItemGetTime을 읽을 수 있기 전까지 모든 아이템에 쓰는 줍기 시간이며 단위는 초임. 0이면 바로 듦
+	//[테스트] 0보다 크면 모든 일반 아이템의 줍기 시간을 이 값으로 덮어씀. 0이면 아이템 데이터 테이블의 줍는 시간을 씀. 단위는 초
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
-	float TestPickupSeconds = 1.0f;
+	float TestPickupSeconds = 0.0f;
 
 	//무기 줍기 시간이며 단위는 초임. 줍자마자 때리는 것을 막으면서 싸움 흐름은 크게 끊기지 않게 짧게 둠. 0이면 바로 듦
 	//기본값 0.4초는 E 길게 누르기 확정(0.3초)과 링이 진해지는 시간(0.1초)을 더한 값이라, 링이 다 진해질 때 손에 들림
