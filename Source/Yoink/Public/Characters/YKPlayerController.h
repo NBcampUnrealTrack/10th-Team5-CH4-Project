@@ -9,6 +9,8 @@ class UInputMappingContext;
 struct FInputActionValue;
 //HUD희중
 class UUserWidget;
+//페이즈 입력잠금 희중
+class AYKStealGameState;
 
 //입력을 받아 담당 기능으로 요청을 넘기는 기반 클래스임
 UCLASS()
@@ -115,4 +117,19 @@ private:
 
 	// HUD 생성 함수
 	void CreateStealHUD();
+
+//페이즈입력잠금 희중
+private:
+	// GameState 입력 잠금 이벤트 처리
+	void BindStealGameState();
+
+	// 입력 잠금 상태 변경 시 호출
+	UFUNCTION()
+	void HandleGameplayInputLockChanged();
+
+	// 현재 게임 입력 잠금 여부 확인
+	bool IsGameplayInputLocked() const;
+
+	// 입력 잠금 상태 적용
+	void ApplyGameplayInputLock(bool bLocked);
 };

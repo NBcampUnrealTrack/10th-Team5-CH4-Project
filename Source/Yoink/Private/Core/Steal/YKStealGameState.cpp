@@ -17,6 +17,9 @@ AYKStealGameState::AYKStealGameState()
     RemainingHighValueItemCount = 0;
 
     MatchResult = EYKMatchResult::Undecided;
+
+    // 게임 입력 잠금 초기화
+    bGameplayInputLocked = false;
 }
 
 
@@ -62,8 +65,18 @@ void AYKStealGameState::SetPhaseState(
         return;
     }
 
+    const bool bPhaseChanged = CurrentPhase != NewPhase;
+
     CurrentPhase = NewPhase;
     PhaseEndServerTime = EndServerTime;
+
+    // 서버에서도 페이즈 변경 이벤트 발생
+    if (bPhaseChanged)
+    {
+        OnPhaseChanged.Broadcast();
+    }
+
+    ForceNetUpdate();
 }
 
 
@@ -166,14 +179,53 @@ void AYKStealGameState::GetLifetimeReplicatedProps(
     DOREPLIFETIME(AYKStealGameState, RemainingHighValueItemCount);
 
     DOREPLIFETIME(AYKStealGameState, MatchResult);
+
+    DOREPLIFETIME(AYKStealGameState, bGameplayInputLocked);
 }
 
 void AYKStealGameState::OnRep_CurrentPhase()
 {
+    OnPhaseChanged.Broadcast();
+
     UE_LOG(
         LogTemp,
         Log,
         TEXT("Current Phase Changed: %d"),
         static_cast<int32>(CurrentPhase)
     );
+}
+
+bool AYKStealGameState::IsGameplayInputLocked() const
+{
+    return bGameplayInputLocked;
+}
+
+
+void AYKStealGameState::SetGameplayInputLocked(bool bLocked)
+{
+    // 서버에서만 변경 가능
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    // 기존 상태와 같으면 실행하지 않음
+    if (bGameplayInputLocked == bLocked)
+    {
+        return;
+    }
+
+    // 입력 잠금 상태 변경
+    bGameplayInputLocked = bLocked;
+
+    // 서버에서 이벤트 발생
+    OnGameplayInputLockChanged.Broadcast();
+
+    // 네트워크 갱신 요청
+    ForceNetUpdate();
+}
+
+void AYKStealGameState::OnRep_GameplayInputLocked()
+{
+    OnGameplayInputLockChanged.Broadcast();
 }

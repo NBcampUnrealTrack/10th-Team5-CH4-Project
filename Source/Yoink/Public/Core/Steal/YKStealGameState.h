@@ -11,6 +11,14 @@
 // 점수 변경 이벤트
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPublicScoresChanged);
 
+// 페이즈 변경 이벤트
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPhaseChanged);
+
+// 게임 입력 잠금 변경 이벤트
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnGameplayInputLockChanged);
+
+
+
 UCLASS()
 class YOINK_API AYKStealGameState : public AYKGameState
 {
@@ -51,15 +59,32 @@ public:
     UFUNCTION(BlueprintPure, Category = "Steal|Result")
     EYKMatchResult GetMatchResult() const;
 
+    // 게임 플레이 입력 잠금 상태
+    UPROPERTY(ReplicatedUsing = OnRep_GameplayInputLocked, BlueprintReadOnly, Category = "Steal|Control")
+    bool bGameplayInputLocked = false;
+
     // 경기 결과 설정
     void SetMatchResult(EYKMatchResult NewResult);
 
+    // 게임 입력 잠금 상태 반환
+    UFUNCTION(BlueprintPure, Category = "Steal|Control")
+    bool IsGameplayInputLocked() const;
+
+    // 서버에서 게임 입력 잠금 설정
+    void SetGameplayInputLocked(bool bLocked);
 
     // 점수 변경 이벤트
     UPROPERTY(BlueprintAssignable, Category = "Steal|Score")
     FOnPublicScoresChanged OnPublicScoresChanged;
 
-    
+    // 페이즈 변경 이벤트
+    UPROPERTY(BlueprintAssignable, Category = "Steal|Phase")
+    FOnPhaseChanged OnPhaseChanged;
+
+    // 입력 잠금 변경 이벤트
+    UPROPERTY(BlueprintAssignable, Category = "Steal|Input")
+    FOnGameplayInputLockChanged OnGameplayInputLockChanged;
+
 protected:
 
     // 현재 게임 단계
@@ -97,6 +122,10 @@ protected:
     // 점수 변경 시 호출
     UFUNCTION()
     void OnRep_PublicScores();
+
+    // 입력 잠금 상태 변경 시 호출
+    UFUNCTION()
+    void OnRep_GameplayInputLocked();
 
     
 };

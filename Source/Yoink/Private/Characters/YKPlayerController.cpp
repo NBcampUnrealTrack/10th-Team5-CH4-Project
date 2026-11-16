@@ -123,11 +123,15 @@ void AYKPlayerController::BeginPlay()
 		}
 	}
 
-	//HUD희중
+	//HUD희중 + 페이즈입력잠금 희중
 	// 경기용 GameState가 존재하는 경우에만 HUD 생성
 	if (GetWorld()->GetGameState<AYKStealGameState>())
 	{
+		//HUD생성
 		CreateStealHUD();
+
+		// GameState 입력 잠금 이벤트 연결
+		BindStealGameState();
 	}
 }
 
@@ -168,12 +172,29 @@ void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 
+	//페이즈입력잠금 희중
+	// GameState 이벤트 구독 해제
+	if (AYKStealGameState* StealGameState =
+		GetWorld()->GetGameState<AYKStealGameState>())
+	{
+		StealGameState->OnGameplayInputLockChanged.RemoveDynamic(
+			this,
+			&AYKPlayerController::HandleGameplayInputLockChanged
+		);
+	}
+
 	Super::EndPlay(EndPlayReason);
 }
 
 void AYKPlayerController::CTS_DebugRagdoll_Implementation()
 {
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	//페이즈입력잠금 희중
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
 	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
 	{
 		if (UYKStatusEffectComponent* Status = PlayerCharacter->FindComponentByClass<UYKStatusEffectComponent>())
@@ -263,6 +284,12 @@ void AYKPlayerController::SetupInputComponent()
 
 void AYKPlayerController::Move(const FInputActionValue& Value)
 {
+	//페이즈입력잠금 이희중
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
 	APawn* ControlledPawn = GetPawn();
 	if (!ControlledPawn)
 	{
@@ -298,6 +325,12 @@ void AYKPlayerController::StopMove()
 
 void AYKPlayerController::Look(const FInputActionValue& Value)
 {
+	//페이즈입력잠금희중
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
 	if (!GetPawn())
 	{
 		return;
@@ -311,6 +344,12 @@ void AYKPlayerController::Look(const FInputActionValue& Value)
 
 void AYKPlayerController::StartSprint()
 {
+	//페이즈입력잠금 희중
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
 	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
 	{
 		PlayerCharacter->SetSprintRequested(true);
@@ -327,6 +366,12 @@ void AYKPlayerController::StopSprint()
 
 void AYKPlayerController::StartJump()
 {
+	//페이즈입력잠금 희중
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
 	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
 	{
 		//지상 점프는 그대로 처리하고, 공중에서 새로 누른 입력은 이동 예측에도 기록함
@@ -348,6 +393,12 @@ void AYKPlayerController::StopJump()
 
 void AYKPlayerController::Interact()
 {
+	//페이즈입력잠금 희중
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
 	//짧게와 길게는 키를 누른 쪽에서 판정해 네트워크 지연이 판정에 섞이지 않게 함
 	InteractPressTime = GetWorld()->GetTimeSeconds();
 	GetWorldTimerManager().SetTimer(InteractHoldTimer, this, &AYKPlayerController::InteractHoldStarted, InteractTapSeconds, false);
@@ -360,6 +411,11 @@ float AYKPlayerController::GetInteractHeldSeconds() const
 
 void AYKPlayerController::InteractHoldStarted()
 {
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
 	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
 	{
 		PlayerCharacter->CTS_Interact();
@@ -389,6 +445,12 @@ void AYKPlayerController::InteractReleased()
 
 void AYKPlayerController::PlaceMimic()
 {
+	//페이즈입력잠금 희중
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
 	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
 	{
 		PlayerCharacter->CTS_PlaceMimic();
@@ -397,12 +459,19 @@ void AYKPlayerController::PlaceMimic()
 
 void AYKPlayerController::Attack()
 {
+	//페이즈입력잠금 희중
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
 	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
 	{
 		PlayerCharacter->RequestAttack();
 	}
 }
 
+//HUD 희중
 // 경기용 GameState가 존재하는 경우에만 HUD 생성
 void AYKPlayerController::CreateStealHUD()
 {
@@ -442,4 +511,97 @@ void AYKPlayerController::CreateStealHUD()
 
 	// 화면에 표시
 	StealHUD->AddToViewport();
+}
+
+//페이즈입력잠금 희중
+void AYKPlayerController::BindStealGameState()
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	AYKStealGameState* StealGameState =
+		GetWorld()->GetGameState<AYKStealGameState>();
+
+	if (!IsValid(StealGameState))
+	{
+		return;
+	}
+
+	// 입력 잠금 변경 이벤트 구독
+	StealGameState->OnGameplayInputLockChanged.AddUniqueDynamic(
+		this,
+		&AYKPlayerController::HandleGameplayInputLockChanged
+	);
+
+	// 이벤트 구독 전 이미 잠금 상태일 가능성도 처리
+	ApplyGameplayInputLock(
+		StealGameState->IsGameplayInputLocked()
+	);
+}
+
+//이벤트수신함수
+void AYKPlayerController::HandleGameplayInputLockChanged()
+{
+	ApplyGameplayInputLock(IsGameplayInputLocked());
+}
+
+//잠금 상태 확인 함수
+bool AYKPlayerController::IsGameplayInputLocked() const
+{
+	const AYKStealGameState* StealGameState =
+		GetWorld()->GetGameState<AYKStealGameState>();
+
+	if (!IsValid(StealGameState))
+	{
+		return false;
+	}
+
+	return StealGameState->IsGameplayInputLocked();
+}
+
+//실제 입력 잠금 함수
+void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	// 이동과 시점 입력 제한
+	SetIgnoreMoveInput(bLocked);
+	SetIgnoreLookInput(bLocked);
+
+	if (bLocked)
+	{
+		// 진행 중인 행동 정리
+		StopSprint();
+		StopJump();
+
+		GetWorldTimerManager().ClearTimer(InteractHoldTimer);
+		InteractPressTime = -1.0;
+
+		if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
+		{
+			PlayerCharacter->CTS_InteractReleased();
+		}
+
+		// 마우스 커서 표시
+		bShowMouseCursor = true;
+
+		// 게임과 UI 입력을 함께 허용
+		FInputModeGameAndUI InputMode;
+		InputMode.SetHideCursorDuringCapture(false);
+		SetInputMode(InputMode);
+	}
+	else
+	{
+		// 마우스 커서 숨김
+		bShowMouseCursor = false;
+
+		// 게임 입력 모드 복구
+		FInputModeGameOnly InputMode;
+		SetInputMode(InputMode);
+	}
 }
