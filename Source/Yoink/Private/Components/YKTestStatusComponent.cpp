@@ -56,6 +56,9 @@ namespace
 	constexpr float PressRingHideSeconds = 0.1f;
 	constexpr float PressRingUnconfirmedAlpha = 0.35f;
 
+	//길게 누르기로 확정된 뒤 서버 진행이 도착하기를 기다리는 시간임. 이 시간이 지나도 진행이 없으면 줍는 중이 아니므로 그리지 않음
+	constexpr float PressRingServerWaitSeconds = 0.25f;
+
 	//상태가 끝난 뒤 잠시 유지했다가 흐려지는 투명도
 	float GetFadeAlpha(float Elapsed)
 	{
@@ -281,7 +284,8 @@ void UYKTestStatusComponent::DrawPressRing(UCanvas* Canvas, const FVector2D& Cen
 	}
 
 	//서버 진행이 오기 전에는 누른 시간으로 미리 그림. 짧게 누르기는 대부분 0.1초 안에 끝나 그리지 않음
-	if (Held < PressRingHideSeconds)
+	//키를 오래 누르고 있어도 실제로 줍는 중이 아니면 꽉 찬 링을 그리지 않음
+	if (Held < PressRingHideSeconds || Held > TapSeconds + PressRingServerWaitSeconds)
 	{
 		return;
 	}

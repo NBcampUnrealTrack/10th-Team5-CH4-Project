@@ -109,6 +109,38 @@ void UYKStaminaComponent::SetStaminaRecoveryBlocked(bool bBlocked)
 	UpdateRecoveryTick();
 }
 
+void UYKStaminaComponent::ApplyTimedRecoveryMultiplier(float Multiplier, float DurationSeconds)
+{
+	if (!HasBegunPlay() || !GetOwner() || !GetOwner()->HasAuthority() || !GetWorld()
+		|| !FMath::IsFinite(Multiplier) || !FMath::IsFinite(DurationSeconds) || DurationSeconds <= 0.0f)
+	{
+		return;
+	}
+
+	TimedRecoveryMultiplier = FMath::Max(0.0f, Multiplier);
+	TimedRecoveryEndTime = GetWorld()->GetTimeSeconds() + DurationSeconds;
+	RefreshRecoveryMultiplier();
+}
+
+void UYKStaminaComponent::SetStateRecoveryMultiplier(FName State, float Multiplier)
+{
+	if (!HasBegunPlay() || !GetOwner() || !GetOwner()->HasAuthority() || State.IsNone() || !FMath::IsFinite(Multiplier))
+	{
+		return;
+	}
+
+	//1 이상은 줄이는 효과가 없으므로 상태 자체를 지움
+	if (Multiplier >= 1.0f)
+	{
+		StateRecoveryMultipliers.Remove(State);
+	}
+	else
+	{
+		StateRecoveryMultipliers.Add(State, FMath::Max(0.0f, Multiplier));
+	}
+	RefreshRecoveryMultiplier();
+}
+
 void UYKStaminaComponent::BeginPlay()
 {
 	Super::BeginPlay();
@@ -136,8 +168,9 @@ void UYKStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 
 	//고갈 회복은 가득 차거나 다음 유료 소비에 성공할 때까지 유지함
-	const float RecoveryMultiplier = bRecoveringFromExhaustion ? ExhaustedRecoveryMultiplier : 1.0f;
-	CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + StaminaRecoveryRate * RecoveryMultiplier * DeltaTime);
+	RefreshRecoveryMultiplier();
+	const float ExhaustedMultiplier = bRecoveringFromExhaustion ? ExhaustedRecoveryMultiplier : 1.0f;
+	CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + StaminaRecoveryRate * RecoveryMultiplier * ExhaustedMultiplier * DeltaTime);
 
 	if (CurrentStamina >= MaxStamina)
 	{
@@ -152,6 +185,21 @@ void UYKStaminaComponent::UpdateRecoveryTick()
 		&& CurrentStamina < MaxStamina && StaminaRecoveryRate > 0.0f);
 }
 
+void UYKStaminaComponent::RefreshRecoveryMultiplier()
+{
+	if (TimedRecoveryMultiplier < 1.0f && GetWorld() && GetWorld()->GetTimeSeconds() >= TimedRecoveryEndTime)
+	{
+		TimedRecoveryMultiplier = 1.0f;
+	}
+
+	float NewMultiplier = TimedRecoveryMultiplier;
+	for (const TPair<FName, float>& Pair : StateRecoveryMultipliers)
+	{
+		NewMultiplier *= Pair.Value;
+	}
+	RecoveryMultiplier = NewMultiplier;
+}
+
 void UYKStaminaComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -159,4 +207,5 @@ void UYKStaminaComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	//개인 수치이므로 이 캐릭터를 소유한 클라이언트에만 전달함
 	DOREPLIFETIME_CONDITION(UYKStaminaComponent, MaxStamina, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UYKStaminaComponent, CurrentStamina, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UYKStaminaComponent, RecoveryMultiplier, COND_OwnerOnly);
 }

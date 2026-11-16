@@ -3,8 +3,11 @@
 #include "Components/YKCharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/YKStatusEffectComponent.h"
+#include "Components/YKCarryComponent.h"
+#include "Item/YKBaseItem.h"
 #include "InputCoreTypes.h"
 #include "Core/YKLobbyGameMode.h"
+#include "Core/YKPlayerState.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/YKPlayerCharacter.h"
 #include "Engine/LocalPlayer.h"
@@ -219,6 +222,9 @@ void AYKPlayerController::SetupInputComponent()
 	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
 	InputComponent->BindKey(EKeys::G, IE_Pressed, this, &AYKPlayerController::PlaceMimic);
 
+	//누리 서버: 로비 준비 임시 키 (현재 R). IMC_Player에서 안 쓰는 키이고, 대기실 UI 버튼이 생기면 같은 함수를 부름
+	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AYKPlayerController::ToggleReady);
+
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
 	if (!EnhancedInput)
 	{
@@ -417,14 +423,55 @@ void AYKPlayerController::InteractHoldStarted()
 	}
 
 	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
+	AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>();
+	if (!PlayerCharacter)
 	{
-		PlayerCharacter->CTS_Interact();
+		return;
+	}
+
+	PlayerCharacter->CTS_Interact();
+
+	//지금 범위에 있는 아이템은 방금 요청했으니 다시 보내지 않음
+	const UYKCarryComponent* Carry = PlayerCharacter->FindComponentByClass<UYKCarryComponent>();
+	LastInteractCandidate = Carry ? Carry->FindPickupCandidate() : nullptr;
+	bInteractProgressBegan = false;
+	GetWorldTimerManager().SetTimer(InteractRetryTimer, this, &AYKPlayerController::UpdateInteractRetry, 0.1f, true);
+}
+
+void AYKPlayerController::UpdateInteractRetry()
+{
+	AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>();
+	const UYKCarryComponent* Carry = PlayerCharacter ? PlayerCharacter->FindComponentByClass<UYKCarryComponent>() : nullptr;
+	if (!Carry)
+	{
+		GetWorldTimerManager().ClearTimer(InteractRetryTimer);
+		return;
+	}
+
+	//줍기나 먹기가 시작됐으면 이번 누르기는 끝까지 그것만 진행함
+	if (Carry->GetPickupProgress() >= 0.0f)
+	{
+		bInteractProgressBegan = true;
+	}
+	if (bInteractProgressBegan)
+	{
+		return;
+	}
+
+	//새로 범위에 들어온 아이템만 한 번씩 요청해 거절된 아이템을 반복해서 보내지 않음
+	AYKBaseItem* Candidate = Carry->FindPickupCandidate();
+	if (Candidate && Candidate != LastInteractCandidate.Get() && Carry->CanCarry(Candidate))
+	{
+		LastInteractCandidate = Candidate;
+		PlayerCharacter->CTS_InteractRetry();
 	}
 }
 
 void AYKPlayerController::InteractReleased()
 {
 	InteractPressTime = -1.0;
+	GetWorldTimerManager().ClearTimer(InteractRetryTimer);
+	LastInteractCandidate.Reset();
 	AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>();
 	if (GetWorldTimerManager().IsTimerActive(InteractHoldTimer))
 	{
@@ -604,4 +651,25 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
 	}
+//누리 서버
+void AYKPlayerController::CTS_ChangeReady_Implementation(bool bNewReady)
+{
+	if (!HasAuthority()) { return; }
+
+	//준비는 로비에서만 의미가 있음
+	if (GetWorld()->GetAuthGameMode<AYKLobbyGameMode>() == nullptr) { return; }
+
+	AYKPlayerState* YoinkPlayerState = GetPlayerState<AYKPlayerState>();
+	if (YoinkPlayerState == nullptr) { return; }
+
+	YoinkPlayerState->ChangeReady(bNewReady);
+	UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 준비 상태: %s"), *YoinkPlayerState->GetPlayerName(), bNewReady ? TEXT("준비") : TEXT("대기"));
+}
+
+void AYKPlayerController::ToggleReady()
+{
+	const AYKPlayerState* YoinkPlayerState = GetPlayerState<AYKPlayerState>();
+	if (YoinkPlayerState == nullptr) { return; }
+
+	CTS_ChangeReady(!YoinkPlayerState->IsReady());
 }

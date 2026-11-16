@@ -18,11 +18,21 @@ public:
     //팀이 없으면 EYKTeam::None
     EYKTeam GetTeamId() const { return TeamId; }
 
+    //이 플레이어의 준비/대기를 바꾸기 서버에서만 동작, 클라는 CTS_ChangeReady로 요청
+    void ChangeReady(bool bNewReady);
+
+    //로비에서 준비를 눌렀으면 true
+    bool IsReady() const { return bIsReady; }
+
 
 private:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-    //팀 번호.  YKDataTables.h의 EYKTeam 사용
+    //로비 준비 상태. 서버만 바꾸고 모든 클라에 복제
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "Lobby", meta = (AllowPrivateAccess = "true"))
+    bool bIsReady = false;
+
+//팀 번호.  YKDataTables.h의 EYKTeam 사용
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "Team", meta = (AllowPrivateAccess = "true"))
     EYKTeam TeamId = EYKTeam::None;
 };

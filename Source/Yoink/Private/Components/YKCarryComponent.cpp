@@ -590,8 +590,12 @@ bool UYKCarryComponent::UseCarriedItem(AYKBaseItem* Item)
 
 float UYKCarryComponent::GetPickupSeconds(const AYKBaseItem* Item) const
 {
-	//무기는 바로 집어 들어 싸움 흐름이 끊기지 않게 함. 아이템의 ItemGetTime getter가 생기면 그 값으로 바꿈
-	return Item && !Item->IsA<AYKBaseWeapon>() ? TestPickupSeconds : 0.0f;
+	//무기는 짧은 시간만 들여 줍게 함. 아이템의 ItemGetTime getter가 생기면 그 값으로 바꿈
+	if (!Item)
+	{
+		return 0.0f;
+	}
+	return Item->IsA<AYKBaseWeapon>() ? WeaponPickupSeconds : TestPickupSeconds;
 }
 
 float UYKCarryComponent::GetServerTime() const
@@ -786,6 +790,17 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 		bReleased |= ReleaseItem(CarriedItems[Index], Reason);
 	}
 	return bReleased;
+}
+
+bool UYKCarryComponent::ReleaseLastCarriedItem(EYKItemReleaseReason Reason)
+{
+	const ACharacter* Character = GetOwnerCharacter();
+	if (!Character || !Character->HasAuthority() || !IsCarrying())
+	{
+		return false;
+	}
+
+	return ReleaseItem(GetCarriedItem(), Reason);
 }
 
 bool UYKCarryComponent::ReleaseItem(AYKBaseItem* Item, EYKItemReleaseReason Reason)
