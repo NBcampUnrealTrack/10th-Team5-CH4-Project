@@ -156,9 +156,9 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> IceMaterial(TEXT("/Game/AYoink/Characters/Materials/M_FrozenIceChunk.M_FrozenIceChunk"));
 	FrozenIceMaterial = IceMaterial.Object;
 	//춤 상태에서 랜덤으로 고를 춤 애니메이션
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceA(TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Chicken_Dance.Anim_Chicken_Dance"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceB(TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Silly_Dancing.Anim_Silly_Dancing"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceC(TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Ymca_Dance.Anim_Ymca_Dance"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceA(TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Chicken_Dance.Anim_Chicken_Dance"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceB(TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Silly_Dancing.Anim_Silly_Dancing"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceC(TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Ymca_Dance.Anim_Ymca_Dance"));
 	for (UAnimSequence* Dance : { DanceA.Object, DanceB.Object, DanceC.Object })
 	{
 		if (Dance)
@@ -172,10 +172,10 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	}
 
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> PunchClip(
-		TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Mutant_Punch_Right.Anim_Mutant_Punch_Right"));
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Mutant_Punch_Right.Anim_Mutant_Punch_Right"));
 	PunchAnimation = PunchClip.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> LeftPunchClip(
-		TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Mutant_Punch_Left.Anim_Mutant_Punch_Left"));
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Mutant_Punch_Left.Anim_Mutant_Punch_Left"));
 	LeftPunchAnimation = LeftPunchClip.Object;
 	if (!LeftPunchClip.Succeeded())
 	{
