@@ -115,4 +115,15 @@ private:
 
 	// HUD 생성 함수
 	void CreateStealHUD();
+
+
+//누리 서버
+	public:
+		//로비에서 준비 상태를 서버에 요청
+		UFUNCTION(Server, Reliable)
+		void CTS_ChangeReady(bool bNewReady);
+
+	private:
+		//준비 임시 키 입력 
+		void ToggleReady();
 };
