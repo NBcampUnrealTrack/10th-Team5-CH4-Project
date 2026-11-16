@@ -23,6 +23,8 @@ class YOINK_API AYKAIPoliceCharacter : public AYKAICharacter
 public:
 	AYKAIPoliceCharacter();
 
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 	//공격 애니메이션을 모든 클라이언트에서 재생함. 맞는 판정은 서버의 공격 판정 박스가 맡음
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayAttackMontage(int32 SwingSoundIndex);
@@ -35,13 +37,20 @@ public:
 	bool IsAttacking() const;
 
 private:
-	virtual void OnRep_LookingAround() override;
+	void SetAttackAudioActive(bool bActive);
+
+	UFUNCTION()
+	void OnRep_AttackAudioActive();
+
+	//늦게 접속한 클라이언트도 공격 중에는 반복음을 끔
+	UPROPERTY(ReplicatedUsing = OnRep_AttackAudioActive)
+	bool bAttackAudioActive = false;
 
 	//실제 명중한 위치에서 모든 클라이언트에 타격음을 냄
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayAttackHitSound(FVector_NetQuantize Location);
 
-	//둘러보기 상태가 끝나면 바로 멈출 수 있게 컴포넌트로 둠
+	//공격 외 상태에서 반복 재생하고 공격 중에는 멈춤
 	UPROPERTY(VisibleAnywhere, Category = "Police|Audio")
 	TObjectPtr<UAudioComponent> LookAroundAudio;
 
@@ -55,6 +64,9 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Audio")
 	TObjectPtr<USoundBase> AttackHitSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Audio")
+	TObjectPtr<USoundBase> AttackGruntSound;
 
 	//둘러보기와 명중음이 같은 거리 감쇠를 씀
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Audio")

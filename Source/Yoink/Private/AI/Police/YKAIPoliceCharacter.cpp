@@ -24,6 +24,7 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
+#include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
 //공격 돌진 루트 모션 이름임. 스턴 등으로 끊길 때 이 이름으로 찾아서 지움
@@ -41,12 +42,14 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	AttackSwingAudio->bAutoActivate = false;
 	AttackSwingAudio->bStopWhenOwnerDestroyed = true;
 
-	//둘러보기와 명중 음원을 기본으로 넣고 BP에서 바꿀 수 있게 둠
-	static ConstructorHelpers::FObjectFinder<USoundBase> LookAroundSoundAsset(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceLookAround.SW_YKPoliceLookAround"));
+	//반복음과 명중 음원을 기본으로 넣고 BP에서 바꿀 수 있게 둠
+	static ConstructorHelpers::FObjectFinder<USoundBase> LookAroundSoundAsset(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceVoiceLoop.SW_YKPoliceVoiceLoop"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> AttackHitSoundAsset(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPolicePunchHit.SW_YKPolicePunchHit"));
 	static ConstructorHelpers::FObjectFinder<USoundAttenuation> PoliceAttenuationAsset(TEXT("/Game/AYoink/AI/Police/Audio/ATT_YKPoliceSound.ATT_YKPoliceSound"));
 	LookAroundAudio->SetSound(LookAroundSoundAsset.Object);
 	AttackHitSound = AttackHitSoundAsset.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> AttackGruntAsset(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceAttackGrunt.SW_YKPoliceAttackGrunt"));
+	AttackGruntSound = AttackGruntAsset.Object;
 	PoliceSoundAttenuation = PoliceAttenuationAsset.Object;
 
 	static ConstructorHelpers::FObjectFinder<USoundBase> SwingSound01(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceSwing_01.SW_YKPoliceSwing_01"));
@@ -84,22 +87,37 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	GetCharacterMovement()->MaxWalkSpeed = 750.0f;
 }
 
-void AYKAIPoliceCharacter::OnRep_LookingAround()
+void AYKAIPoliceCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	Super::OnRep_LookingAround();
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AYKAIPoliceCharacter, bAttackAudioActive);
+}
+
+void AYKAIPoliceCharacter::SetAttackAudioActive(bool bActive)
+{
+	if (bAttackAudioActive == bActive)
+	{
+		return;
+	}
+	bAttackAudioActive = bActive;
+	OnRep_AttackAudioActive();
+}
+
+void AYKAIPoliceCharacter::OnRep_AttackAudioActive()
+{
 	if (GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
 
-	if (IsLookingAround())
+	if (bAttackAudioActive)
+	{
+		LookAroundAudio->Stop();
+	}
+	else if (!LookAroundAudio->IsPlaying())
 	{
 		LookAroundAudio->SetAttenuationSettings(PoliceSoundAttenuation);
 		LookAroundAudio->Play();
-	}
-	else
-	{
-		LookAroundAudio->Stop();
 	}
 }
 
@@ -120,6 +138,7 @@ void AYKAIPoliceCharacter::MC_PlayAttackHitSound_Implementation(FVector_NetQuant
 void AYKAIPoliceCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	OnRep_AttackAudioActive();
 
 	if (HasAuthority())
 	{
@@ -254,6 +273,10 @@ void AYKAIPoliceCharacter::MC_PlayAttackMontage_Implementation(int32 SwingSoundI
 
 	if (GetNetMode() != NM_DedicatedServer)
 	{
+		if (AttackGruntSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, AttackGruntSound, GetActorLocation(), 1.0f, 1.0f, 0.0f, PoliceSoundAttenuation);
+		}
 		AttackSwingAudio->Stop();
 		if (AttackSwingSounds.IsValidIndex(SwingSoundIndex) && AttackSwingSounds[SwingSoundIndex])
 		{
@@ -271,6 +294,8 @@ bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
 	{
 		return false;
 	}
+
+	SetAttackAudioActive(true);
 
 	//데디 서버에서도 모션이 재생돼야 판정 박스가 손을 따라감
 	MC_PlayAttackMontage(AttackSwingSounds.IsEmpty() ? INDEX_NONE : FMath::RandRange(0, AttackSwingSounds.Num() - 1));
@@ -334,6 +359,7 @@ float AYKAIPoliceCharacter::GetAttackLength() const
 void AYKAIPoliceCharacter::EndAttackHit()
 {
 	GetWorldTimerManager().ClearTimer(AttackHitTimer);
+	SetAttackAudioActive(false);
 	AttackHitCollision->EndHitTrace();
 	AttackHitActors.Reset();
 
