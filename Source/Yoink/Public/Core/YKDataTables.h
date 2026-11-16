@@ -20,8 +20,8 @@ enum class EYKStatusEffect : uint8
 	Ragdoll,
 	Frozen,
 	Stunned,
-	Bound,
-	Dancing
+	//기존 에셋에 저장된 춤 상태 값 5를 유지함
+	Dancing = 5
 };
 
 //DT_YKStatusEffect의 한 줄임. 행 이름은 EYKStatusEffect 이름과 같게 둠 (예: Ragdoll)
