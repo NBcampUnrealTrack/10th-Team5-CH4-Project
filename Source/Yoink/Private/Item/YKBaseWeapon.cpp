@@ -8,6 +8,8 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/DataTable.h"
 #include "Net/UnrealNetwork.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 
 //판정 범위를 그릴지 정함. 평소에는 꺼 두고 확인할 때 콘솔에서 yk.Weapon.Debug 1로 켬
@@ -23,6 +25,9 @@ void AYKBaseWeapon::RefreshPawnCollision()
     //손에서 막 떨어진 무기가 캐릭터 캡슐과 겹쳐 튕기지 않게 낙하 중에도 통과시킴
     const bool bPassPawn = GetAttachParentActor() != nullptr || ItemMesh->IsSimulatingPhysics();
     ItemMesh->SetCollisionResponseToChannel(ECC_Pawn, bPassPawn ? ECR_Ignore : ECR_Block);
+
+    //들고 휘두르는 무기 메시가 래그돌로 쓰러진 몸을 물리적으로 밀어내지 않게 함. 맞는 판정은 판정 박스가 따로 맡음
+    ItemMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, GetAttachParentActor() ? ECR_Ignore : ECR_Block);
 }
 
 void AYKBaseWeapon::OnRep_AttachmentReplication()
@@ -141,7 +146,8 @@ bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
 {
     UYKStatusEffectComponent* StatusEffectComponent = HitActor ? HitActor->FindComponentByClass<UYKStatusEffectComponent>() : nullptr;
-    if (!StatusEffectComponent)
+    //이미 상태이상에 걸린 대상은 효과가 다시 걸리지 않아서 맞힌 것으로 세지 않음. 내구도도 닳지 않음
+    if (!StatusEffectComponent || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
     {
         return false;
     }
@@ -200,6 +206,24 @@ void AYKBaseWeapon::MC_DrawAttackDebug_Implementation(FVector Start, FVector End
         DrawDebugCapsule(GetWorld(), Center, HalfHeight, Radius, FRotationMatrix::MakeFromZ(End - Start).ToQuat(), Color, false, 2.0f);
     }
 #endif
+}
+
+void AYKBaseWeapon::MC_PlayHitEffect_Implementation(FVector_NetQuantize Location)
+{
+    //데디 서버는 화면과 스피커가 없어서 건너뜀
+    if (GetNetMode() == NM_DedicatedServer)
+    {
+        return;
+    }
+
+    if (HitParticle)
+    {
+        UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, HitParticle, Location);
+    }
+    if (HitSound)
+    {
+        UGameplayStatics::PlaySoundAtLocation(this, HitSound, Location);
+    }
 }
 
 int32 AYKBaseWeapon::CalculateCurrentItemValue() const

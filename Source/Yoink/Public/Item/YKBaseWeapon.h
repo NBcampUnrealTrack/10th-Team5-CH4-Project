@@ -6,6 +6,9 @@
 #include "Item/YKBaseItem.h"
 #include "YKBaseWeapon.generated.h"
 
+class UNiagaraSystem;
+class USoundBase;
+
 /**
  * 
  */
@@ -53,6 +56,14 @@ protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
     EYKStatusEffect HitStatusEffect = EYKStatusEffect::None;
 
+    //상태이상을 건 대상의 맞은 자리에 띄울 파티클임. 무기 BP마다 지정하고 비어 있으면 띄우지 않음
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon|Effect")
+    TObjectPtr<UNiagaraSystem> HitParticle;
+
+    //상태이상을 건 대상의 맞은 자리에서 낼 효과음임. 무기 BP마다 지정하고 비어 있으면 내지 않음
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon|Effect")
+    TObjectPtr<USoundBase> HitSound;
+
     //근접·원거리 구분임. 표에서 읽고 붙을 손 소켓을 고를 때 씀
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
     EYKWeaponType WeaponType = EYKWeaponType::None;
@@ -86,6 +97,10 @@ protected:
     //판정 범위를 화면에 그림. 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 보냄. 기본은 꺼져 있고 yk.Weapon.Debug 1로 켬
     UFUNCTION(NetMulticast, Unreliable)
     void MC_DrawAttackDebug(FVector Start, FVector End, float Radius, bool bHit);
+
+    //맞은 자리에 HitParticle을 띄우고 HitSound를 냄. 판정은 서버에서 해서 모든 클라이언트에 보냄
+    UFUNCTION(NetMulticast, Unreliable)
+    void MC_PlayHitEffect(FVector_NetQuantize Location);
 
 private:
     //공격 간격이 지나면 다시 공격할 수 있게 함
