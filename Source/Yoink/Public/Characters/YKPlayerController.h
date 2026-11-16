@@ -7,6 +7,8 @@
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;
+//HUD희중
+class UUserWidget;
 
 //입력을 받아 담당 기능으로 요청을 넘기는 기반 클래스임
 UCLASS()
@@ -100,4 +102,17 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UInputAction> AttackAction;
+
+//HUD희중
+private:
+	// HUD 위젯 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UUserWidget> StealHUDClass;
+
+	// 생성된 HUD 인스턴스
+	UPROPERTY()
+	TObjectPtr<UUserWidget> StealHUD;
+
+	// HUD 생성 함수
+	void CreateStealHUD();
 };

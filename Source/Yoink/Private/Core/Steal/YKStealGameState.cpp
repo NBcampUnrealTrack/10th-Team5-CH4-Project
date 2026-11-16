@@ -81,6 +81,9 @@ void AYKStealGameState::SetPublicScores(
     }
 
     PublicScores = NewScores;
+
+    // 서버에서도 점수 변경 이벤트 발생
+    OnPublicScoresChanged.Broadcast();
 }
 
 
@@ -111,6 +114,20 @@ void AYKStealGameState::OnRep_PhaseEndServerTime()
         Log,
         TEXT("Phase End Server Time Changed: %f"),
         PhaseEndServerTime
+    );
+}
+
+void AYKStealGameState::OnRep_PublicScores()
+{
+    // 클라이언트의 점수 변경 이벤트 발생
+    OnPublicScoresChanged.Broadcast();
+
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("Public Scores Updated - Team0: %d, Team1: %d"),
+        PublicScores.IsValidIndex(0) ? PublicScores[0] : 0,
+        PublicScores.IsValidIndex(1) ? PublicScores[1] : 0
     );
 }
 

@@ -15,6 +15,9 @@
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "UObject/ConstructorHelpers.h"
+//HUD희중
+#include "Blueprint/UserWidget.h"
+#include "Core/Steal/YKStealGameState.h"
 
 namespace
 {
@@ -118,6 +121,13 @@ void AYKPlayerController::BeginPlay()
 				UE_LOG(LogTemp, Warning, TEXT("YKPlayerController: PlayerMappingContext is missing. Check the default asset path and BP overrides."));
 			}
 		}
+	}
+
+	//HUD희중
+	// 경기용 GameState가 존재하는 경우에만 HUD 생성
+	if (GetWorld()->GetGameState<AYKStealGameState>())
+	{
+		CreateStealHUD();
 	}
 }
 
@@ -391,4 +401,45 @@ void AYKPlayerController::Attack()
 	{
 		PlayerCharacter->RequestAttack();
 	}
+}
+
+// 경기용 GameState가 존재하는 경우에만 HUD 생성
+void AYKPlayerController::CreateStealHUD()
+{
+	// 로컬 컨트롤러만 HUD 생성
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	// 중복 생성 방지
+	if (IsValid(StealHUD))
+	{
+		return;
+	}
+
+	// HUD 클래스가 지정되지 않은 경우
+	if (!StealHUDClass)
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("StealHUDClass is not assigned.")
+		);
+		return;
+	}
+
+	// HUD 생성
+	StealHUD = CreateWidget<UUserWidget>(
+		this,
+		StealHUDClass
+	);
+
+	if (!IsValid(StealHUD))
+	{
+		return;
+	}
+
+	// 화면에 표시
+	StealHUD->AddToViewport();
 }
