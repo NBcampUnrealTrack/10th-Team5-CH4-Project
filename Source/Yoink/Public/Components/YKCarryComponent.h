@@ -239,4 +239,11 @@ private:
 	//기본값 0.4초는 E 길게 누르기 확정(0.3초)과 링이 진해지는 시간(0.1초)을 더한 값이라, 링이 다 진해질 때 손에 들림
 	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
 	float WeaponPickupSeconds = 0.4f;
+
+	//상대 팀 아지트 안에 있는 물건은 가치와 상관없이 이 시간이 걸림. 기획: 상대 아지트 물건 전부 3초. 단위는 초
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
+	float EnemyDepositPickupSeconds = 3.0f;
+
+	//물건이 줍는 사람과 다른 팀의 아지트 안에 있는지 확인함
+	bool IsInEnemyDeposit(const AYKBaseItem* Item) const;
 };

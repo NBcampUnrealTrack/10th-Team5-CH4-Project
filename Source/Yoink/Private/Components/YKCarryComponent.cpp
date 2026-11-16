@@ -568,7 +568,31 @@ float UYKCarryComponent::GetPickupSeconds(const AYKBaseItem* Item) const
 	{
 		return WeaponPickupSeconds;
 	}
-	return TestPickupSeconds > 0.0f ? TestPickupSeconds : Item->GetPickupSeconds();
+	if (TestPickupSeconds > 0.0f)
+	{
+		return TestPickupSeconds;
+	}
+	return IsInEnemyDeposit(Item) ? EnemyDepositPickupSeconds : Item->GetPickupSeconds();
+}
+
+bool UYKCarryComponent::IsInEnemyDeposit(const AYKBaseItem* Item) const
+{
+	const ACharacter* Character = GetOwnerCharacter();
+	const AYKPlayerState* MyState = Character ? Character->GetPlayerState<AYKPlayerState>() : nullptr;
+	if (!Item || !MyState || MyState->GetTeamId() == EYKTeam::None)
+	{
+		return false;
+	}
+	//아지트 번호는 int32라서 Team0=0, Team1=1로 맞춰 비교함
+	const int32 MyTeamIndex = static_cast<int32>(MyState->GetTeamId());
+	for (TActorIterator<AYKStealDepositPoint> It(GetWorld()); It; ++It)
+	{
+		if (It->GetDepositTeamID() != MyTeamIndex && It->IsOverlappingActor(Item))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 float UYKCarryComponent::GetServerTime() const
