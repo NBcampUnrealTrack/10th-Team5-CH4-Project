@@ -23,6 +23,9 @@ class UYKOcclusionComponent;
 class UYKSoundComponent;
 class UYKStaminaComponent;
 class UYKStatusEffectComponent;
+class UNiagaraSystem;
+class UNiagaraComponent;
+class USoundBase;
 
 USTRUCT()
 struct FYKTeamPalette
@@ -186,11 +189,23 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float PunchFlashMaxAmount = 0.15f;
 
+	//무적이 끝날 때의 밝기 비율. 0이면 끝에서 완전히 사라지고, 1이면 끝까지 같은 밝기임
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float PunchFlashEndAmountRatio = 0.1f;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PunchFlashInstance;
 
 	FTimerHandle PunchFlashTimer;
 	double PunchFlashStartTime = 0.0;
+
+	//무적이 끝날 때의 깜빡임 한 번 시간. 끝에 가까울수록 이 값까지 빨라져서 곧 끝난다는 걸 알려 줌. 단위는 초
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.02"))
+	float PunchFlashEndBlinkSeconds = 0.13f;
+
+	//깜빡임 진행도. 간격이 바뀌어도 끊기지 않게 지난 시간을 간격으로 나눠 누적함
+	double PunchFlashBlinkPhase = 0.0;
+	double PunchFlashLastUpdateTime = 0.0;
 
 	UFUNCTION(NetMulticast, Reliable)
 	void MC_PlayPunchFlash();
@@ -271,6 +286,54 @@ private:
 	bool bPunchDropsTeammateItem = true;
 
 	double NextPunchTime = 0.0;
+
+	//주먹을 다시 쓸 수 있게 되는 서버 시각. 클라이언트가 준비 연출 시점을 계산하려고 받음
+	UPROPERTY(ReplicatedUsing = OnRep_PunchReadyServerTime)
+	float PunchReadyServerTime = 0.0f;
+
+	UFUNCTION()
+	void OnRep_PunchReadyServerTime();
+
+	//주먹 쿨타임이 끝나는 순간 양손에 재생하는 반짝임. 준비됐다는 표시
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
+	TObjectPtr<UNiagaraSystem> PunchReadyEffect;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch", meta = (ClampMin = "0.01"))
+	float PunchReadyEffectScale = 0.18f;
+
+	//끄면 본인 화면에서만 보임. 상대에게 쿨타임 정보를 줄지는 기획 결정 전이라 설정으로 둠
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
+	bool bShowPunchReadyToOthers = false;
+
+	FTimerHandle PunchReadyTimer;
+
+	//쿨타임 끝 시각에 맞춰 연출을 예약하고, 그 순간 양손에 이펙트를 재생함
+	void SchedulePunchReadyPop();
+	void StartPunchReadyPop();
+
+	//렌즈 플레어 이펙트의 크기·화면 회전 입력을 넣고 재생함
+	static void SetLensFlareParams(UNiagaraComponent* Effect, float Scale, float RotationDegrees, float PlayRate = 1.0f);
+
+	//주먹에 맞은 자리에서 이 중 하나를 골라 크기와 회전을 조금씩 다르게 재생함
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
+	TArray<TObjectPtr<UNiagaraSystem>> PunchHitEffects;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch", meta = (ClampMin = "0.01"))
+	float PunchHitEffectMinScale = 1.2f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch", meta = (ClampMin = "0.01"))
+	float PunchHitEffectMaxScale = 1.5f;
+
+	//피격 이펙트 재생 속도 배율. 클수록 모든 동작이 빨라지고 그만큼 빨리 끝남
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch", meta = (ClampMin = "0.05"))
+	float PunchHitEffectPlayRate = 4.0f;
+
+	//주먹에 맞은 자리에서 재생하는 효과음. 랜덤 선택, 크기, 거리 감쇠는 사운드 큐(SC_PunchHit) 안에서 처리함
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
+	TObjectPtr<USoundBase> PunchHitSound;
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MC_PlayPunchHitEffect(FVector_NetQuantize Location, FRotator FacingRotation);
 
 	//이번 주먹에 이미 맞힌 대상임. 캡슐과 메시가 따로 겹쳐도 한 번만 맞힘
 	TSet<TWeakObjectPtr<AActor>> PunchHitActors;

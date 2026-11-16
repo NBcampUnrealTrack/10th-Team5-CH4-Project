@@ -30,6 +30,12 @@
 #include "Components/YKStatusEffectComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/GameStateBase.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "NiagaraComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/YKTestStatusComponent.h" //[테스트 UI] 제거 시 삭제
 
@@ -130,6 +136,16 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FlashMaterial(
 		TEXT("/Game/AYoink/Characters/Materials/M_PunchFlash.M_PunchFlash"));
 	PunchFlashMaterial = FlashMaterial.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ReadyEffect(
+		TEXT("/Game/Marketplace/Vefects/Rainbow_Lens_Flare_VFX/VFX/Particles/VFX_Rainbow_Lens_Flare_Combo_01.VFX_Rainbow_Lens_Flare_Combo_01"));
+	PunchReadyEffect = ReadyEffect.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HitEffectA(
+		TEXT("/Game/Marketplace/Vefects/Rainbow_Lens_Flare_VFX/VFX/Particles/NS_Rainbow_Lens_Flare_09.NS_Rainbow_Lens_Flare_09"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HitEffectB(
+		TEXT("/Game/Marketplace/Vefects/Rainbow_Lens_Flare_VFX/VFX/Particles/NS_Rainbow_Lens_Flare_06.NS_Rainbow_Lens_Flare_06"));
+	PunchHitEffects = { HitEffectA.Object, HitEffectB.Object };
+	static ConstructorHelpers::FObjectFinder<USoundBase> HitSound(TEXT("/Game/AYoink/Audio/SC_PunchHit.SC_PunchHit"));
+	PunchHitSound = HitSound.Object;
 	if (!PunchHitClip.Succeeded())
 	{
 		UE_LOG(LogTemp, Error, TEXT("[Punch] Default hit reaction animation could not be loaded."));
@@ -187,6 +203,86 @@ void AYKPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AYKPlayerCharacter, AppearanceTeamId);
+	DOREPLIFETIME(AYKPlayerCharacter, PunchReadyServerTime);
+}
+
+void AYKPlayerCharacter::OnRep_PunchReadyServerTime()
+{
+	SchedulePunchReadyPop();
+}
+
+void AYKPlayerCharacter::SchedulePunchReadyPop()
+{
+	//데디 서버는 화면이 없고, 끈 상태면 본인 화면에서만 보여 줌
+	if (GetNetMode() == NM_DedicatedServer || (!IsLocallyControlled() && !bShowPunchReadyToOthers))
+	{
+		return;
+	}
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	const double ServerNow = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	const float Delay = static_cast<float>(PunchReadyServerTime - ServerNow);
+	if (Delay > 0.0f)
+	{
+		GetWorldTimerManager().SetTimer(PunchReadyTimer, this, &AYKPlayerCharacter::StartPunchReadyPop, Delay, false);
+	}
+}
+
+void AYKPlayerCharacter::StartPunchReadyPop()
+{
+	//양손에 붙여 재생해서 움직여도 손을 따라감
+	if (!PunchReadyEffect || !GetMesh())
+	{
+		return;
+	}
+	for (const FName HandBone : { FName(TEXT("hand_l")), FName(TEXT("hand_r")) })
+	{
+		UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(PunchReadyEffect, GetMesh(), HandBone, FVector::ZeroVector,
+			FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true, false, ENCPoolMethod::None);
+		SetLensFlareParams(Effect, PunchReadyEffectScale, 0.0f);
+	}
+}
+
+void AYKPlayerCharacter::SetLensFlareParams(UNiagaraComponent* Effect, float Scale, float RotationDegrees, float PlayRate)
+{
+	if (!Effect)
+	{
+		return;
+	}
+	//렌즈 플레어 이펙트는 컴포넌트 크기를 쓰지 않고 User.Scale·User.RotationOffset 입력으로 크기와 화면상 회전을 정함
+	//크기 입력이 실수인지 벡터인지 에셋마다 다를 수 있어 둘 다 넣음. 맞지 않는 쪽은 무시됨
+	Effect->SetVariableFloat(TEXT("Scale"), Scale);
+	Effect->SetVariableVec3(TEXT("Scale"), FVector(Scale));
+	Effect->SetVariableFloat(TEXT("RotationOffset"), RotationDegrees);
+	//입자 수명은 그대로 두고 이펙트 전체 시간을 빠르게 흐르게 함
+	Effect->SetCustomTimeDilation(PlayRate);
+	Effect->Activate(true);
+}
+
+void AYKPlayerCharacter::MC_PlayPunchHitEffect_Implementation(FVector_NetQuantize Location, FRotator FacingRotation)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	//효과음은 맞은 자리에서 재생함. 어떤 소리를 고를지, 크기, 거리 감쇠는 사운드 큐가 정함
+	if (PunchHitSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, PunchHitSound, Location);
+	}
+	if (PunchHitEffects.IsEmpty())
+	{
+		return;
+	}
+	UNiagaraSystem* Effect = PunchHitEffects[FMath::RandRange(0, PunchHitEffects.Num() - 1)];
+	if (!Effect)
+	{
+		return;
+	}
+	//화면을 향하는 그림이라 이펙트 입력으로 화면상 각도를 아무렇게나 돌려서 매번 조금씩 다르게 보이게 함
+	const float Scale = FMath::FRandRange(FMath::Min(PunchHitEffectMinScale, PunchHitEffectMaxScale), FMath::Max(PunchHitEffectMinScale, PunchHitEffectMaxScale));
+	UNiagaraComponent* Spawned = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, Location, FacingRotation, FVector::OneVector,
+		true, false, ENCPoolMethod::None);
+	SetLensFlareParams(Spawned, Scale, FMath::FRandRange(0.0f, 360.0f), PunchHitEffectPlayRate);
 }
 
 void AYKPlayerCharacter::OnRep_AppearanceTeamId()
@@ -444,6 +540,7 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
 	GetWorldTimerManager().ClearTimer(RangedFireTimer);
 	GetWorldTimerManager().ClearTimer(MeleeLungeTimer);
+	GetWorldTimerManager().ClearTimer(PunchReadyTimer);
 	FinishPunchFlash();
 	EndPunch();
 	StatusEffectComponent->OnStatusChanged.RemoveDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
@@ -589,6 +686,9 @@ void AYKPlayerCharacter::StartPunch()
 	}
 
 	NextPunchTime = Now + PunchCooldownSeconds;
+	PunchReadyServerTime = static_cast<float>(NextPunchTime);
+	//호스트 화면은 복제 알림이 오지 않아서 직접 예약함
+	SchedulePunchReadyPop();
 	PunchMontage = AnimInstance->GetCurrentActiveMontage();
 	AnimInstance->OnMontageEnded.AddDynamic(this, &AYKPlayerCharacter::OnPunchMontageEnded);
 
@@ -667,6 +767,9 @@ void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)
 	}
 	Target->StatusEffectComponent->ApplyStatus(PunchStatusEffect);
 	Target->StartHitInvincibility();
+	//맞은 자리(때린 손 위치)에 피격 이펙트를 모든 화면에 재생함
+	const FVector HitLocation = PunchHitCollision->GetComponentLocation();
+	Target->MC_PlayPunchHitEffect(HitLocation, (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation());
 	if (Target->PunchHitAnimation)
 	{
 		Target->MC_PlayCombatAnimation(Target->PunchHitAnimation, 0.75f);
@@ -703,6 +806,8 @@ void AYKPlayerCharacter::MC_PlayPunchFlash_Implementation()
 	}
 	//원래 머티리얼은 두고 그 위에 흰색을 덧씌워 맞는 즉시 가장 밝게 보이게 함
 	PunchFlashStartTime = GetWorld()->GetTimeSeconds();
+	PunchFlashLastUpdateTime = PunchFlashStartTime;
+	PunchFlashBlinkPhase = 0.0;
 	PunchFlashInstance->SetScalarParameterValue(TEXT("Amount"), PunchFlashMaxAmount);
 	GetMesh()->SetOverlayMaterial(PunchFlashInstance);
 	GetWorldTimerManager().SetTimer(PunchFlashTimer, this, &AYKPlayerCharacter::UpdatePunchFlash, 1.0f / 60.0f, true);
@@ -716,10 +821,14 @@ void AYKPlayerCharacter::UpdatePunchFlash()
 		FinishPunchFlash();
 		return;
 	}
-	//전체 밝기는 시간에 따라 줄고, 그 안에서 켜짐과 꺼짐을 번갈아 깜빡임. 첫 구간은 켜짐
-	const double Elapsed = GetWorld()->GetTimeSeconds() - PunchFlashStartTime;
-	const bool bBlinkOn = FMath::FloorToInt(Elapsed / PunchFlashBlinkSeconds) % 2 == 0;
-	PunchFlashInstance->SetScalarParameterValue(TEXT("Amount"), bBlinkOn ? PunchFlashMaxAmount * (1.0f - Alpha) : 0.0f);
+	//켜짐과 꺼짐을 번갈아 깜빡이고, 끝에 가까울수록 간격이 짧아져 빨라짐. 처음엔 거의 그대로이다가 뒤쪽에서 몰아서 빨라지게 제곱 곡선을 씀
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float BlinkSeconds = FMath::Lerp(PunchFlashBlinkSeconds, PunchFlashEndBlinkSeconds, Alpha * Alpha);
+	PunchFlashBlinkPhase += (Now - PunchFlashLastUpdateTime) / FMath::Max(0.01f, BlinkSeconds);
+	PunchFlashLastUpdateTime = Now;
+	//첫 구간은 켜짐. 밝기는 같은 비율로 곱해 줄여서 눈에는 처음부터 고르게 어두워지는 것처럼 보이게 함
+	const bool bBlinkOn = FMath::FloorToInt(PunchFlashBlinkPhase) % 2 == 0;
+	PunchFlashInstance->SetScalarParameterValue(TEXT("Amount"), bBlinkOn ? PunchFlashMaxAmount * FMath::Pow(FMath::Max(PunchFlashEndAmountRatio, KINDA_SMALL_NUMBER), Alpha) : 0.0f);
 }
 
 void AYKPlayerCharacter::FinishPunchFlash()

@@ -187,9 +187,14 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
 	TArray<FName> CarrySocketNames = { TEXT("Carry_Head"), TEXT("Carry_Left"), TEXT("Carry_Right") };
 
-	//든 일반 아이템 개수별 지상 이동 속도 배율. 1개, 2개, 3개 순이며 무기는 적용하지 않음
+	//든 일반 아이템 무게 합계 1당 줄어드는 지상 이동 속도 비율. 무기는 적용하지 않음
+	//배율 = max(CarryMinSpeedMultiplier, 1 - 무게 합계 × CarrySpeedLossPerWeight). 예: 0.01이면 무게 20인 금고 하나에 80%
 	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	TArray<float> CarrySpeedMultipliers = { 0.75f, 0.6f, 0.45f };
+	float CarrySpeedLossPerWeight = 0.01f;
+
+	//아무리 무거워도 이 배율보다 느려지지 않음
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CarryMinSpeedMultiplier = 0.4f;
 
 	//먹을 수 있는 아이템을 길게 눌러 먹는 데 걸리는 시간이며 단위는 초임
 	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))

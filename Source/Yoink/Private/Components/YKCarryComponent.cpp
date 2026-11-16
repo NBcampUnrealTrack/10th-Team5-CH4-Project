@@ -225,13 +225,16 @@ bool UYKCarryComponent::IsCarrying() const
 
 float UYKCarryComponent::GetGroundSpeedMultiplier() const
 {
-	//무기는 속도를 줄이지 않고, 일반 아이템은 든 개수에 맞는 배율을 씀
-	const AYKBaseItem* Item = GetCarriedItem();
-	if (!IsValid(Item) || Item->IsA<AYKBaseWeapon>() || CarrySpeedMultipliers.IsEmpty())
+	//무기는 속도를 줄이지 않고, 일반 아이템은 든 무게 합계에 비례해 느려짐. 무게 0인 과자·음료는 감속 없음
+	int32 TotalWeight = 0;
+	for (const AYKBaseItem* Item : CarriedItems)
 	{
-		return 1.0f;
+		if (IsValid(Item) && !Item->IsA<AYKBaseWeapon>())
+		{
+			TotalWeight += FMath::Max(0, Item->ItemWeight);
+		}
 	}
-	return CarrySpeedMultipliers[FMath::Min(CarriedItems.Num(), CarrySpeedMultipliers.Num()) - 1];
+	return FMath::Max(CarryMinSpeedMultiplier, 1.0f - TotalWeight * CarrySpeedLossPerWeight);
 }
 
 bool UYKCarryComponent::AllowsWallJump() const
