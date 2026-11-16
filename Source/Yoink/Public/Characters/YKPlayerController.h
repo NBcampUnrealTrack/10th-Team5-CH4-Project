@@ -60,11 +60,17 @@ private:
 	void InteractHoldStarted();
 
 	//이 시간보다 짧게 누르면 내려놓기, 길게 누르면 줍기나 먹기로 봄. 단위는 초
-	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0.05"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Input", meta = (ClampMin = "0.05"))
 	float InteractTapSeconds = 0.3f;
 
 	FTimerHandle InteractHoldTimer;
 	double InteractPressTime = -1.0;
+
+	//키를 누른 채 아이템 범위에 들어오면 줍기를 다시 요청함. 한 번 누르는 동안 줍기나 먹기는 한 번만 시작함
+	void UpdateInteractRetry();
+	FTimerHandle InteractRetryTimer;
+	TWeakObjectPtr<AActor> LastInteractCandidate;
+	bool bInteractProgressBegan = false;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;

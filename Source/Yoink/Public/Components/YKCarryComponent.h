@@ -120,6 +120,9 @@ public:
 	//서버에서 호출함. 직접 내려놓기는 마지막에 든 아이템 하나, 정리와 쓰러짐은 모든 아이템을 놓음
 	bool ReleaseCarriedItem(EYKItemReleaseReason Reason);
 
+	//서버에서 호출함. 마지막에 든 아이템 하나만 놓음. 주먹에 맞아 떨어뜨릴 때처럼 바닥이 없어도 떨어뜨려야 하면 Ragdoll 이유를 씀
+	bool ReleaseLastCarriedItem(EYKItemReleaseReason Reason);
+
 	// 서버에서 호출함. 운반 중인 아이템을 소비하고 제거함
 	bool ConsumeCarriedItem(AYKBaseItem* Item);
 
@@ -185,11 +188,11 @@ private:
 	TArray<FName> CarrySocketNames = { TEXT("Carry_Head"), TEXT("Carry_Left"), TEXT("Carry_Right") };
 
 	//든 일반 아이템 개수별 지상 이동 속도 배율. 1개, 2개, 3개 순이며 무기는 적용하지 않음
-	UPROPERTY(EditDefaultsOnly, Category = "Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	TArray<float> CarrySpeedMultipliers = { 0.75f, 0.6f, 0.45f };
 
 	//먹을 수 있는 아이템을 길게 눌러 먹는 데 걸리는 시간이며 단위는 초임
-	UPROPERTY(EditDefaultsOnly, Category = "Carry", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
 	float UseSeconds = 1.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
@@ -213,4 +216,9 @@ private:
 	//[테스트] 아이템의 ItemGetTime을 읽을 수 있기 전까지 모든 아이템에 쓰는 줍기 시간이며 단위는 초임. 0이면 바로 듦
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
 	float TestPickupSeconds = 1.0f;
+
+	//무기 줍기 시간이며 단위는 초임. 줍자마자 때리는 것을 막으면서 싸움 흐름은 크게 끊기지 않게 짧게 둠. 0이면 바로 듦
+	//기본값 0.4초는 E 길게 누르기 확정(0.3초)과 링이 진해지는 시간(0.1초)을 더한 값이라, 링이 다 진해질 때 손에 들림
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
+	float WeaponPickupSeconds = 0.4f;
 };
