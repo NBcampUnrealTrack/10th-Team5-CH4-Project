@@ -170,7 +170,7 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedItems)
 	TArray<TObjectPtr<AYKBaseItem>> CarriedItems;
 
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing = OnRep_PickupProgress)
 	FYKPickupProgress PickupProgress;
 
 	FTimerHandle PickupTimer;
@@ -213,4 +213,20 @@ private:
 	//[테스트] 아이템의 ItemGetTime을 읽을 수 있기 전까지 모든 아이템에 쓰는 줍기 시간이며 단위는 초임. 0이면 바로 듦
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
 	float TestPickupSeconds = 1.0f;
+
+
+	//아이템 UI관련
+	// 줍기 진행 상태가 클라이언트에 복제되었을 때 호출
+	UFUNCTION()
+	void OnRep_PickupProgress();
+
+	// 아이템 위 진행률 UI 갱신
+	void UpdatePickupWidget();
+
+	// 진행률 UI 갱신 타이머
+	FTimerHandle PickupWidgetTimer;
+
+	// 현재 진행률 UI를 표시하고 있는 아이템
+	UPROPERTY(Transient)
+	TObjectPtr<AYKBaseItem> DisplayedPickupItem;
 };
