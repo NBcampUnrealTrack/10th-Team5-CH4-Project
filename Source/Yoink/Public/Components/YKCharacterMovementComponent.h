@@ -88,11 +88,11 @@ private:
 	float ClimbElapsed = 0.0f;
 	TWeakObjectPtr<UPrimitiveComponent> ClimbSupport;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.10", Units = "s"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.10", Units = "s"))
 	float LedgeClimbDuration = 0.45f;
 
 	//매달린 채 턱을 따라 이동하는 속도(cm/s)
-	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
 	float LedgeShimmySpeed = 80.0f;
 
 	virtual void PhysCustom(float DeltaTime, int32 Iterations) override;
@@ -101,14 +101,14 @@ private:
 	virtual FVector GetAirControl(float DeltaTime, float TickAirControl, const FVector& FallAcceleration) override;
 
 	//벽을 향해 입력하는 동안의 최대 하강 속도(cm/s)
-	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "1"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "1"))
 	float WallSlideSpeed = 140.0f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "1"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "1"))
 	float WallJumpOutSpeed = 180.0f;
 
 	//일반 점프 속도에 곱하는 수직 배율
-	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0.01"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.01"))
 	float WallJumpUpSpeedMultiplier = 0.9f;
 
 	//0이면 정점·하강 중에만, 양수이면 그 속도 이하의 상승 중에도 턱을 잡는다.
@@ -156,10 +156,10 @@ private:
 	TObjectPtr<UYKCarryComponent> CarryComponent;
 
 	//기존 MaxWalkSpeed에 곱하며 단위는 배율임
-	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "1.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Sprint", meta = (ClampMin = "1.0"))
 	float SprintSpeedMultiplier = 1.5f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Sprint", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Sprint", meta = (ClampMin = "0.0"))
 	float SprintStaminaCostPerSecond = 100.0f / 4.2f;
 
 	//이동 입력과 함께 서버에 전달할 의도이며 허용 결과와 구분함

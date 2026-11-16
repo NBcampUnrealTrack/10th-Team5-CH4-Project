@@ -173,6 +173,7 @@ UYKCharacterMovementComponent::UYKCharacterMovementComponent()
 {
 	SetIsReplicatedByDefault(true);
 	SetMoveResponseDataContainer(YKMoveResponseData);
+	// [DataTable] 엔진 기본 속성이라 카테고리를 바꿀 수 없음. MaxWalkSpeed와 함께 DT_CharacterStats로 옮길 예정
 	GravityScale = 2.0f;
 	JumpZVelocity = 900.0f;
 	AirControl = 1.0f;
