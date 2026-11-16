@@ -66,6 +66,12 @@ private:
 	FTimerHandle InteractHoldTimer;
 	double InteractPressTime = -1.0;
 
+	//키를 누른 채 아이템 범위에 들어오면 줍기를 다시 요청함. 한 번 누르는 동안 줍기나 먹기는 한 번만 시작함
+	void UpdateInteractRetry();
+	FTimerHandle InteractRetryTimer;
+	TWeakObjectPtr<AActor> LastInteractCandidate;
+	bool bInteractProgressBegan = false;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;
 
