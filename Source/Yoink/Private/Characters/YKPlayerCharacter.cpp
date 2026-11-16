@@ -575,7 +575,10 @@ void AYKPlayerCharacter::StartPunch()
 	const bool bLeftPunch = LeftPunchAnimation && (!PunchAnimation || FMath::RandBool());
 	const FName HandBone = bLeftPunch ? TEXT("hand_l") : TEXT("hand_r");
 	PunchHitCollision->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepRelativeTransform, HandBone);
-	PunchHitCollision->SetBoxExtent(FVector(PunchHitBoxExtent));
+	//손목 회전과 상관없이 위아래가 월드 기준이 되게 해서, 점프 중에도 아래쪽 상대에게 닿게 높이를 따로 키움
+	PunchHitCollision->SetUsingAbsoluteRotation(true);
+	PunchHitCollision->SetWorldRotation(FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
+	PunchHitCollision->SetBoxExtent(FVector(PunchHitBoxExtent, PunchHitBoxExtent, PunchHitBoxHalfHeight));
 	UAnimSequence* PunchClip = bLeftPunch ? LeftPunchAnimation.Get() : PunchAnimation.Get();
 	MC_PlayCombatAnimation(PunchClip, Rate, 0.18f, 0.18f);
 

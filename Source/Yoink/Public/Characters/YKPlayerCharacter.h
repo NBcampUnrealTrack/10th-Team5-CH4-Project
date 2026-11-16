@@ -235,7 +235,11 @@ private:
 
 	//주먹 판정 박스의 반 크기. 보이는 주먹보다 크게 잡아 리치를 보완함. 단위는 cm
 	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "1.0"))
-	float PunchHitBoxExtent = 25.0f;
+	float PunchHitBoxExtent = 30.0f;
+
+	//주먹 판정 박스의 위아래 반 높이. 월드 기준이라 위아래로 같이 늘어남. 단위는 cm
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "1.0"))
+	float PunchHitBoxHalfHeight = 55.0f;
 
 	//주먹과 근접무기가 같이 쓰는 앞으로 내딛는 속도. 0이면 내딛지 않음. 단위는 cm/s
 	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat", meta = (ClampMin = "0.0"))
