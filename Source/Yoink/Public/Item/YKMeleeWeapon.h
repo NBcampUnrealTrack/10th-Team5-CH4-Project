@@ -39,6 +39,14 @@ protected:
     virtual void BreakWeapon() override;
 
 private:
+    //명중 여부와 관계없이 실제 휘두르기를 시작할 때 한 번 냄
+    UFUNCTION(NetMulticast, Unreliable)
+    void MC_PlaySwingSound();
+
+    //모든 근접 무기가 쓰는 공통 휘두르기 음원임
+    UPROPERTY()
+    TObjectPtr<USoundBase> SwingSound;
+
     //칼날에 닿은 대상에게 상태이상을 검. 한 번 휘두를 때 같은 대상은 한 번만 맞힘
     void OnHitCollisionHit(AActor* OtherActor);
 

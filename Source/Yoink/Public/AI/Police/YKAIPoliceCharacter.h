@@ -6,8 +6,11 @@
 #include "YKAIPoliceCharacter.generated.h"
 
 class UAnimMontage;
+class UAudioComponent;
 class UDecalComponent;
 class UMaterialInterface;
+class USoundAttenuation;
+class USoundBase;
 class UYKAIPatrolComponent;
 class UYKMeleeHitBoxComponent;
 
@@ -22,7 +25,7 @@ public:
 
 	//공격 애니메이션을 모든 클라이언트에서 재생함. 맞는 판정은 서버의 공격 판정 박스가 맡음
 	UFUNCTION(NetMulticast, Unreliable)
-	void MC_PlayAttackMontage();
+	void MC_PlayAttackMontage(int32 SwingSoundIndex);
 
 	//서버에서 공격 모션을 틀고 모션이 끝날 때까지 판정을 켬. 이미 공격 중이거나 공격 모션이 없으면 false
 	//공격하는 동안 Target 쪽으로 몸을 돌려서 옆으로 걸어 피하지 못하게 함
@@ -32,6 +35,31 @@ public:
 	bool IsAttacking() const;
 
 private:
+	virtual void OnRep_LookingAround() override;
+
+	//실제 명중한 위치에서 모든 클라이언트에 타격음을 냄
+	UFUNCTION(NetMulticast, Unreliable)
+	void MC_PlayAttackHitSound(FVector_NetQuantize Location);
+
+	//둘러보기 상태가 끝나면 바로 멈출 수 있게 컴포넌트로 둠
+	UPROPERTY(VisibleAnywhere, Category = "Police|Audio")
+	TObjectPtr<UAudioComponent> LookAroundAudio;
+
+	//명중하면 재생 중인 휘두르기 소리를 끊음
+	UPROPERTY(VisibleAnywhere, Category = "Police|Audio")
+	TObjectPtr<UAudioComponent> AttackSwingAudio;
+
+	//서버에서 하나를 골라 모든 클라이언트에 같은 소리를 냄
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Audio")
+	TArray<TObjectPtr<USoundBase>> AttackSwingSounds;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Audio")
+	TObjectPtr<USoundBase> AttackHitSound;
+
+	//둘러보기와 명중음이 같은 거리 감쇠를 씀
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Audio")
+	TObjectPtr<USoundAttenuation> PoliceSoundAttenuation;
+
 	//근접 무기처럼 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 맞힌 선을 그림
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_DrawAttackDebug(FVector Start, FVector End);

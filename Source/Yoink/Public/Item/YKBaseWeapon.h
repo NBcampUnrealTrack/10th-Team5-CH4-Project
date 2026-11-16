@@ -8,6 +8,7 @@
 
 class UNiagaraSystem;
 class USoundBase;
+class USoundAttenuation;
 
 /**
  * 
@@ -63,6 +64,10 @@ protected:
     //상태이상을 건 대상의 맞은 자리에서 낼 효과음임. 무기 BP마다 지정하고 비어 있으면 내지 않음
     UPROPERTY(EditDefaultsOnly, Category = "Weapon|Effect")
     TObjectPtr<USoundBase> HitSound;
+
+    //휘두르는 소리와 명중음의 거리 감쇠임
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon|Effect")
+    TObjectPtr<USoundAttenuation> WeaponSoundAttenuation;
 
     //근접·원거리 구분임. 표에서 읽고 붙을 손 소켓을 고를 때 씀
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")

@@ -5,6 +5,7 @@
 #include "AIController.h"
 #include "Animation/AnimMontage.h"
 #include "BrainComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/YKMeleeHitBoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -16,16 +17,43 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Hearing.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 //공격 돌진 루트 모션 이름임. 스턴 등으로 끊길 때 이 이름으로 찾아서 지움
 static const TCHAR* const LungeRootMotionName = TEXT("PoliceLunge");
 
 AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 {
+	LookAroundAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("LookAroundAudio"));
+	LookAroundAudio->SetupAttachment(GetRootComponent());
+	LookAroundAudio->bAutoActivate = false;
+	LookAroundAudio->bStopWhenOwnerDestroyed = true;
+
+	AttackSwingAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("AttackSwingAudio"));
+	AttackSwingAudio->SetupAttachment(GetRootComponent());
+	AttackSwingAudio->bAutoActivate = false;
+	AttackSwingAudio->bStopWhenOwnerDestroyed = true;
+
+	//둘러보기와 명중 음원을 기본으로 넣고 BP에서 바꿀 수 있게 둠
+	static ConstructorHelpers::FObjectFinder<USoundBase> LookAroundSoundAsset(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceLookAround.SW_YKPoliceLookAround"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> AttackHitSoundAsset(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPolicePunchHit.SW_YKPolicePunchHit"));
+	static ConstructorHelpers::FObjectFinder<USoundAttenuation> PoliceAttenuationAsset(TEXT("/Game/AYoink/AI/Police/Audio/ATT_YKPoliceSound.ATT_YKPoliceSound"));
+	LookAroundAudio->SetSound(LookAroundSoundAsset.Object);
+	AttackHitSound = AttackHitSoundAsset.Object;
+	PoliceSoundAttenuation = PoliceAttenuationAsset.Object;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> SwingSound01(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceSwing_01.SW_YKPoliceSwing_01"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> SwingSound02(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceSwing_02.SW_YKPoliceSwing_02"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> SwingSound03(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceSwing_03.SW_YKPoliceSwing_03"));
+	AttackSwingSounds = { SwingSound01.Object, SwingSound02.Object, SwingSound03.Object };
+
 	PatrolComponent = CreateDefaultSubobject<UYKAIPatrolComponent>(TEXT("PatrolComponent"));
 
 	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
@@ -54,6 +82,39 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 
 	//시험용 값임. 플레이어 걷기 600보다 빠르고 달리기 900보다 느림
 	GetCharacterMovement()->MaxWalkSpeed = 750.0f;
+}
+
+void AYKAIPoliceCharacter::OnRep_LookingAround()
+{
+	Super::OnRep_LookingAround();
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	if (IsLookingAround())
+	{
+		LookAroundAudio->SetAttenuationSettings(PoliceSoundAttenuation);
+		LookAroundAudio->Play();
+	}
+	else
+	{
+		LookAroundAudio->Stop();
+	}
+}
+
+void AYKAIPoliceCharacter::MC_PlayAttackHitSound_Implementation(FVector_NetQuantize Location)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	AttackSwingAudio->Stop();
+	if (AttackHitSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, AttackHitSound, Location, 1.0f, 1.0f, 0.0f, PoliceSoundAttenuation);
+	}
 }
 
 void AYKAIPoliceCharacter::BeginPlay()
@@ -183,13 +244,24 @@ void AYKAIPoliceCharacter::SetRangeDecal(UDecalComponent* Decal, const FLinearCo
 	Decal->MarkRenderStateDirty();
 }
 
-void AYKAIPoliceCharacter::MC_PlayAttackMontage_Implementation()
+void AYKAIPoliceCharacter::MC_PlayAttackMontage_Implementation(int32 SwingSoundIndex)
 {
 	//서버는 이 값으로 공격이 끝났는지 앎
 	AttackAnimationEndTime = GetWorld()->GetTimeSeconds() + GetAttackLength();
 
 	//AnimBP의 슬롯 위에 덮어 틂. PlayAnimation을 쓰면 AnimBP가 꺼져서 몽타주만 씀
 	PlayAnimMontage(AttackMontage, AttackPlayRate);
+
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		AttackSwingAudio->Stop();
+		if (AttackSwingSounds.IsValidIndex(SwingSoundIndex) && AttackSwingSounds[SwingSoundIndex])
+		{
+			AttackSwingAudio->SetSound(AttackSwingSounds[SwingSoundIndex]);
+			AttackSwingAudio->SetAttenuationSettings(PoliceSoundAttenuation);
+			AttackSwingAudio->Play();
+		}
+	}
 }
 
 bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
@@ -201,7 +273,7 @@ bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
 	}
 
 	//데디 서버에서도 모션이 재생돼야 판정 박스가 손을 따라감
-	MC_PlayAttackMontage();
+	MC_PlayAttackMontage(AttackSwingSounds.IsEmpty() ? INDEX_NONE : FMath::RandRange(0, AttackSwingSounds.Num() - 1));
 	LungeToTarget(Target);
 
 	//경찰은 컨트롤러 회전을 따라 돌아서 포커스를 걸면 대상 쪽을 봄. 이동 방향 포커스보다 우선함
@@ -305,6 +377,7 @@ void AYKAIPoliceCharacter::OnAttackHit(AActor* OtherActor)
 
 	//근접 무기처럼 경찰이 보는 방향으로 날림
 	TargetStatus->ApplyRagdoll(GetActorForwardVector(), AttackDamage);
+	MC_PlayAttackHitSound(OtherActor->GetActorLocation());
 
 	UE_LOG(LogTemp, Log, TEXT("[PoliceAttack][Server] %s hit %s."), *GetName(), *OtherActor->GetName());
 }

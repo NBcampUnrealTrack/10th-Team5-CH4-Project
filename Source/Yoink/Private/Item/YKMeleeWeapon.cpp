@@ -11,10 +11,17 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 AYKMeleeWeapon::AYKMeleeWeapon()
 {
     PrimaryActorTick.bCanEverTick = false;
+
+    static ConstructorHelpers::FObjectFinder<USoundBase> SwingSoundAsset(TEXT("/Game/AYoink/Items/Weapons/Audio/SW_YKMeleeSwing.SW_YKMeleeSwing"));
+    SwingSound = SwingSoundAsset.Object;
 
     //휘두르는 동안 지난 프레임 위치부터 훑어서 폰만 찾음. 콜리전 설정은 컴포넌트가 맡음
     HitCollision = CreateDefaultSubobject<UYKMeleeHitBoxComponent>(TEXT("HitCollision"));
@@ -63,8 +70,18 @@ void AYKMeleeWeapon::PerformAttack()
     SwingMontage = AnimInstance->GetCurrentActiveMontage();
     AnimInstance->OnMontageEnded.AddDynamic(this, &AYKMeleeWeapon::OnWielderMontageEnded);
 
+    MC_PlaySwingSound();
+
     //켜는 순간 이미 칼날 안에 있는 대상도 바로 확인함
     HitCollision->BeginHitTrace();
+}
+
+void AYKMeleeWeapon::MC_PlaySwingSound_Implementation()
+{
+    if (GetNetMode() != NM_DedicatedServer && SwingSound)
+    {
+        UGameplayStatics::PlaySoundAtLocation(this, SwingSound, GetActorLocation(), 1.0f, 1.0f, 0.0f, WeaponSoundAttenuation);
+    }
 }
 
 void AYKMeleeWeapon::OnHitCollisionHit(AActor* OtherActor)
