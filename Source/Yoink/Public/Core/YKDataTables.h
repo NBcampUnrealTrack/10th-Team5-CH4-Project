@@ -4,6 +4,8 @@
 #include "Engine/DataTable.h"
 #include "YKDataTables.generated.h"
 
+class UNiagaraSystem;
+
 //게임에서 쓰는 종류(enum)와 데이터 테이블 행 구조체를 모아 둠
 //새 데이터 테이블은 FTableRowBase를 상속한 행 구조체를 여기에 추가하고, 에디터에서 그 구조체로 DT 에셋을 만듦
 
@@ -39,6 +41,10 @@ struct FYKStatusEffectRow : public FTableRowBase
 	//래그돌만 씀. 수평 속도에 이 비율을 곱해 위로 띄움
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
 	float LaunchUpRatio = 0.0f;
+
+	//걸려 있는 동안 머리 위에 띄울 파티클임. 플레이어·경찰이 같은 파티클을 씀. 비어 있으면 띄우지 않음
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Status Effect")
+	TObjectPtr<UNiagaraSystem> Particle;
 };
 
 // ---------------------------------------------------------------
@@ -130,13 +136,13 @@ public:
 
     // 아이템 줍는시간
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
-    int32 ItemGetTime = 0;
+    float ItemGetTime = 0.0f;
     
     // 무기 종류
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     EYKWeaponType WeaponType = EYKWeaponType::None;
 
-    // 무기 공격력
+    // 무기 공격력(없어도됨 추후에 스턴시간으로 바뀌어도 괜찮을듯)
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     int32 WeaponDamage = 0;
 

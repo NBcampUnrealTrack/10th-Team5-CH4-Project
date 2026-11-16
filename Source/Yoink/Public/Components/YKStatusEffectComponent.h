@@ -6,6 +6,7 @@
 #include "YKStatusEffectComponent.generated.h"
 
 class UDataTable;
+class UNiagaraComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FYKOnStatusChanged, EYKStatusEffect, NewStatus);
 
@@ -21,7 +22,7 @@ public:
 	//서버에서 호출함. 이미 상태이상이면 무시함. 지속시간은 DT_YKStatusEffect에서 읽음. 래그돌은 ApplyRagdoll을 씀
 	void ApplyStatus(EYKStatusEffect NewStatus);
 
-	//서버에서 호출함. Damage가 클수록 멀리 날아감
+	//서버에서 호출함. Damage가 클수록 멀리 날아감. bCanBeLaunched가 꺼져 있으면 그 자리에서 쓰러짐
 	void ApplyRagdoll(const FVector& HitDirection, float Damage);
 
 	EYKStatusEffect GetCurrentStatus() const { return CurrentStatus; }
@@ -34,6 +35,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
 	float StatusDurationMultiplier = 1.0f;
 
+	//끄면 래그돌에 걸려도 날아가지 않고 그 자리에서 쓰러짐. 경찰처럼 맞아도 제자리에 있어야 하는 대상은 끔
+	UPROPERTY(EditDefaultsOnly, Category = "Status Effect")
+	bool bCanBeLaunched = true;
+
 private:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -45,6 +50,9 @@ private:
 	void EnterRagdoll();
 	void ExitRagdoll();
 	void ClearStatus();
+
+	//이전 상태 파티클을 끄고 지금 상태 파티클을 띄움. 서버·클라이언트가 각자 상태가 바뀔 때 부름
+	void RefreshStatusParticle();
 
 	//상태 이름과 같은 행을 찾음. 없으면 경고를 남기고 nullptr을 돌려줌
 	const FYKStatusEffectRow* FindStatusRow(EYKStatusEffect Status) const;
@@ -64,4 +72,8 @@ private:
 	FName MeshCollisionProfile;
 
 	FTimerHandle RecoverTimer;
+
+	//지금 띄워 둔 상태이상 파티클임. 회복하면 끔
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> StatusParticle;
 };

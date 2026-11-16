@@ -18,6 +18,13 @@ public:
 	// Sets default values for this actor's properties
 	AYKStealDepositPoint();
 
+    // 소속 팀 번호 반환, 미믹이 우리 팀 아지트인지 확인할 때 읽음
+    UFUNCTION(BlueprintPure, Category = "Deposit")
+    int32 GetDepositTeamID() const
+    {
+        return DepositTeamID;
+    }
+
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
@@ -76,7 +83,6 @@ public:
     // 아이템이 DepositPoint 영역 안에 있는지 확인하고 점수를 반영함
     void TryScoreItemIfOverlapping(AYKBaseItem* Item);
 
-    //미믹이 우리 팀 아지트인지 확인할 때 읽음
-    int32 GetDepositTeamID() const { return DepositTeamID; }
+    
 
 };

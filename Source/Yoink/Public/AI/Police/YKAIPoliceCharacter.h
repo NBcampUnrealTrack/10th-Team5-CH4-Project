@@ -6,7 +6,6 @@
 #include "YKAIPoliceCharacter.generated.h"
 
 class UAnimMontage;
-class UAnimSequence;
 class UDecalComponent;
 class UMaterialInterface;
 class UYKAIPatrolComponent;
@@ -82,9 +81,6 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Police|Status")
 	TObjectPtr<UYKStatusEffectComponent> StatusEffectComponent;
 
-	//속도를 보고 임시 대기·달리기 애니메이션을 바꿈
-	virtual void Tick(float DeltaSeconds) override;
-
 	//페이즈를 읽어 낮밤이 바뀌었을 때만 적용함
 	void UpdateDayNight();
 
@@ -128,28 +124,11 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Police|Patrol")
 	TObjectPtr<UYKAIPatrolComponent> PatrolComponent;
 
-	//공격 애니메이션 칸임. 비어 있으면 재생 없이 판정만 함
+	//공격 몽타주 칸임. AnimBP의 슬롯 위에서 틂. 비어 있으면 공격하지 않음
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack")
 	TObjectPtr<UAnimMontage> AttackMontage;
 
-	//임시 애니메이션임. 경찰 메시가 확정되면 AnimBP로 바꿈
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Animation")
-	TObjectPtr<UAnimSequence> IdleAnimation;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Animation")
-	TObjectPtr<UAnimSequence> RunAnimation;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Animation")
-	TObjectPtr<UAnimSequence> AttackAnimation;
-
-	//주변 살피기 Task 동안 멈춰 있을 때 트는 모션임. 비어 있으면 IdleAnimation을 씀
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Animation")
-	TObjectPtr<UAnimSequence> LookAroundAnimation;
-
-	//같은 애니메이션을 매 프레임 다시 틀지 않으려고 저장함
-	const UAnimSequence* CurrentAnimation = nullptr;
-
-	//공격 동작이 끝나기 전에 대기·달리기로 덮어쓰지 않게 함
+	//공격 모션이 끝나는 시각임. 서버에서 공격 중인지 알 때 씀
 	float AttackAnimationEndTime = 0.0f;
 
 	//시험용 값임. 단위는 cm임

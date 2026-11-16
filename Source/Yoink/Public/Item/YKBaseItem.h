@@ -40,6 +40,10 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
     int32 ItemWeight = 0;
 
+    // 아이템 줍는시간
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+    float ItemTime = 0.0f;
+
     // 아이템 현재 상태
     UPROPERTY(ReplicatedUsing = OnRep_ItemState, VisibleInstanceOnly, BlueprintReadOnly, Category = "Item")
     EYKItemState ItemState = EYKItemState::World;
@@ -61,6 +65,10 @@ public:
     // 현재 아이템 가치 반환
     UFUNCTION(BlueprintPure, Category = "Item")
     virtual int32 GetCurrentItemValue() const;
+
+    // 현재 아이템 시간 반환
+    UFUNCTION(BlueprintPure, Category = "Item")
+    float GetPickupSeconds() const;
 
 protected:
 	// Called when the game starts or when spawned
