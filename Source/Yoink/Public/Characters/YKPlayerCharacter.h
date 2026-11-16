@@ -433,6 +433,18 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> FrozenIceComponent;
 
+	//춤 상태일 때 반복 재생할 춤. 서버가 하나를 골라 모든 화면에 같은 춤을 보여 줌
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
+	TArray<TObjectPtr<UAnimSequence>> DanceAnimations;
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayDance(int32 DanceIndex);
+
+	void StopDanceVisual();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> DanceMontage;
+
 	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UYKStaminaComponent> StaminaComponent;

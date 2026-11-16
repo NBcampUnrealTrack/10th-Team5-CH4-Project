@@ -155,6 +155,17 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	//빙결 시 바위 메시에 반투명 얼음 머티리얼을 적용함
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> IceMaterial(TEXT("/Game/AYoink/Characters/Materials/M_FrozenIceChunk.M_FrozenIceChunk"));
 	FrozenIceMaterial = IceMaterial.Object;
+	//춤 상태에서 랜덤으로 고를 춤 애니메이션
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceA(TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Chicken_Dance.Anim_Chicken_Dance"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceB(TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Silly_Dancing.Anim_Silly_Dancing"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceC(TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Ymca_Dance.Anim_Ymca_Dance"));
+	for (UAnimSequence* Dance : { DanceA.Object, DanceB.Object, DanceC.Object })
+	{
+		if (Dance)
+		{
+			DanceAnimations.Add(Dance);
+		}
+	}
 	if (!PunchHitClip.Succeeded())
 	{
 		UE_LOG(LogTemp, Error, TEXT("[Punch] Default hit reaction animation could not be loaded."));
@@ -1008,6 +1019,10 @@ void AYKPlayerCharacter::HandleStatusVisualChanged(EYKStatusEffect NewStatus)
 	{
 		MulticastPlayFrozenSound(FMath::FRandRange(0.2f, 3.8f));
 	}
+	if (HasAuthority() && NewStatus == EYKStatusEffect::Dancing && DanceAnimations.Num() > 0)
+	{
+		MulticastPlayDance(FMath::RandRange(0, DanceAnimations.Num() - 1));
+	}
 	//데디 서버는 화면이 없어서 연출하지 않음
 	if (GetNetMode() == NM_DedicatedServer)
 	{
@@ -1015,6 +1030,11 @@ void AYKPlayerCharacter::HandleStatusVisualChanged(EYKStatusEffect NewStatus)
 	}
 	//이전 상태 연출을 먼저 정리하고 새 상태 연출을 켬
 	StopFrozenVisual();
+	//춤은 서버가 고른 번호를 받아 시작하므로 여기서는 끝날 때만 멈춤
+	if (NewStatus != EYKStatusEffect::Dancing)
+	{
+		StopDanceVisual();
+	}
 	if (NewStatus == EYKStatusEffect::Frozen)
 	{
 		StartFrozenVisual();
@@ -1036,6 +1056,33 @@ void AYKPlayerCharacter::MulticastPlayFrozenSound_Implementation(float StartSeco
 			Audio->StopDelayed(1.0f);
 		}
 	}
+}
+
+void AYKPlayerCharacter::MulticastPlayDance_Implementation(int32 DanceIndex)
+{
+	if (GetNetMode() == NM_DedicatedServer || !DanceAnimations.IsValidIndex(DanceIndex))
+	{
+		return;
+	}
+	//상태가 풀릴 때까지 끊기지 않게 충분히 반복함. 끝나는 시점은 상태이상 시간이 정함
+	//DefaultSlot은 상체만 덮으므로 다리까지 움직이는 전신 슬롯에서 재생함
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		DanceMontage = AnimInstance->PlaySlotAnimationAsDynamicMontage(DanceAnimations[DanceIndex], TEXT("FullBody"), 0.2f, 0.2f, 1.0f, 1000);
+	}
+}
+
+void AYKPlayerCharacter::StopDanceVisual()
+{
+	if (!DanceMontage)
+	{
+		return;
+	}
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->Montage_Stop(0.2f, DanceMontage);
+	}
+	DanceMontage = nullptr;
 }
 
 void AYKPlayerCharacter::StartFrozenVisual()
