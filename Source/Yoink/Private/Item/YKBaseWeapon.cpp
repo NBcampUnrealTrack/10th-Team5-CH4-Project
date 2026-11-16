@@ -2,6 +2,7 @@
 
 
 #include "Item/YKBaseWeapon.h"
+#include "Characters/YKPlayerCharacter.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/YKCarryComponent.h"
 #include "Components/YKStatusEffectComponent.h"
@@ -11,6 +12,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
+#include "Sound/SoundAttenuation.h"
+#include "UObject/ConstructorHelpers.h"
 
 //판정 범위를 그릴지 정함. 평소에는 꺼 두고 확인할 때 콘솔에서 yk.Weapon.Debug 1로 켬
 static TAutoConsoleVariable<int32> CVarYKWeaponDebug(TEXT("yk.Weapon.Debug"), 0,TEXT("1이면 무기 판정 범위를 화면에 그림"));
@@ -18,6 +21,9 @@ static TAutoConsoleVariable<int32> CVarYKWeaponDebug(TEXT("yk.Weapon.Debug"), 0,
 AYKBaseWeapon::AYKBaseWeapon()
 {
     PrimaryActorTick.bCanEverTick = false;
+
+    static ConstructorHelpers::FObjectFinder<USoundAttenuation> AttenuationAsset(TEXT("/Game/AYoink/Items/Weapons/Audio/ATT_YKWeaponSound.ATT_YKWeaponSound"));
+    WeaponSoundAttenuation = AttenuationAsset.Object;
 }
 
 void AYKBaseWeapon::RefreshPawnCollision()
@@ -145,6 +151,13 @@ bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
 
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
 {
+    //플레이어가 피격 무적 중이면 효과와 내구도 소모를 건너뜀
+    AYKPlayerCharacter* HitPlayer = Cast<AYKPlayerCharacter>(HitActor);
+    if (HitPlayer && HitPlayer->IsHitInvincible())
+    {
+        return false;
+    }
+
     UYKStatusEffectComponent* StatusEffectComponent = HitActor ? HitActor->FindComponentByClass<UYKStatusEffectComponent>() : nullptr;
     //이미 상태이상에 걸린 대상은 효과가 다시 걸리지 않아서 맞힌 것으로 세지 않음. 내구도도 닳지 않음
     if (!StatusEffectComponent || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
@@ -160,6 +173,11 @@ bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection
     else
     {
         StatusEffectComponent->ApplyStatus(HitStatusEffect);
+    }
+
+    if (HitPlayer)
+    {
+        HitPlayer->StartHitInvincibility();
     }
     return true;
 }
@@ -222,7 +240,7 @@ void AYKBaseWeapon::MC_PlayHitEffect_Implementation(FVector_NetQuantize Location
     }
     if (HitSound)
     {
-        UGameplayStatics::PlaySoundAtLocation(this, HitSound, Location);
+        UGameplayStatics::PlaySoundAtLocation(this, HitSound, Location, 1.0f, 1.0f, 0.0f, WeaponSoundAttenuation);
     }
 }
 
