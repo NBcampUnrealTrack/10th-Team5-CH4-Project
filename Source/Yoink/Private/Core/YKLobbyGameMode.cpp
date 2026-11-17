@@ -9,6 +9,9 @@ AYKLobbyGameMode::AYKLobbyGameMode()
 	PlayerControllerClass = AYKPlayerController::StaticClass();
 
 	PlayerStateClass = AYKPlayerState::StaticClass();
+
+	//PlayerState 값(팀)을 CopyProperties로 넘길 수 있음
+	bUseSeamlessTravel = true;
 }
 
 void AYKLobbyGameMode::TravelToMatch()
@@ -47,6 +50,14 @@ void AYKLobbyGameMode::PostLogin(APlayerController* NewPlayer)
 
 	UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 플레이어가 접속했습니다. (%d/%d)"), *NewPlayer->PlayerState->GetPlayerName(), GetNumPlayers(), RequiredPlayerCount);
 
+	//인원이 적은 팀으로 자동 배정. 방금 들어온 사람은 아직 팀이 None이라 세지 않음
+	AYKPlayerState* JoinedPlayerState = NewPlayer->GetPlayerState<AYKPlayerState>();
+	if (JoinedPlayerState != nullptr)
+	{
+		JoinedPlayerState->AssignTeam(GetLeastPopulatedTeam());
+		UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 님이 %s 팀에 배정되었습니다."), *JoinedPlayerState->GetPlayerName(), *UEnum::GetValueAsString(JoinedPlayerState->GetTeamId()));
+	}
+	
 	//방장이 없으면 방금 들어온 사람이 방장 (첫 입장자)
 	bool bHasLeader = false;
 	for (APlayerState* PlayerState : GameState->PlayerArray)
@@ -91,3 +102,21 @@ void AYKLobbyGameMode::Logout(AController* Exiting)
 	}
 	
 }
+
+EYKTeam AYKLobbyGameMode::GetLeastPopulatedTeam() const
+{
+	int32 Team0Count = 0;
+	int32 Team1Count = 0;
+
+	for (APlayerState* PlayerState : GameState->PlayerArray)
+	{
+		const AYKPlayerState* YoinkPlayerState = Cast<AYKPlayerState>(PlayerState);
+		if (YoinkPlayerState == nullptr) { continue; }
+
+		if (YoinkPlayerState->GetTeamId() == EYKTeam::Team0) { ++Team0Count; }
+		else if (YoinkPlayerState->GetTeamId() == EYKTeam::Team1) { ++Team1Count; }
+	}
+
+	return Team0Count <= Team1Count ? EYKTeam::Team0 : EYKTeam::Team1;
+}
+
