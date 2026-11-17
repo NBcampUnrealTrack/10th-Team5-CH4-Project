@@ -681,7 +681,12 @@ float UYKCharacterMovementComponent::GetMaxSpeed() const
 	// 이동 속도 버프
 	const float BuffMultiplier = MoveSpeedBuffMultiplier;
 
-	return BaseSpeed * SprintMultiplier * CarryMultiplier * BuffMultiplier;
+	//전신 공격 모션 중에는 무거운 무기를 돌리듯 느리게 움직임
+	const AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(CharacterOwner);
+	const float AttackMultiplier = PlayerCharacter && PlayerCharacter->IsAttackMoveLocked()
+		? PlayerCharacter->GetFullBodyAttackMoveSpeedMultiplier() : 1.0f;
+
+	return BaseSpeed * SprintMultiplier * CarryMultiplier * BuffMultiplier * AttackMultiplier;
 }
 
 void UYKCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

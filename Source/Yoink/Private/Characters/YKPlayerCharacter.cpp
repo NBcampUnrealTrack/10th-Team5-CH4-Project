@@ -126,6 +126,16 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_SwordSlash.Anim_Vexa_SwordSlash"));
 	SwordAttackAnimation = AttackClip.Object;
 	SwordSlashAnimation = SlashClip.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HighSpinClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Standing_Melee_Attack_360_High.Anim_Standing_Melee_Attack_360_High"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HorizontalClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Standing_Melee_Attack_Horizontal.Anim_Standing_Melee_Attack_Horizontal"));
+	//내딛기 프레임은 무기를 휘두르는 공격 타이밍임
+	//360 회전 모션은 전신으로 나오고, 서 있든 걷든 다른 모션과 같은 확률로 나옴
+	//가로 베기는 칼처럼 상체로 틀어서 하체는 걷기를 유지하고 공격 중에도 그대로 움직임
+	//360 회전은 79프레임부터 섞여 빠지면서 다시 움직일 수 있음
+	//명중 판정은 공격 타이밍 6프레임 전부터 켬
+	ExtraMeleeAttacks = { FYKMeleeAttackClip{ HighSpinClip.Object, 62, true, 1.2f, false, 79, 56 }, FYKMeleeAttackClip{ HorizontalClip.Object, 57, false, 1.2f, false, -1, 51 } };
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitClip(
 		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_RecivingLightDamage.Anim_Vexa_RecivingLightDamage"));
 	LightHitAnimation = HitClip.Object;
@@ -160,6 +170,12 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 		TEXT("/Game/AYoink/Core/Data/DT_CharacterStats.DT_CharacterStats"));
 	CharacterStatsRow.DataTable = StatsTable.Object;
 	CharacterStatsRow.RowName = TEXT("TuxedoCat");
+	static ConstructorHelpers::FObjectFinder<USoundBase> StepSound(
+		TEXT("/Game/AYoink/Audio/SC_CatFootstep_Default.SC_CatFootstep_Default"));
+	FootstepSound = StepSound.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> CarryStepSound(
+		TEXT("/Game/AYoink/Audio/SC_CatFootstep_Carry.SC_CatFootstep_Carry"));
+	CarryFootstepSound = CarryStepSound.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> DashClip(
 		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_Dash.Anim_Vexa_Dash"));
 	DashAnimation = DashClip.Object;
@@ -638,6 +654,8 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	ClearInteractCandidate();
 	GetWorldTimerManager().ClearTimer(RangedFireTimer);
 	GetWorldTimerManager().ClearTimer(MeleeLungeTimer);
+	GetWorldTimerManager().ClearTimer(MeleeHitStartTimer);
+	GetWorldTimerManager().ClearTimer(FullBodyAttackReleaseTimer);
 	GetWorldTimerManager().ClearTimer(PunchReadyTimer);
 	FinishPunchFlash();
 	EndPunch();
@@ -652,6 +670,23 @@ void AYKPlayerCharacter::RequestDash()
 	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
 	{
 		Movement->RequestDash();
+	}
+}
+
+void AYKPlayerCharacter::PlayFootstep()
+{
+	//데디 서버는 소리를 낼 화면이 없음
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	//가벼운 물건 하나로는 바꾸지 않고, 눈에 띄게 느려질 만큼 무거울 때만 무거운 발소리를 냄
+	const bool bHeavy = CarryComponent && CarryComponent->GetCarriedItems().Num() > 0
+		&& CarryComponent->GetGroundSpeedMultiplier() <= HeavyFootstepSpeedMultiplier;
+	USoundBase* Sound = bHeavy && CarryFootstepSound ? CarryFootstepSound.Get() : FootstepSound.Get();
+	if (Sound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetMesh()->GetComponentLocation(), FootstepVolume);
 	}
 }
 
@@ -804,31 +839,77 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 		}
 
 		//서버에서 한 번만 선택해 공격자와 관전자에게 같은 클립을 전달함
-		UAnimSequence* Clip = SwordAttackAnimation;
-		if (SwordSlashAnimation && (!Clip || FMath::RandBool()))
+		//칼 모션 2개와 추가 모션을 같은 확률로 고름
+		TArray<FYKMeleeAttackClip, TInlineAllocator<4>> Candidates;
+		if (SwordAttackAnimation)
 		{
-			Clip = SwordSlashAnimation;
+			Candidates.Add({ SwordAttackAnimation, SwordAttackLungeFrame, false, 0.0f });
 		}
-		if (!Clip)
+		if (SwordSlashAnimation)
+		{
+			Candidates.Add({ SwordSlashAnimation, SwordSlashLungeFrame, false, 0.0f });
+		}
+		const bool bStanding = GetVelocity().SizeSquared2D() < FMath::Square(50.0f);
+		for (const FYKMeleeAttackClip& Extra : ExtraMeleeAttacks)
+		{
+			if (Extra.Animation && (!Extra.bStandingOnly || bStanding))
+			{
+				Candidates.Add(Extra);
+			}
+		}
+		if (Candidates.IsEmpty())
 		{
 			return;
 		}
+		const FYKMeleeAttackClip& Picked = Candidates[FMath::RandRange(0, Candidates.Num() - 1)];
+		UAnimSequence* Clip = Picked.Animation;
 		//동적 몽타주의 실제 길이에는 시퀀스 자체의 RateScale도 반영됨
-		const float Rate = FMath::Max(0.1f, MeleePlayRate);
+		const float Rate = FMath::Max(0.1f, Picked.PlayRate > 0.0f ? Picked.PlayRate : MeleePlayRate);
 		const float AssetRate = FMath::IsNearlyZero(Clip->RateScale) ? 1.f : FMath::Abs(Clip->RateScale);
 		const float Duration = Clip->GetPlayLength() / (AssetRate * Rate);
-		NextMeleeAttackTime = Now + FMath::Max(Duration * MeleeChainStartFraction, Melee->GetAttackInterval());
-		MC_PlayCombatAnimation(Clip, Rate);
+		//전신 모션은 정한 프레임(없으면 공통 비율)부터 이동과 다음 공격을 허용함
+		float ReleaseFraction = FullBodyAttackReleaseFraction;
+		if (Picked.bFullBody && Picked.ReleaseFrame >= 0)
+		{
+			const double TotalFrames = Clip->GetPlayLength() * FMath::Max(1.0, Clip->GetSamplingFrameRate().AsDecimal());
+			ReleaseFraction = TotalFrames > 0.0 ? FMath::Clamp(static_cast<float>(Picked.ReleaseFrame / TotalFrames), 0.0f, 1.0f) : ReleaseFraction;
+		}
+		const float ChainFraction = Picked.bFullBody ? ReleaseFraction : MeleeChainStartFraction;
+		NextMeleeAttackTime = Now + FMath::Max(Duration * ChainFraction, Melee->GetAttackInterval());
+		//이전 모션이 90% 지나 다음 공격이 들어오면 새 모션이 이어받음. 전신 모션은 자세 차이가 커서 더 길게 섞음
+		MC_PlayCombatAnimation(Clip, Rate, Picked.bFullBody ? 0.2f : 0.08f, Picked.bFullBody ? 0.2f : 0.05f, Picked.bFullBody, ReleaseFraction);
 
 		//한 번의 휘두르기에 한 번만 호출한다. 명중 판정과 내구도 소모는 무기가 처리함
-		//판정은 모션 시작부터 끝까지 켜서 위에서 모션을 튼 바로 뒤에 요청함
-		Melee->Attack();
+		//판정은 켠 뒤 모션이 끝날 때까지 이어짐. 시작 프레임이 정해진 모션은 그때까지 미뤄서 들어 올리는 중에 맞지 않게 함
+		const double HitClipFrameRate = FMath::Max(1.0, Clip->GetSamplingFrameRate().AsDecimal());
+		const float HitDelay = Picked.HitStartFrame > 0 ? static_cast<float>(Picked.HitStartFrame / HitClipFrameRate / (AssetRate * Rate)) : 0.0f;
+		if (HitDelay > 0.0f)
+		{
+			TWeakObjectPtr<AYKMeleeWeapon> WeakMelee = Melee;
+			GetWorldTimerManager().SetTimer(MeleeHitStartTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakMelee]()
+			{
+				//그사이 무기를 놓았거나 상태이상에 걸렸으면 켜지 않음
+				AYKMeleeWeapon* DelayedMelee = WeakMelee.Get();
+				if (DelayedMelee && GetCarriedItem() == DelayedMelee && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
+				{
+					DelayedMelee->Attack();
+				}
+			}), HitDelay, false);
+		}
+		else
+		{
+			Melee->Attack();
+		}
 
 		//휘두를 때 앞으로 내디뎌 리치를 보완함
-		const int32 LungeFrame = Clip == SwordSlashAnimation ? SwordSlashLungeFrame : SwordAttackLungeFrame;
+		const int32 LungeFrame = Picked.LungeFrame;
 		const double ClipFrameRate = FMath::Max(1.0, Clip->GetSamplingFrameRate().AsDecimal());
 		const float LungeDelay = static_cast<float>(LungeFrame / ClipFrameRate / (AssetRate * Rate));
-		if (LungeDelay > 0.0f)
+		if (LungeFrame < 0)
+		{
+			//내딛기 프레임을 정하지 않은 모션은 제자리에서 휘두름
+		}
+		else if (LungeDelay > 0.0f)
 		{
 			GetWorldTimerManager().SetTimer(MeleeLungeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 			{
@@ -1275,7 +1356,7 @@ bool AYKPlayerCharacter::ReceiveMeleeHit()
 	return true;
 }
 
-void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* Animation, float PlayRate, float BlendOutSeconds, float BlendInSeconds)
+void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* Animation, float PlayRate, float BlendOutSeconds, float BlendInSeconds, bool bFullBody, float ReleaseFraction)
 {
 	//무기 콜리전이 칼 위치를 따라가야 해서 데디 서버에서도 재생함
 	if (!Animation)
@@ -1286,8 +1367,35 @@ void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* An
 	//서버가 고른 공격 클립을 상체 슬롯에서 재생함
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
-		AnimInstance->PlaySlotAnimationAsDynamicMontage(Animation, TEXT("DefaultSlot"), BlendInSeconds, BlendOutSeconds, PlayRate);
+		//칼 모션은 걸으면서 휘두르게 상체 슬롯, 하체까지 움직이는 모션은 전신 슬롯에서 틂
+		UAnimMontage* Montage = AnimInstance->PlaySlotAnimationAsDynamicMontage(Animation, bFullBody ? TEXT("FullBody") : TEXT("DefaultSlot"), BlendInSeconds, BlendOutSeconds, PlayRate);
+		if (!bFullBody || !Montage)
+		{
+			return;
+		}
+
+		//전신 공격은 정한 비율까지 제자리에 서고, 그 뒤 남은 길이 동안 섞어 빠지면서 다시 움직일 수 있게 함
+		//서버·클라이언트 모두 이 멀티캐스트에서 같은 시간을 계산함
+		const float AssetRate = FMath::IsNearlyZero(Animation->RateScale) ? 1.f : FMath::Abs(Animation->RateScale);
+		const float Duration = Animation->GetPlayLength() / (AssetRate * FMath::Max(0.1f, PlayRate));
+		const float Release = FMath::Clamp(ReleaseFraction >= 0.0f ? ReleaseFraction : FullBodyAttackReleaseFraction, 0.0f, 1.0f);
+		AttackMoveLockEndTime = GetWorld()->GetTimeSeconds() + Duration * Release;
+		FullBodyAttackMontage = Montage;
+		const float BlendOut = FMath::Max(0.05f, Duration * (1.0f - Release));
+		GetWorldTimerManager().SetTimer(FullBodyAttackReleaseTimer, FTimerDelegate::CreateWeakLambda(this, [this, BlendOut]()
+		{
+			UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+			if (Anim && FullBodyAttackMontage.IsValid() && Anim->Montage_IsPlaying(FullBodyAttackMontage.Get()))
+			{
+				Anim->Montage_Stop(BlendOut, FullBodyAttackMontage.Get());
+			}
+		}), FMath::Max(0.01f, Duration * Release), false);
 	}
+}
+
+bool AYKPlayerCharacter::IsAttackMoveLocked() const
+{
+	return GetWorld() && GetWorld()->GetTimeSeconds() < AttackMoveLockEndTime;
 }
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST

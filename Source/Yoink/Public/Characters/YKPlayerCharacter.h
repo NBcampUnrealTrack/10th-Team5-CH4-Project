@@ -47,6 +47,40 @@ struct FYKTeamPalette
 
 //플레이어 몸체 기반 클래스임. 이동·카메라·외형은 여기에 이어서 구현함
 //[테스트 UI] Test 카테고리를 디테일 창 위쪽에 보이게 함. 제거 시 meta도 삭제
+//칼 모션 외에 근접 공격 후보로 추가할 모션임
+USTRUCT(BlueprintType)
+struct FYKMeleeAttackClip
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	TObjectPtr<UAnimSequence> Animation;
+
+	//앞으로 내딛기 시작할 프레임임. 0보다 작으면 내딛지 않음
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	int32 LungeFrame = -1;
+
+	//하체까지 움직이는 모션이면 켬. 켜면 전신 슬롯에서 재생해 걷는 다리 대신 모션의 다리 동작을 씀
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	bool bFullBody = true;
+
+	//이 모션만의 재생 속도임. 0이면 근접 공통 속도(MeleePlayRate)를 씀
+	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0"))
+	float PlayRate = 0.0f;
+
+	//켜면 거의 서 있을 때만 후보에 들어감. 제자리에서 크게 도는 모션용
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	bool bStandingOnly = false;
+
+	//전신 모션에서 이동과 다음 공격을 허용하고 섞어 빠지기 시작할 프레임임. 0보다 작으면 FullBodyAttackReleaseFraction을 씀
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	int32 ReleaseFrame = -1;
+
+	//무기 명중 판정을 켜는 프레임임. 준비 동작이 긴 모션에서 들어 올리는 중에 맞지 않게 함. 0보다 작으면 모션 시작과 함께 켬
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	int32 HitStartFrame = -1;
+};
+
 UCLASS(meta = (PrioritizeCategories = "Test"))
 class YOINK_API AYKPlayerCharacter : public ACharacter
 {
@@ -68,6 +102,13 @@ public:
 
 	//소유 플레이어의 대시 입력을 이동 예측에 기록함
 	void RequestDash();
+
+	//전신 공격 모션 중이라 이동을 느리게 해야 하면 참임. 이동 컴포넌트가 최고 속도에 배율을 곱함
+	bool IsAttackMoveLocked() const;
+	float GetFullBodyAttackMoveSpeedMultiplier() const { return FullBodyAttackMoveSpeedMultiplier; }
+
+	//발소리 노티파이가 부름. 물건을 들고 있으면 운반용 발소리를 냄. 각 화면에서 따로 재생함
+	void PlayFootstep();
 
 	//대시가 실제로 시작될 때 이동 컴포넌트가 부름. 서버는 다른 화면에, 소유 클라이언트는 자기 화면에 모션을 틂
 	void HandleDashStarted();
@@ -186,6 +227,10 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> SwordSlashAnimation;
 
+	//칼 모션 2개와 함께 근접 공격 때 같은 확률로 고르는 추가 모션임
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
+	TArray<FYKMeleeAttackClip> ExtraMeleeAttacks;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> LightHitAnimation;
 
@@ -241,7 +286,7 @@ private:
 	double NextMeleeAttackTime = 0.0;
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void MC_PlayCombatAnimation(UAnimSequence* Animation, float PlayRate, float BlendOutSeconds = 0.08f, float BlendInSeconds = 0.05f);
+	void MC_PlayCombatAnimation(UAnimSequence* Animation, float PlayRate, float BlendOutSeconds = 0.08f, float BlendInSeconds = 0.05f, bool bFullBody = false, float ReleaseFraction = -1.0f);
 
 	//주먹 판정 박스임. 공격하는 손 본에 붙이고 빈손 공격 중에만 서버에서 켬. 크기·위치는 BP에서 맞춤
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Punch", meta = (AllowPrivateAccess = "true"))
@@ -294,6 +339,19 @@ private:
 	int32 SwordSlashLungeFrame = 5;
 
 	FTimerHandle MeleeLungeTimer;
+	FTimerHandle MeleeHitStartTimer;
+
+	//전신 공격 중 이동 속도 배율임
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float FullBodyAttackMoveSpeedMultiplier = 0.4f;
+
+	//전신 공격은 이 비율까지 이동이 느리고, 이 비율부터 섞어 빠지면서 원래 속도와 다음 공격을 허용함
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float FullBodyAttackReleaseFraction = 0.8f;
+
+	double AttackMoveLockEndTime = 0.0;
+	FTimerHandle FullBodyAttackReleaseTimer;
+	TWeakObjectPtr<UAnimMontage> FullBodyAttackMontage;
 
 	//서버에서 내딛고, 원격 클라이언트가 조종하는 캐릭터면 그 클라이언트도 같이 내딛게 함
 	void StartAttackLunge(float Speed);
@@ -352,6 +410,22 @@ private:
 	//주먹에 맞은 자리에서 재생하는 효과음. 랜덤 선택, 크기, 거리 감쇠는 사운드 큐(SC_PunchHit) 안에서 처리함
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
 	TObjectPtr<USoundBase> PunchHitSound;
+
+	//평소 발소리임
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep")
+	TObjectPtr<USoundBase> FootstepSound;
+
+	//무거운 물건을 들고 있을 때 발소리임
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep")
+	TObjectPtr<USoundBase> CarryFootstepSound;
+
+	//발소리 볼륨 배율임
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep", meta = (ClampMin = "0.0"))
+	float FootstepVolume = 0.15f;
+
+	//운반 감속으로 속도 배율이 이 값 이하가 되면 무거운 발소리로 바꿈. 0.7이면 든 무게 합 30 이상(무게 20짜리 2개부터)
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HeavyFootstepSpeedMultiplier = 0.7f;
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayPunchHitEffect(FVector_NetQuantize Location, FRotator FacingRotation);
