@@ -9,6 +9,8 @@
 #include "Core/YKDataTables.h"
 #include "GameFramework/Pawn.h"
 #include "Components/PrimitiveComponent.h"
+#include "Blueprint/UserWidget.h"
+#include "UObject/ConstructorHelpers.h"
 
 // Sets default values
 AYKBaseItem::AYKBaseItem()
@@ -60,6 +62,31 @@ AYKBaseItem::AYKBaseItem()
 		this,
 		&AYKBaseItem::OnInteractionEndOverlap
 	);
+
+	PickupProgressWidget = CreateDefaultSubobject<UWidgetComponent>(
+		TEXT("PickupProgressWidget")
+	);
+
+	PickupProgressWidget->SetupAttachment(RootComponent);
+	PickupProgressWidget->SetWidgetSpace(EWidgetSpace::Screen);
+	PickupProgressWidget->SetDrawSize(FVector2D(320.0f, 100.0f));
+	PickupProgressWidget->SetRelativeLocation(FVector(0.0f, 0.0f, 100.0f));
+	PickupProgressWidget->SetVisibility(false);
+	PickupProgressWidget->SetTwoSided(true);
+
+
+	static ConstructorHelpers::FClassFinder<UUserWidget> PickupWidgetClass(
+		TEXT("/Game/AYoink/UI/HJ/WBP_PickupProgress.WBP_PickupProgress_C")
+	);
+
+	if (PickupWidgetClass.Succeeded())
+	{
+		PickupProgressWidget->SetWidgetClass(PickupWidgetClass.Class);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("WBP_PickupProgress를 찾을 수 없습니다."));
+	}
 }
 
 bool AYKBaseItem::CanBePickedUp() const
@@ -76,7 +103,7 @@ bool AYKBaseItem::PickupItem()
 
 	if (!CanBePickedUp())
 		return false;
-
+	
 	ItemState = EYKItemState::Carried;
 
 	ForceNetUpdate();

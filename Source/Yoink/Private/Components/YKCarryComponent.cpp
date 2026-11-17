@@ -19,6 +19,9 @@
 #include "TimerManager.h"
 #include "Item/Steal/YKStealDepositPoint.h"
 #include "EngineUtils.h"
+#include "Components/WidgetComponent.h"
+#include "Components/ProgressBar.h"
+#include "Blueprint/UserWidget.h"
 
 namespace
 {
@@ -187,6 +190,7 @@ void UYKCarryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(PickupTimer);
+		World->GetTimerManager().ClearTimer(PickupWidgetTimer);
 	}
 	if (AActor* Owner = GetOwner())
 	{
@@ -387,6 +391,11 @@ void UYKCarryComponent::BeginPickup(AYKBaseItem* Item, float HeldSeconds)
 	PickupProgress.StartTime = GetServerTime() - HeldSeconds;
 	PickupProgress.Duration = Seconds;
 	PickupProgress.bUse = false;
+	// 줍기 진행률 UI 표시
+	UpdatePickupWidget();
+
+	// 줍기 유효성 검사
+	UpdatePickup();
 	GetWorld()->GetTimerManager().SetTimer(PickupTimer, this, &UYKCarryComponent::UpdatePickup, 0.05f, true);
 }
 
@@ -434,6 +443,95 @@ float UYKCarryComponent::GetPickupProgress() const
 	return FMath::Clamp((GetServerTime() - PickupProgress.StartTime) / PickupProgress.Duration, 0.0f, 1.0f);
 }
 
+void UYKCarryComponent::OnRep_PickupProgress()
+{
+	UE_LOG(LogTemp, Warning,
+		TEXT("[PickupUI] OnRep 호출됨 | Item: %s | Use: %d"),
+		*GetNameSafe(PickupProgress.Item),
+		PickupProgress.bUse
+	);
+
+	UpdatePickupWidget();
+}
+
+void UYKCarryComponent::UpdatePickupWidget()
+{
+	ACharacter* Character = GetOwnerCharacter();
+
+	UE_LOG(LogTemp, Warning,
+		TEXT("[PickupUI] Update | Character: %s | Local: %d"),
+		*GetNameSafe(Character),
+		Character ? Character->IsLocallyControlled() : false
+	);
+
+	if (!Character || !Character->IsLocallyControlled())
+	{
+		return;
+	}
+
+	// 줍기가 끝났거나 취소된 경우
+	if (!IsValid(PickupProgress.Item) || PickupProgress.bUse)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(PickupWidgetTimer);
+
+		if (IsValid(DisplayedPickupItem) &&
+			IsValid(DisplayedPickupItem->PickupProgressWidget))
+		{
+			DisplayedPickupItem->PickupProgressWidget->SetVisibility(false);
+		}
+
+		DisplayedPickupItem = nullptr;
+		return;
+	}
+
+	// 이전 아이템의 UI 숨기기
+	if (DisplayedPickupItem != PickupProgress.Item)
+	{
+		if (IsValid(DisplayedPickupItem) &&
+			IsValid(DisplayedPickupItem->PickupProgressWidget))
+		{
+			DisplayedPickupItem->PickupProgressWidget->SetVisibility(false);
+		}
+
+		DisplayedPickupItem = PickupProgress.Item;
+	}
+
+	AYKBaseItem* Item = DisplayedPickupItem;
+
+	if (!IsValid(Item) || !IsValid(Item->PickupProgressWidget))
+	{
+		return;
+	}
+
+	// 아이템 위젯 표시
+	Item->PickupProgressWidget->SetVisibility(true);
+
+	// 0.05초마다 진행률 갱신
+	GetWorld()->GetTimerManager().SetTimer(
+		PickupWidgetTimer,
+		this,
+		&UYKCarryComponent::UpdatePickupWidget,
+		0.05f,
+		true
+	);
+
+	// 현재 진행률 반영
+	UUserWidget* Widget = Item->PickupProgressWidget->GetUserWidgetObject();
+
+	if (!IsValid(Widget))
+	{
+		return;
+	}
+
+	UProgressBar* ProgressBar =
+		Cast<UProgressBar>(Widget->GetWidgetFromName(TEXT("PB_PickupProgress")));
+
+	if (IsValid(ProgressBar))
+	{
+		ProgressBar->SetPercent(GetPickupProgress());
+	}
+}
+
 void UYKCarryComponent::UpdatePickup()
 {
 	//먹는 중에는 아이템을 계속 들고 있어야 함. 줍는 중에는 움직여도 되지만 상호작용 영역을 벗어나거나 다른 사람이 먼저 들면 취소함
@@ -461,6 +559,7 @@ void UYKCarryComponent::FinishPickup(bool bComplete)
 	const bool bUse = PickupProgress.bUse;
 	GetWorld()->GetTimerManager().ClearTimer(PickupTimer);
 	PickupProgress = FYKPickupProgress();
+	UpdatePickupWidget();
 	const bool bSuccess = bComplete && (bUse ? UseCarriedItem(Item) : TryCarry(Item));
 	OnPickupFinished.Broadcast(Item, bUse, bSuccess);
 }

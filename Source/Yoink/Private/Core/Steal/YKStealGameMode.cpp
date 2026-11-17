@@ -139,6 +139,9 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
         return;
     }
 
+    // DataAsset에 설정된 페이즈 정지 여부에 따라 입력 잠금
+    StealGameState->SetGameplayInputLocked(PhaseInfo.IsPhaseStop);
+
     // 서버 기준 현재 시간
     const float ServerTime =
         StealGameState->GetServerWorldTimeSeconds();
