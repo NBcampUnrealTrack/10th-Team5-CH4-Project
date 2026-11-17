@@ -24,6 +24,10 @@
 		{
 			"Name": "InterchangeTests",
 			"Enabled": false
+		},
+		{
+			"Name": "OnlineSubsystemSteam",
+			"Enabled": true
 		}
 	]
 }
