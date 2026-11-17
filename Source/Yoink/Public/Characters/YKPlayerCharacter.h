@@ -133,9 +133,11 @@ private:
 	FDelegateHandle InteractLogDrawHandle;
 
 	virtual void PawnClientRestart() override;
+	//지금 E를 누르면 주울 아이템 하나만 테두리를 켬. 테스트 빌드에서는 범위 로그도 남김
 	FTimerHandle InteractRangeTimer;
 	TWeakObjectPtr<AYKBaseItem> LastRangeCandidate;
-	void UpdateInteractRangeLog();
+	void UpdateInteractCandidate();
+	void ClearInteractCandidate();
 	void AppendInteractLog(const FString& Message, FColor Color);
 
 	//줍기가 끝나거나 취소됐을 때 결과를 기록함

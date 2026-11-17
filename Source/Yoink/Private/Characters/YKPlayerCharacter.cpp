@@ -479,20 +479,27 @@ void AYKPlayerCharacter::CTS_PlaceMimic_Implementation()
 void AYKPlayerCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	if (IsLocallyControlled())
 	{
-		GetWorldTimerManager().SetTimer(InteractRangeTimer, this, &AYKPlayerCharacter::UpdateInteractRangeLog, 0.1f, true);
+		GetWorldTimerManager().SetTimer(InteractRangeTimer, this, &AYKPlayerCharacter::UpdateInteractCandidate, 0.1f, true);
 	}
-#endif
 }
 
-void AYKPlayerCharacter::UpdateInteractRangeLog()
+void AYKPlayerCharacter::ClearInteractCandidate()
+{
+	if (AYKBaseItem* LastCandidate = LastRangeCandidate.Get())
+	{
+		LastCandidate->SetOutlineEnabled(false);
+	}
+	LastRangeCandidate.Reset();
+}
+
+void AYKPlayerCharacter::UpdateInteractCandidate()
 {
 	if (!IsLocallyControlled())
 	{
 		GetWorldTimerManager().ClearTimer(InteractRangeTimer);
-		LastRangeCandidate.Reset();
+		ClearInteractCandidate();
 		return;
 	}
 
@@ -502,13 +509,25 @@ void AYKPlayerCharacter::UpdateInteractRangeLog()
 	{
 		Candidate = nullptr;
 	}
-	if (Candidate != LastRangeCandidate.Get() && Candidate)
+	if (Candidate == LastRangeCandidate.Get())
+	{
+		return;
+	}
+	//실제로 주울 아이템이 바뀔 때만 이전 테두리를 끄고 새 아이템에 켬
+	ClearInteractCandidate();
+	if (Candidate)
+	{
+		Candidate->SetOutlineEnabled(true);
+	}
+	LastRangeCandidate = Candidate;
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (Candidate)
 	{
 		const FString Message = FString::Printf(TEXT("[ItemInteract][Local] In range: %s"), *Candidate->GetName());
 		UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
 		AppendInteractLog(Message, FColor::Cyan);
 	}
-	LastRangeCandidate = Candidate;
+#endif
 }
 
 void AYKPlayerCharacter::ClientShowInteractLog_Implementation(const FString& Message, FColor Color)
@@ -558,6 +577,7 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	//들고 있던 아이템 정리는 운반 컴포넌트의 EndPlay에서 처리함
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
+	ClearInteractCandidate();
 	GetWorldTimerManager().ClearTimer(RangedFireTimer);
 	GetWorldTimerManager().ClearTimer(MeleeLungeTimer);
 	GetWorldTimerManager().ClearTimer(PunchReadyTimer);
