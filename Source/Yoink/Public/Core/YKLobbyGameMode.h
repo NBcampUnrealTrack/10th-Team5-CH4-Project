@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "Core/YKDataTables.h"
 #include "YKLobbyGameMode.generated.h"
 
 //로비 맵 규칙. 접속 인원을 세고, 다 모이면 모두를 게임 맵으로 서버 트래블함
@@ -20,9 +21,12 @@ private:
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 
+	//팀 0과 팀 1 중 사람이 적은 팀(들어온 순서대로) 같으면 팀 0
+	EYKTeam GetLeastPopulatedTeam() const;
+
 	//게임 맵으로 넘어가는 데 필요한 인원
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lobby", meta = (AllowPrivateAccess = "true"))
-	int32 RequiredPlayerCount = 4;
+	int32 RequiredPlayerCount = 6;
 
 	//서버 트래블할 게임 맵 경로 (임시 맵)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lobby", meta = (AllowPrivateAccess = "true"))
