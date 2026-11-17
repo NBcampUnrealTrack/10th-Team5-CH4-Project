@@ -570,6 +570,11 @@ void AYKPlayerController::CreateStealHUD()
 void AYKPlayerController::YKApplyStatus(const FString& StatusName)
 {
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (StatusName.Equals(TEXT("StunGun"), ESearchCase::IgnoreCase))
+	{
+		CTS_DebugApplyStatus(EYKStatusEffect::Stunned, true);
+		return;
+	}
 	//이름으로 상태를 찾음. 예: Frozen, Dancing, Stunned, Ragdoll
 	const UEnum* StatusEnum = StaticEnum<EYKStatusEffect>();
 	const int64 Value = StatusEnum ? StatusEnum->GetValueByNameString(StatusName) : INDEX_NONE;
@@ -578,11 +583,11 @@ void AYKPlayerController::YKApplyStatus(const FString& StatusName)
 		ClientMessage(FString::Printf(TEXT("[DebugStatus] Unknown status: %s"), *StatusName));
 		return;
 	}
-	CTS_DebugApplyStatus(static_cast<EYKStatusEffect>(Value));
+	CTS_DebugApplyStatus(static_cast<EYKStatusEffect>(Value), false);
 #endif
 }
 
-void AYKPlayerController::CTS_DebugApplyStatus_Implementation(EYKStatusEffect Status)
+void AYKPlayerController::CTS_DebugApplyStatus_Implementation(EYKStatusEffect Status, bool bSimulateStunGun)
 {
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	APawn* MyPawn = GetPawn();
@@ -607,6 +612,14 @@ void AYKPlayerController::CTS_DebugApplyStatus_Implementation(EYKStatusEffect St
 			BestDistanceSquared = DistanceSquared;
 			Target = Other;
 		}
+	}
+	if (bSimulateStunGun)
+	{
+		if (AYKPlayerCharacter* HitCharacter = Cast<AYKPlayerCharacter>(Target))
+		{
+			HitCharacter->DebugApplyStunGun();
+		}
+		return;
 	}
 	if (UYKStatusEffectComponent* TargetStatus = Target->FindComponentByClass<UYKStatusEffectComponent>())
 	{

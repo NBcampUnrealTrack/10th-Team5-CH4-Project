@@ -89,7 +89,7 @@ private:
 	void YKApplyStatus(const FString& StatusName);
 
 	UFUNCTION(Server, Reliable)
-	void CTS_DebugApplyStatus(EYKStatusEffect Status);
+	void CTS_DebugApplyStatus(EYKStatusEffect Status, bool bSimulateStunGun);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Debug")
 	TSoftObjectPtr<UInputAction> DebugRagdollAction;

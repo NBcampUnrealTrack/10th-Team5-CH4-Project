@@ -28,6 +28,7 @@ class UNiagaraComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class USoundBase;
+class UAudioComponent;
 
 USTRUCT()
 struct FYKTeamPalette
@@ -70,6 +71,10 @@ public:
 
 	//서버 전용. 공격 효과를 건 직후 부름. 무적 시간을 시작하고 모든 화면에 깜빡임을 보여 줌
 	void StartHitInvincibility();
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	void DebugApplyStunGun();
+#endif
 
 	//기존 BP 호출을 유지하기 위해 운반 컴포넌트의 값을 그대로 돌려줌
 	UFUNCTION(BlueprintPure, Category = "Interaction")
@@ -401,8 +406,57 @@ private:
 	//상태이상별 겉모습 연출. 모든 화면에서 상태 변화 알림을 받아 켜고 끔
 	UFUNCTION()
 	void HandleStatusVisualChanged(EYKStatusEffect NewStatus);
+
+	UPROPERTY(VisibleAnywhere, Category = "Status Audio")
+	TObjectPtr<UAudioComponent> StunAudio;
+
+	UPROPERTY(VisibleAnywhere, Category = "Status Audio")
+	TObjectPtr<UAudioComponent> DanceAudio;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Status Audio")
+	TSoftObjectPtr<USoundBase> DanceMusic = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/AYoink/Audio/SW_Cat_DanceMusic.SW_Cat_DanceMusic")));
+
+	UPROPERTY(VisibleAnywhere, Category = "Combat|Status")
+	TObjectPtr<UNiagaraComponent> StunElectricity;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> StunOverlay;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> StunOverlayMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UDataTable> StunDurationTable;
+
+	UPROPERTY(Replicated)
+	double StunEndsAt = 0.0;
+	float StunOverlayPeak = 0.f;
+	float StunOverlayAmount = 0.f;
+
+	FTimerHandle StunContactTimer;
+	FTimerHandle StunFadeTimer;
+	TSet<TWeakObjectPtr<AYKPlayerCharacter>> StunContacts;
+	double StunFadeStartedAt = 0.0;
+	float SavedStatusDurationMultiplier = 1.f;
+	void SpreadStunOnContact();
+	void UpdateStunFade();
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> StunShakeMesh;
+
+	FTimerHandle StunShakeTimer;
+	double StunShakeStartedAt = 0.0;
+	void UpdateStunShake();
+	void StopStunShake();
+
+	UPROPERTY(ReplicatedUsing = OnRep_StunGunEffectActive)
+	bool bStunGunEffectActive = false;
+
+	UFUNCTION()
+	void OnRep_StunGunEffectActive();
+
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
-	TSoftObjectPtr<USoundBase> FrozenSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/AYoink/Audio/S_FrozenIce.S_FrozenIce")));
+	TSoftObjectPtr<USoundBase> FrozenSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/AYoink/Audio/SW_FrozenIce.SW_FrozenIce")));
 
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastPlayFrozenSound(float StartSeconds);
@@ -440,7 +494,7 @@ private:
 	TArray<TObjectPtr<UAnimSequence>> DanceAnimations;
 
 	UFUNCTION(NetMulticast, Reliable)
-	void MulticastPlayDance(int32 DanceIndex);
+	void MulticastPlayDance(int32 DanceIndex, float MusicStartFraction);
 
 	void StopDanceVisual();
 
