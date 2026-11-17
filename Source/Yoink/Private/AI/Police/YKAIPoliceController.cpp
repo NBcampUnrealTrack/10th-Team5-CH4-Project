@@ -1,5 +1,6 @@
 #include "AI/Police/YKAIPoliceController.h"
 
+#include "AI/Police/YKAIPoliceCharacter.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BehaviorTree/BlackboardData.h"
@@ -8,7 +9,9 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Hearing.h"
@@ -20,6 +23,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogYKAIPolice, Log, All);
 
 AYKAIPoliceController::AYKAIPoliceController()
 {
+	PrimaryActorTick.bCanEverTick = true;
+
 	UAIPerceptionComponent* SightPerception = CreateDefaultSubobject<UAIPerceptionComponent>(TEXT("AIPerception"));
 	UAISenseConfig_Sight* SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(TEXT("SightConfig"));
 
@@ -43,6 +48,77 @@ AYKAIPoliceController::AYKAIPoliceController()
 	SightPerception->ConfigureSense(*HearingConfig);
 	SightPerception->SetDominantSense(SightConfig->GetSenseImplementation());
 	SetPerceptionComponent(*SightPerception);
+}
+
+void AYKAIPoliceController::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	AYKAIPoliceCharacter* PoliceCharacter = GetPawn<AYKAIPoliceCharacter>();
+	UPathFollowingComponent* PathFollowing = GetPathFollowingComponent();
+	UCharacterMovementComponent* Movement = PoliceCharacter ? PoliceCharacter->GetCharacterMovement() : nullptr;
+	if (!Movement || !PathFollowing)
+	{
+		VaultMoveRequestId = FAIRequestID::InvalidRequest;
+		MoveSampleElapsed = 0.0f;
+		return;
+	}
+
+	const FVector Location = PoliceCharacter->GetActorLocation();
+	if (PoliceCharacter->IsVaulting() || (VaultMoveRequestId.IsValid() && Movement->IsFalling()))
+	{
+		//넘는 중 추격 대상이 바뀌어 새 MoveTo가 생겨도 현재 넘기 속도는 유지함
+		if (PathFollowing->GetStatus() == EPathFollowingStatus::Moving)
+		{
+			VaultMoveRequestId = PathFollowing->GetCurrentRequestId();
+			PathFollowing->PauseMove(VaultMoveRequestId, EPathFollowingVelocityMode::Keep);
+		}
+		MoveSampleElapsed = 0.0f;
+		LastMoveSampleLocation = Location;
+		return;
+	}
+
+	if (VaultMoveRequestId.IsValid())
+	{
+		//스턴·대상 변경 등으로 취소된 요청을 되살리지 않음
+		if (Movement->IsMovingOnGround() && PathFollowing->GetStatus() == EPathFollowingStatus::Paused
+			&& PathFollowing->GetCurrentRequestId() == VaultMoveRequestId)
+		{
+			PathFollowing->ResumeMove(VaultMoveRequestId);
+		}
+		VaultMoveRequestId = FAIRequestID::InvalidRequest;
+	}
+
+	if (PathFollowing->GetStatus() != EPathFollowingStatus::Moving || !Movement->IsMovingOnGround()
+		|| PoliceCharacter->IsAttacking())
+	{
+		MoveSampleElapsed = 0.0f;
+		LastMoveSampleLocation = Location;
+		return;
+	}
+
+	//이동 중 0.15초 동안 5cm도 전진하지 못한 경우만 앞의 장애물을 검사함
+	MoveSampleElapsed += DeltaSeconds;
+	if (MoveSampleElapsed < 0.15f)
+	{
+		return;
+	}
+	MoveSampleElapsed = 0.0f;
+	const bool bBlocked = FVector::DistSquared2D(Location, LastMoveSampleLocation) < FMath::Square(5.0f);
+	LastMoveSampleLocation = Location;
+
+	const FNavPathSharedPtr Path = PathFollowing->GetPath();
+	if (bBlocked && Path.IsValid() && Path->IsValid() && Path->GetPathPoints().Num() >= 2
+		&& PoliceCharacter->TryVaultItem(GetImmediateMoveDestination()))
+	{
+		VaultMoveRequestId = PathFollowing->GetCurrentRequestId();
+		PathFollowing->PauseMove(VaultMoveRequestId, EPathFollowingVelocityMode::Keep);
+	}
 }
 
 void AYKAIPoliceController::SetSight(float SightRadius, float SightAngle)

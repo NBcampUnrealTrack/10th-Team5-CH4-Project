@@ -36,7 +36,25 @@ public:
 	//공격 모션이 아직 끝나지 않았는지임. BT 공격 Task가 끝낼 시점을 알 때 씀
 	bool IsAttacking() const;
 
+	//현재 이동 경로를 막는 작은 아이템을 검사하고 충돌을 유지한 채 넘음
+	bool TryVaultItem(const FVector& MoveDestination);
+	bool IsVaulting() const { return ItemVaultPointIndex != INDEX_NONE; }
+
 private:
+	void StartItemVaultSegment();
+	void AdvanceItemVault();
+	void FinishItemVault();
+
+	//상승·수평 이동·하강 순서임. INDEX_NONE이면 넘는 중이 아님
+	FVector ItemVaultPoints[3];
+	int32 ItemVaultPointIndex = INDEX_NONE;
+	//같은 이름의 이전 구간과 새 구간을 구분함. 0은 유효한 루트 모션 ID가 아님
+	uint16 ItemVaultMotionID = 0;
+	FTimerHandle ItemVaultTimer;
+
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void UnPossessed() override;
+
 	void SetAttackAudioActive(bool bActive);
 
 	UFUNCTION()

@@ -183,6 +183,11 @@ void AYKAIPoliceCharacter::PossessedBy(AController* NewController)
 
 void AYKAIPoliceCharacter::HandleStatusChanged(EYKStatusEffect NewStatus)
 {
+	if (NewStatus != EYKStatusEffect::None)
+	{
+		FinishItemVault();
+	}
+
 	AAIController* AIController = GetController<AAIController>();
 	UBrainComponent* BrainComponent = AIController ? AIController->GetBrainComponent() : nullptr;
 	if (!BrainComponent)
@@ -290,7 +295,7 @@ void AYKAIPoliceCharacter::MC_PlayAttackMontage_Implementation(int32 SwingSoundI
 bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
 {
 	const float AttackLength = GetAttackLength();
-	if (IsAttacking() || AttackLength <= 0.0f)
+	if (IsVaulting() || !GetCharacterMovement()->IsMovingOnGround() || IsAttacking() || AttackLength <= 0.0f)
 	{
 		return false;
 	}
