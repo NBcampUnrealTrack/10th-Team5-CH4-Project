@@ -422,7 +422,6 @@ void AYKPlayerController::InteractHoldStarted()
 		return;
 	}
 
-	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
 	AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>();
 	if (!PlayerCharacter)
 	{
@@ -651,6 +650,7 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
 	}
+}
 //누리 서버
 void AYKPlayerController::CTS_ChangeReady_Implementation(bool bNewReady)
 {
