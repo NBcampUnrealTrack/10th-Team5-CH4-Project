@@ -34,6 +34,9 @@ public:
     //이 플레이어를 방장으로 정하거나 해제하기. 서버에서만 동작
     void ChangeLeader(bool bNewLeader);
 
+    //맵이 바뀔 때 엔진이 부름. 로비에서 정한 팀을 경기 맵의 새 PlayerState로 넘김(Seamless Travel)
+    virtual void CopyProperties(APlayerState* PlayerState) override;
+
     //방장이면 true. 방장은 준비 대신 게임 시작 버튼
     bool IsLeader() const { return bIsLeader; }
 
