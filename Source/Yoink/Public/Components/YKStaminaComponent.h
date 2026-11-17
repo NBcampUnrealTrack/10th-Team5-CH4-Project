@@ -4,6 +4,8 @@
 #include "Components/ActorComponent.h"
 #include "YKStaminaComponent.generated.h"
 
+struct FYKCharacterStatsRow;
+
 //행동 종류와 관계없이 스태미나 소비와 회복을 관리함
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class YOINK_API UYKStaminaComponent : public UActorComponent
@@ -12,6 +14,9 @@ class YOINK_API UYKStaminaComponent : public UActorComponent
 
 public:
 	UYKStaminaComponent();
+
+	//DT_CharacterStats 행 값을 적용함. 캐릭터가 PostInitializeComponents에서 부름
+	void ApplyCharacterStats(const FYKCharacterStatsRow& Stats);
 
 	UFUNCTION(BlueprintPure, Category = "Stamina")
 	float GetCurrentStamina() const;
@@ -53,18 +58,18 @@ private:
 	//시간제 배율이 끝났는지 확인하고 RecoveryMultiplier를 다시 계산함
 	void RefreshRecoveryMultiplier();
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category = "DataTable|Stamina", meta = (AllowPrivateAccess = "true", ClampMin = "1.0"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "DataTable|Stamina", meta = (AllowPrivateAccess = "true", ClampMin = "1.0"))
 	float MaxStamina = 100.0f;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Replicated, Category = "Stamina", meta = (AllowPrivateAccess = "true"))
 	float CurrentStamina = 0.0f;
 
 	//소모가 멈추면 대기 없이 적용할 초당 회복량
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Stamina", meta = (ClampMin = "0.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Stamina", meta = (ClampMin = "0.0"))
 	float StaminaRecoveryRate = 20.0f;
 
 	//완전히 고갈된 뒤에는 일반 회복량에 이 배율을 적용함
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Stamina", meta = (ClampMin = "1.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Stamina", meta = (ClampMin = "1.0"))
 	float ExhaustedRecoveryMultiplier = 2.0f;
 
 	//시간제와 상태별 배율을 곱한 결과. 테스트 UI 표시용으로 소유자에게 복제함

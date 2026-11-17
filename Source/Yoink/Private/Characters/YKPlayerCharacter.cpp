@@ -11,7 +11,9 @@
 #include "Item/YKRangedWeapon.h"
 #include "Item/Steal/YKMimicItem.h"
 #include "TimerManager.h"
+#include "Templates/UnrealTemplate.h"
 #include "Engine/World.h"
+#include "Engine/DataTable.h"
 #include "GameFramework/HUD.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -26,15 +28,33 @@
 #include "Components/YKSoundComponent.h"
 #include "Components/YKStaminaComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/GameStateBase.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "NiagaraComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/YKTestStatusComponent.h" //[테스트 UI] 제거 시 삭제
 
 namespace
 {
+	//즉시 판정하는 전기총의 서버 Attack 호출 동안만 유효한 발사 출처
+	thread_local const UWorld* ActiveStunGunWorld = nullptr;
+	constexpr float StunFadeSeconds = 0.3f;
+	constexpr float StunOverlayLeadIn = 0.2f;
+	constexpr float StunOverlayRiseSeconds = 0.2f;
+	constexpr float StunOverlayRecoverySeconds = 1.f;
 	//캐릭터 주변을 넓게 볼 수 있도록 카메라 거리를 750cm로 설정함
 	constexpr float DefaultCameraArmLength = 750.0f;
 
@@ -130,16 +150,82 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FlashMaterial(
 		TEXT("/Game/AYoink/Characters/Materials/M_PunchFlash.M_PunchFlash"));
 	PunchFlashMaterial = FlashMaterial.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StunMaterial(
+		TEXT("/Game/AYoink/Characters/Materials/M_Cat_StunOverlay.M_Cat_StunOverlay"));
+	StunOverlayMaterial = StunMaterial.Object;
+	static ConstructorHelpers::FObjectFinder<UDataTable> StatusTable(
+		TEXT("/Game/AYoink/Core/Data/DT_YKStatusEffect.DT_YKStatusEffect"));
+	StunDurationTable = StatusTable.Object;
+	static ConstructorHelpers::FObjectFinder<UDataTable> StatsTable(
+		TEXT("/Game/AYoink/Core/Data/DT_CharacterStats.DT_CharacterStats"));
+	CharacterStatsRow.DataTable = StatsTable.Object;
+	CharacterStatsRow.RowName = TEXT("TuxedoCat");
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DashClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_Dash.Anim_Vexa_Dash"));
+	DashAnimation = DashClip.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ReadyEffect(
+		TEXT("/Game/Marketplace/Vefects/Rainbow_Lens_Flare_VFX/VFX/Particles/VFX_Rainbow_Lens_Flare_Combo_01.VFX_Rainbow_Lens_Flare_Combo_01"));
+	PunchReadyEffect = ReadyEffect.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HitEffectA(
+		TEXT("/Game/Marketplace/Vefects/Rainbow_Lens_Flare_VFX/VFX/Particles/NS_Rainbow_Lens_Flare_09.NS_Rainbow_Lens_Flare_09"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HitEffectB(
+		TEXT("/Game/Marketplace/Vefects/Rainbow_Lens_Flare_VFX/VFX/Particles/NS_Rainbow_Lens_Flare_06.NS_Rainbow_Lens_Flare_06"));
+	PunchHitEffects = { HitEffectA.Object, HitEffectB.Object };
+	static ConstructorHelpers::FObjectFinder<USoundBase> HitSound(TEXT("/Game/AYoink/Audio/SC_PunchHit.SC_PunchHit"));
+	PunchHitSound = HitSound.Object;
+	//캡슐 중심에서 재생해 감전 중 몸 메시의 표시 전환과 관계없이 유지함
+	StunElectricity = CreateDefaultSubobject<UNiagaraComponent>(TEXT("StunElectricity"));
+	StunElectricity->SetupAttachment(GetCapsuleComponent());
+	StunElectricity->SetAutoActivate(false);
+	StunAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("StunAudio"));
+	DanceAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("DanceAudio"));
+	DanceAudio->VolumeMultiplier = 0.175f;
+	for (UAudioComponent* Audio : { StunAudio.Get(), DanceAudio.Get() })
+	{
+		Audio->SetupAttachment(GetCapsuleComponent());
+		Audio->SetAutoActivate(false);
+	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> StunLoop(
+		TEXT("/Game/AYoink/Audio/SW_Cat_StunLoop.SW_Cat_StunLoop"));
+	StunAudio->SetSound(StunLoop.Object);
+	StunElectricity->SetRelativeScale3D(FVector(0.65f));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ElectricityAsset(
+		TEXT("/Game/AYoink/Maps/SoStylized/Effects/Systems/NS_Cat_StunElectricity.NS_Cat_StunElectricity"));
+	if (ElectricityAsset.Succeeded())
+	{
+		StunElectricity->SetAsset(ElectricityAsset.Object);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("Failed to load NS_Cat_StunElectricity"));
+	}
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> IceMesh(TEXT("/Game/Marketplace/LPRiverForest/Meshes/Rocks/SM_LPRock01.SM_LPRock01"));
+	FrozenIceMesh = IceMesh.Object;
+	//빙결 시 바위 메시에 반투명 얼음 머티리얼을 적용함
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> IceMaterial(TEXT("/Game/AYoink/Characters/Materials/M_FrozenIceChunk.M_FrozenIceChunk"));
+	FrozenIceMaterial = IceMaterial.Object;
+	//춤 상태에서 랜덤으로 고를 춤 애니메이션
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceA(TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Chicken_Dance.Anim_Chicken_Dance"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceB(TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Silly_Dancing.Anim_Silly_Dancing"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DanceC(TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Ymca_Dance.Anim_Ymca_Dance"));
+	for (UAnimSequence* Dance : { DanceA.Object, DanceB.Object, DanceC.Object })
+	{
+		if (Dance)
+		{
+			DanceAnimations.Add(Dance);
+		}
+	}
 	if (!PunchHitClip.Succeeded())
 	{
 		UE_LOG(LogTemp, Error, TEXT("[Punch] Default hit reaction animation could not be loaded."));
 	}
 
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> PunchClip(
-		TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Mutant_Punch_Right.Anim_Mutant_Punch_Right"));
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Mutant_Punch_Right.Anim_Mutant_Punch_Right"));
 	PunchAnimation = PunchClip.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> LeftPunchClip(
-		TEXT("/Game/AYoink/Characters/Animations/RetargetTest/Anim_Mutant_Punch_Left.Anim_Mutant_Punch_Left"));
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Mixamo/Anim_Mutant_Punch_Left.Anim_Mutant_Punch_Left"));
 	LeftPunchAnimation = LeftPunchClip.Object;
 	if (!LeftPunchClip.Succeeded())
 	{
@@ -187,6 +273,88 @@ void AYKPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AYKPlayerCharacter, AppearanceTeamId);
+	DOREPLIFETIME(AYKPlayerCharacter, PunchReadyServerTime);
+	DOREPLIFETIME(AYKPlayerCharacter, bStunGunEffectActive);
+	DOREPLIFETIME(AYKPlayerCharacter, StunEndsAt);
+}
+
+void AYKPlayerCharacter::OnRep_PunchReadyServerTime()
+{
+	SchedulePunchReadyPop();
+}
+
+void AYKPlayerCharacter::SchedulePunchReadyPop()
+{
+	//데디 서버는 화면이 없고, 끈 상태면 본인 화면에서만 보여 줌
+	if (GetNetMode() == NM_DedicatedServer || (!IsLocallyControlled() && !bShowPunchReadyToOthers))
+	{
+		return;
+	}
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	const double ServerNow = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	const float Delay = static_cast<float>(PunchReadyServerTime - ServerNow);
+	if (Delay > 0.0f)
+	{
+		GetWorldTimerManager().SetTimer(PunchReadyTimer, this, &AYKPlayerCharacter::StartPunchReadyPop, Delay, false);
+	}
+}
+
+void AYKPlayerCharacter::StartPunchReadyPop()
+{
+	//양손에 붙여 재생해서 움직여도 손을 따라감
+	if (!PunchReadyEffect || !GetMesh())
+	{
+		return;
+	}
+	for (const FName HandBone : { FName(TEXT("hand_l")), FName(TEXT("hand_r")) })
+	{
+		UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(PunchReadyEffect, GetMesh(), HandBone, FVector::ZeroVector,
+			FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true, false, ENCPoolMethod::None);
+		SetLensFlareParams(Effect, PunchReadyEffectScale, 0.0f);
+	}
+}
+
+void AYKPlayerCharacter::SetLensFlareParams(UNiagaraComponent* Effect, float Scale, float RotationDegrees, float PlayRate)
+{
+	if (!Effect)
+	{
+		return;
+	}
+	//렌즈 플레어 이펙트는 컴포넌트 크기를 쓰지 않고 User.Scale·User.RotationOffset 입력으로 크기와 화면상 회전을 정함
+	//크기 입력이 실수인지 벡터인지 에셋마다 다를 수 있어 둘 다 넣음. 맞지 않는 쪽은 무시됨
+	Effect->SetVariableFloat(TEXT("Scale"), Scale);
+	Effect->SetVariableVec3(TEXT("Scale"), FVector(Scale));
+	Effect->SetVariableFloat(TEXT("RotationOffset"), RotationDegrees);
+	//입자 수명은 그대로 두고 이펙트 전체 시간을 빠르게 흐르게 함
+	Effect->SetCustomTimeDilation(PlayRate);
+	Effect->Activate(true);
+}
+
+void AYKPlayerCharacter::MC_PlayPunchHitEffect_Implementation(FVector_NetQuantize Location, FRotator FacingRotation)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	//효과음은 맞은 자리에서 재생함. 어떤 소리를 고를지, 크기, 거리 감쇠는 사운드 큐가 정함
+	if (PunchHitSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, PunchHitSound, Location);
+	}
+	if (PunchHitEffects.IsEmpty())
+	{
+		return;
+	}
+	UNiagaraSystem* Effect = PunchHitEffects[FMath::RandRange(0, PunchHitEffects.Num() - 1)];
+	if (!Effect)
+	{
+		return;
+	}
+	//화면을 향하는 그림이라 이펙트 입력으로 화면상 각도를 아무렇게나 돌려서 매번 조금씩 다르게 보이게 함
+	const float Scale = FMath::FRandRange(FMath::Min(PunchHitEffectMinScale, PunchHitEffectMaxScale), FMath::Max(PunchHitEffectMinScale, PunchHitEffectMaxScale));
+	UNiagaraComponent* Spawned = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, Location, FacingRotation, FVector::OneVector,
+		true, false, ENCPoolMethod::None);
+	SetLensFlareParams(Spawned, Scale, FMath::FRandRange(0.0f, 360.0f), PunchHitEffectPlayRate);
 }
 
 void AYKPlayerCharacter::OnRep_AppearanceTeamId()
@@ -363,20 +531,27 @@ void AYKPlayerCharacter::CTS_PlaceMimic_Implementation()
 void AYKPlayerCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	if (IsLocallyControlled())
 	{
-		GetWorldTimerManager().SetTimer(InteractRangeTimer, this, &AYKPlayerCharacter::UpdateInteractRangeLog, 0.1f, true);
+		GetWorldTimerManager().SetTimer(InteractRangeTimer, this, &AYKPlayerCharacter::UpdateInteractCandidate, 0.1f, true);
 	}
-#endif
 }
 
-void AYKPlayerCharacter::UpdateInteractRangeLog()
+void AYKPlayerCharacter::ClearInteractCandidate()
+{
+	if (AYKBaseItem* LastCandidate = LastRangeCandidate.Get())
+	{
+		LastCandidate->SetOutlineEnabled(false);
+	}
+	LastRangeCandidate.Reset();
+}
+
+void AYKPlayerCharacter::UpdateInteractCandidate()
 {
 	if (!IsLocallyControlled())
 	{
 		GetWorldTimerManager().ClearTimer(InteractRangeTimer);
-		LastRangeCandidate.Reset();
+		ClearInteractCandidate();
 		return;
 	}
 
@@ -386,13 +561,25 @@ void AYKPlayerCharacter::UpdateInteractRangeLog()
 	{
 		Candidate = nullptr;
 	}
-	if (Candidate != LastRangeCandidate.Get() && Candidate)
+	if (Candidate == LastRangeCandidate.Get())
+	{
+		return;
+	}
+	//실제로 주울 아이템이 바뀔 때만 이전 테두리를 끄고 새 아이템에 켬
+	ClearInteractCandidate();
+	if (Candidate)
+	{
+		Candidate->SetOutlineEnabled(true);
+	}
+	LastRangeCandidate = Candidate;
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (Candidate)
 	{
 		const FString Message = FString::Printf(TEXT("[ItemInteract][Local] In range: %s"), *Candidate->GetName());
 		UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
 		AppendInteractLog(Message, FColor::Cyan);
 	}
-	LastRangeCandidate = Candidate;
+#endif
 }
 
 void AYKPlayerCharacter::ClientShowInteractLog_Implementation(const FString& Message, FColor Color)
@@ -440,15 +627,138 @@ void AYKPlayerCharacter::DrawInteractLog(AHUD* HUD, UCanvas* Canvas)
 
 void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StunAudio->Stop();
+	DanceAudio->Stop();
+	StopStunShake();
+	GetWorldTimerManager().ClearTimer(StunFadeTimer);
+	GetWorldTimerManager().ClearTimer(StunContactTimer);
+	GetWorldTimerManager().ClearTimer(DashStunTimer);
 	//들고 있던 아이템 정리는 운반 컴포넌트의 EndPlay에서 처리함
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
+	ClearInteractCandidate();
 	GetWorldTimerManager().ClearTimer(RangedFireTimer);
 	GetWorldTimerManager().ClearTimer(MeleeLungeTimer);
+	GetWorldTimerManager().ClearTimer(PunchReadyTimer);
 	FinishPunchFlash();
 	EndPunch();
 	StatusEffectComponent->OnStatusChanged.RemoveDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
 	AHUD::OnHUDPostRender.Remove(InteractLogDrawHandle);
 	Super::EndPlay(EndPlayReason);
+}
+
+void AYKPlayerCharacter::RequestDash()
+{
+	//상태이상 중에는 이동이 꺼져 있어 이동 컴포넌트가 걸러 줌. 여기서는 입력만 기록함
+	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
+	{
+		Movement->RequestDash();
+	}
+}
+
+void AYKPlayerCharacter::HandleDashStarted()
+{
+	if (HasAuthority())
+	{
+		MC_PlayDashAnimation();
+	}
+	else if (IsLocallyControlled())
+	{
+		//예측으로 먼저 시작한 소유 클라이언트는 서버 신호를 기다리지 않고 바로 틂
+		PlayDashAnimation();
+	}
+}
+
+void AYKPlayerCharacter::MC_PlayDashAnimation_Implementation()
+{
+	//소유 클라이언트는 예측 때 이미 틀었음
+	if (GetNetMode() == NM_DedicatedServer || (IsLocallyControlled() && !HasAuthority()))
+	{
+		return;
+	}
+	PlayDashAnimation();
+}
+
+void AYKPlayerCharacter::PlayDashAnimation()
+{
+	if (!DashAnimation)
+	{
+		return;
+	}
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->PlaySlotAnimationAsDynamicMontage(DashAnimation, TEXT("FullBody"), 0.05f, 0.15f, 1.0f);
+	}
+}
+
+void AYKPlayerCharacter::CheckDashContact(const FVector& DashDirection)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	//캡슐끼리는 서로 막아서 닿기 직전에 멈추므로 조금 크게 검사함
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	TArray<FOverlapResult> Hits;
+	GetWorld()->OverlapMultiByObjectType(Hits, Capsule->GetComponentLocation(), Capsule->GetComponentQuat(),
+		FCollisionObjectQueryParams(ECC_Pawn), Capsule->GetCollisionShape(10.f),
+		FCollisionQueryParams(SCENE_QUERY_STAT(DashContact), false, this));
+	for (const FOverlapResult& Hit : Hits)
+	{
+		AYKPlayerCharacter* Target = Cast<AYKPlayerCharacter>(Hit.GetActor());
+		if (!Target || Target == this || Hit.GetComponent() != Target->GetCapsuleComponent())
+		{
+			continue;
+		}
+		//대시 방향 앞쪽에 있는 상대만 박치기로 봄
+		const FVector ToTarget = (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		if (FVector::DotProduct(ToTarget, DashDirection) < 0.3f)
+		{
+			continue;
+		}
+
+		//부딪히면 무적이든 아니든 내 대시는 거기서 멈춤
+		if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
+		{
+			Movement->StopDash();
+		}
+		if (Target->IsHitInvincible() || Target->StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
+		{
+			UE_LOG(LogTemp, Log, TEXT("[Dash] %s bumped %s but no effect (Invincible=%d Status=%d)"),
+				*GetName(), *Target->GetName(), Target->IsHitInvincible(), static_cast<int32>(Target->StatusEffectComponent->GetCurrentStatus()));
+			return;
+		}
+		UE_LOG(LogTemp, Log, TEXT("[Dash] %s hit %s"), *GetName(), *Target->GetName());
+
+		//같은 팀도 맞음. 팀원 아이템을 떨어뜨릴지는 주먹과 같은 설정을 씀
+		const AYKPlayerState* MyState = GetPlayerState<AYKPlayerState>();
+		const AYKPlayerState* TargetState = Target->GetPlayerState<AYKPlayerState>();
+		const bool bTeammate = MyState && TargetState && MyState->GetTeamId() != EYKTeam::None && MyState->GetTeamId() == TargetState->GetTeamId();
+		if (!bTeammate || bPunchDropsTeammateItem)
+		{
+			Target->CarryComponent->ReleaseLastCarriedItem(EYKItemReleaseReason::Ragdoll);
+		}
+
+		//기절하면 이동이 꺼져 밀려나지 않으므로, 먼저 밀어내고 잠시 뒤 기절을 검
+		Target->LaunchCharacter(DashDirection * CharacterStats.DashKnockbackSpeed + FVector::UpVector * CharacterStats.DashKnockbackUpSpeed, true, true);
+		Target->StartHitInvincibility();
+		Target->MC_PlayPunchHitEffect((GetActorLocation() + Target->GetActorLocation()) * 0.5f, (-DashDirection).Rotation());
+		if (Target->PunchHitAnimation)
+		{
+			Target->MC_PlayCombatAnimation(Target->PunchHitAnimation, 0.75f);
+		}
+		Target->GetWorldTimerManager().SetTimer(Target->DashStunTimer, Target, &AYKPlayerCharacter::ApplyDashStun,
+			FMath::Max(0.01f, CharacterStats.DashStunDelay), false);
+		return;
+	}
+}
+
+void AYKPlayerCharacter::ApplyDashStun()
+{
+	if (HasAuthority() && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
+	{
+		StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+	}
 }
 
 void AYKPlayerCharacter::RequestAttack()
@@ -536,9 +846,53 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 	}
 }
 
+void AYKPlayerCharacter::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	//서버·클라이언트가 같은 DT 값을 읽어야 이동 예측이 어긋나지 않음. 컴포넌트 BeginPlay보다 먼저 적용함
+	if (const FYKCharacterStatsRow* Row = CharacterStatsRow.GetRow<FYKCharacterStatsRow>(TEXT("Character stats")))
+	{
+		CharacterStats = *Row;
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[CharacterStats] %s: DT row %s not found, using code defaults"),
+			*GetName(), *CharacterStatsRow.RowName.ToString());
+	}
+
+	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
+	{
+		Movement->ApplyCharacterStats(CharacterStats);
+	}
+	StaminaComponent->ApplyCharacterStats(CharacterStats);
+	CarryComponent->ApplyCharacterStats(CharacterStats);
+
+	HitInvincibleSeconds = CharacterStats.HitInvincibleSeconds;
+	AttackLungeSpeed = CharacterStats.AttackLungeSpeed;
+	MeleePlayRate = CharacterStats.MeleePlayRate;
+	RangedPlayRate = CharacterStats.RangedPlayRate;
+	SwordAttackLungeFrame = CharacterStats.SwordAttackLungeFrame;
+	SwordSlashLungeFrame = CharacterStats.SwordSlashLungeFrame;
+	PunchPlayRate = CharacterStats.PunchPlayRate;
+	PunchCooldownSeconds = CharacterStats.PunchCooldownSeconds;
+	PunchHitStartFrame = CharacterStats.PunchHitStartFrame;
+	PunchHitEndFrame = CharacterStats.PunchHitEndFrame;
+	PunchHitBoxExtent = CharacterStats.PunchHitBoxExtent;
+	PunchHitBoxHalfHeight = CharacterStats.PunchHitBoxHalfHeight;
+	PunchStatusEffect = CharacterStats.PunchStatusEffect;
+	bPunchDropsTeammateItem = CharacterStats.bPunchDropsTeammateItem;
+	PunchFlashBlinkSeconds = CharacterStats.PunchFlashBlinkSeconds;
+	PunchFlashEndBlinkSeconds = CharacterStats.PunchFlashEndBlinkSeconds;
+	PunchFlashMaxAmount = CharacterStats.PunchFlashMaxAmount;
+	PunchFlashEndAmountRatio = CharacterStats.PunchFlashEndAmountRatio;
+}
+
 void AYKPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	//상태이상 겉모습은 모든 화면에서 보여야 해서 서버·클라이언트 모두 받음
+	StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKPlayerCharacter::HandleStatusVisualChanged);
 	if (HasAuthority())
 	{
 		StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
@@ -589,6 +943,9 @@ void AYKPlayerCharacter::StartPunch()
 	}
 
 	NextPunchTime = Now + PunchCooldownSeconds;
+	PunchReadyServerTime = static_cast<float>(NextPunchTime);
+	//호스트 화면은 복제 알림이 오지 않아서 직접 예약함
+	SchedulePunchReadyPop();
 	PunchMontage = AnimInstance->GetCurrentActiveMontage();
 	AnimInstance->OnMontageEnded.AddDynamic(this, &AYKPlayerCharacter::OnPunchMontageEnded);
 
@@ -648,8 +1005,8 @@ void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)
 		return;
 	}
 
-	//맞은 뒤 무적 시간 안이면 효과를 걸지 않음
-	if (Target->IsHitInvincible())
+	//맞은 뒤 무적 시간 안이거나 이미 래그돌·기절 등 상태이상이면 효과를 걸지 않음
+	if (Target->IsHitInvincible() || Target->StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
 	{
 		return;
 	}
@@ -667,6 +1024,9 @@ void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)
 	}
 	Target->StatusEffectComponent->ApplyStatus(PunchStatusEffect);
 	Target->StartHitInvincibility();
+	//맞은 자리(때린 손 위치)에 피격 이펙트를 모든 화면에 재생함
+	const FVector HitLocation = PunchHitCollision->GetComponentLocation();
+	Target->MC_PlayPunchHitEffect(HitLocation, (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation());
 	if (Target->PunchHitAnimation)
 	{
 		Target->MC_PlayCombatAnimation(Target->PunchHitAnimation, 0.75f);
@@ -703,6 +1063,8 @@ void AYKPlayerCharacter::MC_PlayPunchFlash_Implementation()
 	}
 	//원래 머티리얼은 두고 그 위에 흰색을 덧씌워 맞는 즉시 가장 밝게 보이게 함
 	PunchFlashStartTime = GetWorld()->GetTimeSeconds();
+	PunchFlashLastUpdateTime = PunchFlashStartTime;
+	PunchFlashBlinkPhase = 0.0;
 	PunchFlashInstance->SetScalarParameterValue(TEXT("Amount"), PunchFlashMaxAmount);
 	GetMesh()->SetOverlayMaterial(PunchFlashInstance);
 	GetWorldTimerManager().SetTimer(PunchFlashTimer, this, &AYKPlayerCharacter::UpdatePunchFlash, 1.0f / 60.0f, true);
@@ -716,10 +1078,14 @@ void AYKPlayerCharacter::UpdatePunchFlash()
 		FinishPunchFlash();
 		return;
 	}
-	//전체 밝기는 시간에 따라 줄고, 그 안에서 켜짐과 꺼짐을 번갈아 깜빡임. 첫 구간은 켜짐
-	const double Elapsed = GetWorld()->GetTimeSeconds() - PunchFlashStartTime;
-	const bool bBlinkOn = FMath::FloorToInt(Elapsed / PunchFlashBlinkSeconds) % 2 == 0;
-	PunchFlashInstance->SetScalarParameterValue(TEXT("Amount"), bBlinkOn ? PunchFlashMaxAmount * (1.0f - Alpha) : 0.0f);
+	//켜짐과 꺼짐을 번갈아 깜빡이고, 끝에 가까울수록 간격이 짧아져 빨라짐. 처음엔 거의 그대로이다가 뒤쪽에서 몰아서 빨라지게 제곱 곡선을 씀
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float BlinkSeconds = FMath::Lerp(PunchFlashBlinkSeconds, PunchFlashEndBlinkSeconds, Alpha * Alpha);
+	PunchFlashBlinkPhase += (Now - PunchFlashLastUpdateTime) / FMath::Max(0.01f, BlinkSeconds);
+	PunchFlashLastUpdateTime = Now;
+	//첫 구간은 켜짐. 밝기는 같은 비율로 곱해 줄여서 눈에는 처음부터 고르게 어두워지는 것처럼 보이게 함
+	const bool bBlinkOn = FMath::FloorToInt(PunchFlashBlinkPhase) % 2 == 0;
+	PunchFlashInstance->SetScalarParameterValue(TEXT("Amount"), bBlinkOn ? PunchFlashMaxAmount * FMath::Pow(FMath::Max(PunchFlashEndAmountRatio, KINDA_SMALL_NUMBER), Alpha) : 0.0f);
 }
 
 void AYKPlayerCharacter::FinishPunchFlash()
@@ -785,6 +1151,46 @@ void AYKPlayerCharacter::EndPunch()
 
 void AYKPlayerCharacter::HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus)
 {
+	const bool bStunGunHit = NewStatus == EYKStatusEffect::Stunned && ActiveStunGunWorld == GetWorld();
+	if (bStunGunEffectActive != bStunGunHit)
+	{
+		if (bStunGunHit)
+		{
+			SavedStatusDurationMultiplier = StatusEffectComponent->StatusDurationMultiplier;
+			const double Now = GetWorld()->GetTimeSeconds();
+			const FYKStatusEffectRow* Row = StunDurationTable
+				? StunDurationTable->FindRow<FYKStatusEffectRow>(TEXT("Stunned"), TEXT("Stun contact")) : nullptr;
+			if (Row && Row->Duration > 0.f)
+			{
+				// Contact seeds the source's server deadline before ApplyStatus broadcasts this event.
+				if (StunEndsAt == 0.0)
+				{
+					StunEndsAt = Now + Row->Duration * SavedStatusDurationMultiplier;
+				}
+				StatusEffectComponent->StatusDurationMultiplier = (StunEndsAt - Now) / Row->Duration;
+			}
+			GetWorldTimerManager().SetTimer(StunContactTimer, this, &AYKPlayerCharacter::SpreadStunOnContact, 0.04f, true);
+		}
+		else
+		{
+			StatusEffectComponent->StatusDurationMultiplier = SavedStatusDurationMultiplier;
+			StunEndsAt = 0.0;
+			GetWorldTimerManager().ClearTimer(StunContactTimer);
+			StunContacts.Reset();
+		}
+		bStunGunEffectActive = bStunGunHit;
+		if (GetNetMode() != NM_DedicatedServer)
+		{
+			OnRep_StunGunEffectActive();
+		}
+		ForceNetUpdate();
+	}
+
+	if (bStunGunHit)
+	{
+		CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Ragdoll);
+	}
+
 	if (NewStatus != EYKStatusEffect::None)
 	{
 		GetWorldTimerManager().ClearTimer(RangedFireTimer);
@@ -850,6 +1256,8 @@ void AYKPlayerCharacter::PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> Exp
 	UE_LOG(LogTemp, Log, TEXT("[RangedFire][Server] Pawn=%s Weapon=%s Pitch=%.2f Yaw=%.2f DirectionZ=%.3f"),
 		*GetName(), *Gun->GetName(), Aim.Pitch, Aim.Yaw, Aim.Vector().Z);
 #endif
+	static const FName StunGunId(TEXT("전기총"));
+	const TGuardValue<const UWorld*> ShotScope(ActiveStunGunWorld, Gun->ItemID == StunGunId ? GetWorld() : nullptr);
 	Gun->Attack();
 }
 
@@ -879,5 +1287,323 @@ void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* An
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
 		AnimInstance->PlaySlotAnimationAsDynamicMontage(Animation, TEXT("DefaultSlot"), BlendInSeconds, BlendOutSeconds, PlayRate);
+	}
+}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+void AYKPlayerCharacter::DebugApplyStunGun()
+{
+	//실제 전기총 직격처럼 무적이면 건너뛰고, 감전되면 무적을 줌
+	if (HasAuthority() && !IsHitInvincible())
+	{
+		const TGuardValue<const UWorld*> ShotScope(ActiveStunGunWorld, GetWorld());
+		StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+		if (bStunGunEffectActive)
+		{
+			StartHitInvincibility();
+		}
+	}
+}
+#endif
+
+void AYKPlayerCharacter::SpreadStunOnContact()
+{
+	if (StunEndsAt <= GetWorld()->GetTimeSeconds())
+	{
+		return;
+	}
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	TArray<FOverlapResult> Hits;
+	// Include the small gap left by blocking character capsules.
+	GetWorld()->OverlapMultiByObjectType(Hits, Capsule->GetComponentLocation(), Capsule->GetComponentQuat(),
+		FCollisionObjectQueryParams(ECC_Pawn), Capsule->GetCollisionShape(3.f),
+		FCollisionQueryParams(SCENE_QUERY_STAT(StunContact), false, this));
+	TSet<TWeakObjectPtr<AYKPlayerCharacter>> Touching;
+	for (const FOverlapResult& Hit : Hits)
+	{
+		AYKPlayerCharacter* Other = Cast<AYKPlayerCharacter>(Hit.GetActor());
+		if (!Other || Hit.GetComponent() != Other->GetCapsuleComponent())
+		{
+			continue;
+		}
+		Touching.Add(Other);
+		//직격과 같이 피격 무적인 대상은 건너뜀
+		if (!StunContacts.Contains(Other) && !Other->IsHitInvincible()
+			&& Other->StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
+		{
+			const TGuardValue<const UWorld*> ContactScope(ActiveStunGunWorld, GetWorld());
+			Other->StunEndsAt = StunEndsAt;
+			Other->StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+			if (Other->bStunGunEffectActive)
+			{
+				Other->StunContacts.Add(this);
+				//직격처럼 감전이 걸린 대상에게 피격 무적을 줌
+				Other->StartHitInvincibility();
+			}
+			else
+			{
+				Other->StunEndsAt = 0.0;
+			}
+		}
+	}
+	StunContacts = MoveTemp(Touching);
+}
+
+void AYKPlayerCharacter::UpdateStunFade()
+{
+	const double Elapsed = GetWorld()->GetTimeSeconds() - StunFadeStartedAt;
+	const float Remaining = FMath::Clamp(1.f - static_cast<float>(Elapsed) / StunFadeSeconds, 0.f, 1.f);
+	if (StunOverlay)
+	{
+		StunOverlay->SetScalarParameterValue(TEXT("Amount"), StunOverlayAmount * Remaining);
+	}
+	if (Remaining <= 0.f)
+	{
+		StunElectricity->DeactivateImmediate();
+		if (StunOverlay && GetMesh()->GetOverlayMaterial() == StunOverlay)
+		{
+			GetMesh()->SetOverlayMaterial(nullptr);
+		}
+		GetWorldTimerManager().ClearTimer(StunFadeTimer);
+	}
+}
+
+void AYKPlayerCharacter::OnRep_StunGunEffectActive()
+{
+	if (!bStunGunEffectActive)
+	{
+		StunAudio->FadeOut(StunFadeSeconds, 0.f);
+		if (StunShakeMesh && StunOverlay && !GetMesh()->GetOverlayMaterial())
+		{
+			GetMesh()->SetOverlayMaterial(StunOverlay);
+		}
+		StopStunShake();
+		StunElectricity->SetCustomTimeDilation(4.f);
+		StunElectricity->Deactivate();
+		StunFadeStartedAt = GetWorld()->GetTimeSeconds();
+		GetWorldTimerManager().SetTimer(StunFadeTimer, this, &AYKPlayerCharacter::UpdateStunFade, 1.f / 60.f, true);
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(StunFadeTimer);
+	if (StunOverlay && GetMesh()->GetOverlayMaterial() == StunOverlay)
+	{
+		GetMesh()->SetOverlayMaterial(nullptr);
+	}
+	if (!StunOverlay && StunOverlayMaterial)
+	{
+		StunOverlay = UMaterialInstanceDynamic::Create(StunOverlayMaterial, this);
+	}
+	if (StunOverlay)
+	{
+		StunOverlayMaterial->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Amount")), StunOverlayPeak);
+		StunOverlayAmount = 0.f;
+		StunOverlay->SetScalarParameterValue(TEXT("Amount"), 0.f);
+	}
+	StunElectricity->SetCustomTimeDilation(1.f);
+	StunElectricity->Activate(true);
+	StunAudio->Play();
+	USkeletalMeshComponent* Body = GetMesh();
+	Body->bPauseAnims = true;
+	if (StunShakeMesh || !Body->IsVisible() || !Body->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+
+	//원본의 본 자세를 공유하는 표시용 메시만 흔들어 소켓과 이동 보정을 보존함
+	StunShakeMesh = NewObject<USkeletalMeshComponent>(this);
+	StunShakeMesh->SetupAttachment(Body);
+	StunShakeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	StunShakeMesh->SetGenerateOverlapEvents(false);
+	StunShakeMesh->SetCanEverAffectNavigation(false);
+	StunShakeMesh->SetSkeletalMeshAsset(Body->GetSkeletalMeshAsset());
+	for (int32 Slot = 0; Slot < Body->GetNumMaterials(); ++Slot)
+	{
+		StunShakeMesh->SetMaterial(Slot, Body->GetMaterial(Slot));
+	}
+	StunShakeMesh->SetLeaderPoseComponent(Body);
+	StunShakeMesh->RegisterComponent();
+	StunShakeMesh->SetOverlayMaterial(StunOverlay ? StunOverlay.Get() : Body->GetOverlayMaterial());
+	UE_LOG(LogTemp, Display, TEXT("[StunVisual] %s overlay=%s parent=%s peak=%.2f"),
+		*GetName(), *GetNameSafe(StunShakeMesh->GetOverlayMaterial()), *GetPathNameSafe(StunOverlayMaterial), StunOverlayPeak);
+	Body->SetVisibility(false, false);
+	StunShakeStartedAt = GetWorld()->GetTimeSeconds();
+	UpdateStunShake();
+	GetWorldTimerManager().SetTimer(StunShakeTimer, this, &AYKPlayerCharacter::UpdateStunShake, 1.0f / 60.0f, true);
+}
+
+void AYKPlayerCharacter::UpdateStunShake()
+{
+	const double Elapsed = GetWorld()->GetTimeSeconds() - StunShakeStartedAt;
+	const double Offset = 1.5 * FMath::Cos(Elapsed * 2.0 * PI * 16.0);
+	//부모 메시의 축이 아닌 캐릭터의 좌우 방향으로 표시 위치만 이동함
+	StunShakeMesh->SetWorldLocation(GetMesh()->GetComponentLocation() + GetActorRightVector() * Offset);
+	if (StunOverlay)
+	{
+		const float Rise = FMath::Clamp(static_cast<float>(Elapsed - StunOverlayLeadIn) / StunOverlayRiseSeconds, 0.f, 1.f);
+		const AGameStateBase* GameState = GetWorld()->GetGameState();
+		const double ServerNow = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+		const float Recovery = StunEndsAt > 0.0
+			? FMath::Clamp(static_cast<float>(StunEndsAt - ServerNow) / StunOverlayRecoverySeconds, 0.f, 1.f) : 1.f;
+		StunOverlayAmount = StunOverlayPeak * Rise * FMath::Lerp(0.2f, 1.f, Recovery);
+		StunOverlay->SetScalarParameterValue(TEXT("Amount"), StunOverlayAmount);
+	}
+}
+
+void AYKPlayerCharacter::StopStunShake()
+{
+	GetWorldTimerManager().ClearTimer(StunShakeTimer);
+	if (StunShakeMesh)
+	{
+		StunShakeMesh->DestroyComponent();
+		StunShakeMesh = nullptr;
+		GetMesh()->SetVisibility(true, false);
+	}
+	GetMesh()->bPauseAnims = StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::Frozen;
+}
+
+void AYKPlayerCharacter::HandleStatusVisualChanged(EYKStatusEffect NewStatus)
+{
+	if (HasAuthority() && NewStatus == EYKStatusEffect::Frozen)
+	{
+		MulticastPlayFrozenSound(FMath::FRandRange(0.2f, 3.8f));
+	}
+	if (HasAuthority() && NewStatus == EYKStatusEffect::Dancing)
+	{
+		const int32 DanceIndex = DanceAnimations.IsEmpty() ? INDEX_NONE : FMath::RandRange(0, DanceAnimations.Num() - 1);
+		MulticastPlayDance(DanceIndex, FMath::FRand());
+	}
+	//데디 서버는 화면이 없어서 연출하지 않음
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	//이전 상태 연출을 먼저 정리하고 새 상태 연출을 켬
+	StopFrozenVisual();
+	//춤은 서버가 고른 번호를 받아 시작하므로 여기서는 끝날 때만 멈춤
+	if (NewStatus != EYKStatusEffect::Dancing)
+	{
+		if (DanceAudio->IsPlaying())
+		{
+			DanceAudio->FadeOut(0.3f, 0.f);
+		}
+		StopDanceVisual();
+	}
+	if (NewStatus == EYKStatusEffect::Frozen)
+	{
+		StartFrozenVisual();
+	}
+}
+
+void AYKPlayerCharacter::MulticastPlayFrozenSound_Implementation(float StartSeconds)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	if (USoundBase* Sound = FrozenSound.LoadSynchronous())
+	{
+		if (UAudioComponent* Audio = UGameplayStatics::SpawnSoundAtLocation(this, Sound, GetActorLocation(),
+			FRotator::ZeroRotator, 1.0f, 1.0f, StartSeconds))
+		{
+			Audio->StopDelayed(1.0f);
+		}
+	}
+}
+
+void AYKPlayerCharacter::MulticastPlayDance_Implementation(int32 DanceIndex, float MusicStartFraction)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	if (USoundBase* Music = DanceMusic.LoadSynchronous())
+	{
+		// 서버가 고른 같은 위치를 루프 음원의 실제 길이에 맞춰 초로 변환한다.
+		const USoundWave* Wave = Cast<USoundWave>(Music);
+		const float StartSeconds = Wave ? MusicStartFraction * FMath::Max(0.f, Wave->Duration - 0.01f) : 0.f;
+		DanceAudio->SetSound(Music);
+		DanceAudio->FadeIn(0.3f, 1.f, StartSeconds);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Could not load dance music: %s"), *DanceMusic.ToString());
+	}
+	if (!DanceAnimations.IsValidIndex(DanceIndex))
+	{
+		return;
+	}
+	//상태가 풀릴 때까지 끊기지 않게 충분히 반복함. 끝나는 시점은 상태이상 시간이 정함
+	//DefaultSlot은 상체만 덮으므로 다리까지 움직이는 전신 슬롯에서 재생함
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		DanceMontage = AnimInstance->PlaySlotAnimationAsDynamicMontage(DanceAnimations[DanceIndex], TEXT("FullBody"), 0.2f, 0.2f, 1.0f, 1000);
+	}
+}
+
+void AYKPlayerCharacter::StopDanceVisual()
+{
+	if (!DanceMontage)
+	{
+		return;
+	}
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->Montage_Stop(0.2f, DanceMontage);
+	}
+	DanceMontage = nullptr;
+}
+
+void AYKPlayerCharacter::StartFrozenVisual()
+{
+	//맞은 순간 자세 그대로 멈춤
+	GetMesh()->bPauseAnims = true;
+
+	if (!FrozenIceMesh)
+	{
+		return;
+	}
+	if (!FrozenIceComponent)
+	{
+		//애니메이션을 따라가지 않게 몸 메시가 아니라 캡슐에 붙임. 충돌·그림자 없이 겉모습만 그림
+		FrozenIceComponent = NewObject<UStaticMeshComponent>(this, TEXT("FrozenIce"));
+		FrozenIceComponent->SetupAttachment(GetCapsuleComponent());
+		FrozenIceComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FrozenIceComponent->SetCastShadow(false);
+		FrozenIceComponent->RegisterComponent();
+	}
+	FrozenIceComponent->SetStaticMesh(FrozenIceMesh);
+	if (FrozenIceMaterial)
+	{
+		for (int32 Slot = 0; Slot < FrozenIceComponent->GetNumMaterials(); ++Slot)
+		{
+			FrozenIceComponent->SetMaterial(Slot, FrozenIceMaterial);
+		}
+	}
+
+	//메시 모양과 상관없이 높이는 캐릭터 키, 앞뒤·좌우 폭은 캐릭터 너비에 각각 맞춰서 몸을 감싸는 덩어리가 되게 함
+	//크기는 세 방향에 같은 랜덤 배율을 곱해 조금씩 다르게 함
+	const FBoxSphereBounds MeshBounds = FrozenIceMesh->GetBounds();
+	const FVector MeshSize = (MeshBounds.BoxExtent * 2.0f).ComponentMax(FVector(KINDA_SMALL_NUMBER));
+	const float CharacterHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 2.0f;
+	const float CharacterWidth = GetCapsuleComponent()->GetScaledCapsuleRadius() * 2.0f * FrozenIceWidthRatio;
+	const float SizeRatio = FMath::FRandRange(FMath::Min(FrozenIceMinSizeRatio, FrozenIceMaxSizeRatio), FMath::Max(FrozenIceMinSizeRatio, FrozenIceMaxSizeRatio));
+	const FVector Scale = FVector(CharacterWidth / MeshSize.X, CharacterWidth / MeshSize.Y, CharacterHeight / MeshSize.Z) * SizeRatio;
+	const FRotator Rotation(FMath::FRandRange(-FrozenIceMaxTiltDegrees, FrozenIceMaxTiltDegrees), FMath::FRandRange(0.0f, 360.0f),
+		FMath::FRandRange(-FrozenIceMaxTiltDegrees, FrozenIceMaxTiltDegrees));
+	FrozenIceComponent->SetRelativeRotation(Rotation);
+	FrozenIceComponent->SetRelativeScale3D(Scale);
+	//메시 중심이 원점이 아니어도 캡슐 가운데에 오게 맞춤
+	FrozenIceComponent->SetRelativeLocation(-Rotation.RotateVector(MeshBounds.Origin * Scale));
+	FrozenIceComponent->SetVisibility(true);
+}
+
+void AYKPlayerCharacter::StopFrozenVisual()
+{
+	GetMesh()->bPauseAnims = bStunGunEffectActive;
+	if (FrozenIceComponent)
+	{
+		FrozenIceComponent->SetVisibility(false);
 	}
 }

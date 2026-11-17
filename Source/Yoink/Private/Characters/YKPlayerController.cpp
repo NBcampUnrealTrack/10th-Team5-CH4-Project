@@ -18,6 +18,7 @@
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "UObject/ConstructorHelpers.h"
+#include "HAL/IConsoleManager.h"
 //HUD희중
 #include "Blueprint/UserWidget.h"
 #include "Core/Steal/YKStealGameState.h"
@@ -26,6 +27,8 @@
 
 namespace
 {
+	//[테스트] 1이면 상호작용 키를 길게 누르다 떼도 줍기를 취소하지 않음. 같이 훔치기를 혼자 확인할 때 씀
+	TAutoConsoleVariable<int32> CVarYKKeepInteract(TEXT("yk.Debug.KeepInteract"), 0, TEXT("Keep pickup progress after releasing the interact key (test co-op stealing alone)."));
 	//아래로 40도 내려다보며 시작하고, 아래로 10도·위로 20도 더 회전할 수 있음
 	constexpr float DefaultCameraPitch = -40.0f;
 	constexpr float CameraPitchDownRange = 10.0f;
@@ -35,15 +38,6 @@ namespace
 	constexpr int32 PlayerMappingPriority = 0;
 }
 
-void AYKPlayerController::CTS_StartMatch_Implementation()
-{
-	if (!HasAuthority()) { return; }
-
-	AYKLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<AYKLobbyGameMode>();
-	if (LobbyGameMode == nullptr) { return; }
-
-	LobbyGameMode->TravelToMatch();
-}
 
 AYKPlayerController::AYKPlayerController()
 {
@@ -90,6 +84,7 @@ AYKPlayerController::AYKPlayerController()
 		AttackAction = AttackActionAsset.Object;
 	}
 	InteractAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Interact.IA_Interact"));
+	DashAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Dash.IA_Dash"));
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	DebugRagdollAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_DebugRagdoll.IA_DebugRagdoll"));
 #endif
@@ -218,7 +213,7 @@ void AYKPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 
-	//시연용 임시 시작 키. (현재 enter)
+	//시연용 임시 시작 키. (현재 enter, 방장만 작동)
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
 
 	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
@@ -245,6 +240,14 @@ void AYKPlayerController::SetupInputComponent()
 		UE_LOG(LogTemp, Warning, TEXT("[DebugRagdoll] Missing IA_DebugRagdoll."));
 	}
 #endif
+	if (UInputAction* Action = DashAction.LoadSynchronous())
+	{
+		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::Dash);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Dash] Missing IA_Dash."));
+	}
 	if (UInputAction* Action = InteractAction.LoadSynchronous())
 	{
 		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::Interact);
@@ -372,6 +375,18 @@ void AYKPlayerController::StopSprint()
 	}
 }
 
+void AYKPlayerController::Dash()
+{
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->RequestDash();
+	}
+}
+
 void AYKPlayerController::StartJump()
 {
 	//페이즈입력잠금 희중
@@ -409,7 +424,10 @@ void AYKPlayerController::Interact()
 
 	//짧게와 길게는 키를 누른 쪽에서 판정해 네트워크 지연이 판정에 섞이지 않게 함
 	InteractPressTime = GetWorld()->GetTimeSeconds();
-	GetWorldTimerManager().SetTimer(InteractHoldTimer, this, &AYKPlayerController::InteractHoldStarted, InteractTapSeconds, false);
+	//짧게 누름 기준 시간은 조종 중인 캐릭터의 DT 값을 씀
+	const AYKPlayerCharacter* TapCharacter = Cast<AYKPlayerCharacter>(GetPawn());
+	const float TapSeconds = TapCharacter ? TapCharacter->GetCharacterStats().InteractTapSeconds : InteractTapSeconds;
+	GetWorldTimerManager().SetTimer(InteractHoldTimer, this, &AYKPlayerController::InteractHoldStarted, TapSeconds, false);
 }
 
 float AYKPlayerController::GetInteractHeldSeconds() const
@@ -482,6 +500,12 @@ void AYKPlayerController::InteractReleased()
 		{
 			PlayerCharacter->CTS_InteractTap();
 		}
+		return;
+	}
+
+	//[테스트] 같이 훔치기를 혼자 확인하려고, 켜 두면 길게 누르다 떼도 줍기가 이어짐. 창을 바꿔 다른 캐릭터로 같은 물건을 누를 수 있음
+	if (CVarYKKeepInteract.GetValueOnGameThread() != 0)
+	{
 		return;
 	}
 
@@ -617,6 +641,73 @@ void AYKPlayerController::CreateStealHUD()
 			);
 		}
 	}
+}
+void AYKPlayerController::YKApplyStatus(const FString& StatusName)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (StatusName.Equals(TEXT("StunGun"), ESearchCase::IgnoreCase))
+	{
+		CTS_DebugApplyStatus(EYKStatusEffect::Stunned, true);
+		return;
+	}
+	//이름으로 상태를 찾음. 예: Frozen, Dancing, Stunned, Ragdoll
+	const UEnum* StatusEnum = StaticEnum<EYKStatusEffect>();
+	const int64 Value = StatusEnum ? StatusEnum->GetValueByNameString(StatusName) : INDEX_NONE;
+	if (Value == INDEX_NONE)
+	{
+		ClientMessage(FString::Printf(TEXT("[DebugStatus] Unknown status: %s"), *StatusName));
+		return;
+	}
+	CTS_DebugApplyStatus(static_cast<EYKStatusEffect>(Value), false);
+#endif
+}
+
+void AYKPlayerController::CTS_DebugApplyStatus_Implementation(EYKStatusEffect Status, bool bSimulateStunGun)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	APawn* MyPawn = GetPawn();
+	if (!MyPawn)
+	{
+		return;
+	}
+	//앞쪽 4m 안에서 가장 가까운 다른 플레이어를 고르고, 없으면 나에게 검
+	APawn* Target = MyPawn;
+	float BestDistanceSquared = FMath::Square(400.0f);
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APawn* Other = It->IsValid() ? (*It)->GetPawn() : nullptr;
+		if (!Other || Other == MyPawn)
+		{
+			continue;
+		}
+		const FVector ToOther = Other->GetActorLocation() - MyPawn->GetActorLocation();
+		const float DistanceSquared = ToOther.SizeSquared();
+		if (DistanceSquared < BestDistanceSquared && FVector::DotProduct(ToOther.GetSafeNormal2D(), MyPawn->GetActorForwardVector()) > 0.0f)
+		{
+			BestDistanceSquared = DistanceSquared;
+			Target = Other;
+		}
+	}
+	if (bSimulateStunGun)
+	{
+		if (AYKPlayerCharacter* HitCharacter = Cast<AYKPlayerCharacter>(Target))
+		{
+			HitCharacter->DebugApplyStunGun();
+		}
+		return;
+	}
+	if (UYKStatusEffectComponent* TargetStatus = Target->FindComponentByClass<UYKStatusEffectComponent>())
+	{
+		if (Status == EYKStatusEffect::Ragdoll)
+		{
+			TargetStatus->ApplyRagdoll(MyPawn->GetActorForwardVector(), 10.0f);
+		}
+		else
+		{
+			TargetStatus->ApplyStatus(Status);
+		}
+	}
+#endif
 }
 
 //페이즈입력잠금 희중
@@ -786,6 +877,25 @@ void AYKPlayerController::CTS_SelectStrategy_Implementation(EYKStrategy NewStrat
 }
 
 //누리 서버
+void AYKPlayerController::CTS_StartMatch_Implementation()
+{
+	if (!HasAuthority()) { return; }
+
+	//시작은 로비에서만
+	AYKLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<AYKLobbyGameMode>();
+	if (LobbyGameMode == nullptr) { return; }
+
+	//방장만 게임을 시작할 수 있게 작업
+	const AYKPlayerState* YoinkPlayerState = GetPlayerState<AYKPlayerState>();
+	if (YoinkPlayerState == nullptr || !YoinkPlayerState->IsLeader())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Lobby] 방장만 게임을 시작할 수 있습니다"));
+		return;
+	}
+
+	LobbyGameMode->TravelToMatch();
+}
+
 void AYKPlayerController::CTS_ChangeReady_Implementation(bool bNewReady)
 {
 	if (!HasAuthority()) { return; }
@@ -795,6 +905,9 @@ void AYKPlayerController::CTS_ChangeReady_Implementation(bool bNewReady)
 
 	AYKPlayerState* YoinkPlayerState = GetPlayerState<AYKPlayerState>();
 	if (YoinkPlayerState == nullptr) { return; }
+
+	//방장은 준비 버튼이 없음
+	if (YoinkPlayerState->IsLeader()) { return; }
 
 	YoinkPlayerState->ChangeReady(bNewReady);
 	UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 준비 상태: %s"), *YoinkPlayerState->GetPlayerName(), bNewReady ? TEXT("준비") : TEXT("대기"));

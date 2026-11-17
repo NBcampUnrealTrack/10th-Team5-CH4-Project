@@ -6,6 +6,7 @@
 
 class UYKCarryComponent;
 class UYKStaminaComponent;
+struct FYKCharacterStatsRow;
 
 //서버 보정에 등반 경로를 함께 실어, 서버만 등반을 시작한 경우에도 클라이언트가 같은 경로를 이어가게 함
 struct FYKMoveResponseData : public FCharacterMoveResponseDataContainer
@@ -29,9 +30,19 @@ class YOINK_API UYKCharacterMovementComponent : public UCharacterMovementCompone
 public:
 	UYKCharacterMovementComponent();
 
+	//DT_CharacterStats 행 값을 적용함. 캐릭터가 PostInitializeComponents에서 부름
+	void ApplyCharacterStats(const FYKCharacterStatsRow& Stats);
+
 	void SetSprintRequested(bool bRequested);
 	bool IsSprintRequested() const;
 	void RequestWallJump();
+
+	//다음 이동에서 대시를 시도함. 조건(스태미나, 이동 모드)은 이동 처리에서 서버·클라이언트가 같게 판정함
+	void RequestDash();
+	bool IsDashing() const { return DashTimeRemaining > 0.0f; }
+	FVector GetDashDirection() const { return DashDirection; }
+	//서버 전용. 박치기로 부딪혔을 때 대시를 끝냄
+	void StopDash();
 	void UpdateLedgeInput(const FVector2D& Axes, const FVector& CameraForward, const FVector& CameraRight);
 
 	UFUNCTION(BlueprintPure, Category = "Wall Movement")
@@ -61,6 +72,8 @@ private:
 	void LogLedgeGrab(const FLedgeMove& Move);
 	void LogLedgeRelease(const FLedgeMove& Move, const TCHAR* ReleaseReason) const;
 	void UpdateSprintState();
+	void UpdateDash(float DeltaSeconds);
+	bool TryStartDash();
 
 	// 이동 속도 버프가 종료되면 배율을 원래대로 복구함
 	void EndMoveSpeedBuff();
@@ -88,11 +101,11 @@ private:
 	float ClimbElapsed = 0.0f;
 	TWeakObjectPtr<UPrimitiveComponent> ClimbSupport;
 
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.10", Units = "s"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.10", Units = "s"))
 	float LedgeClimbDuration = 0.45f;
 
 	//매달린 채 턱을 따라 이동하는 속도(cm/s)
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
 	float LedgeShimmySpeed = 80.0f;
 
 	virtual void PhysCustom(float DeltaTime, int32 Iterations) override;
@@ -101,14 +114,14 @@ private:
 	virtual FVector GetAirControl(float DeltaTime, float TickAirControl, const FVector& FallAcceleration) override;
 
 	//벽을 향해 입력하는 동안의 최대 하강 속도(cm/s)
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "1"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "1"))
 	float WallSlideSpeed = 140.0f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "1"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "1"))
 	float WallJumpOutSpeed = 180.0f;
 
 	//일반 점프 속도에 곱하는 수직 배율
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.01"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.01"))
 	float WallJumpUpSpeedMultiplier = 0.9f;
 
 	//0이면 정점·하강 중에만, 양수이면 그 속도 이하의 상승 중에도 턱을 잡는다.
@@ -156,14 +169,34 @@ private:
 	TObjectPtr<UYKCarryComponent> CarryComponent;
 
 	//기존 MaxWalkSpeed에 곱하며 단위는 배율임
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Sprint", meta = (ClampMin = "1.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Sprint", meta = (ClampMin = "1.0"))
 	float SprintSpeedMultiplier = 1.5f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Sprint", meta = (ClampMin = "0.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Sprint", meta = (ClampMin = "0.0"))
 	float SprintStaminaCostPerSecond = 100.0f / 4.2f;
 
 	//이동 입력과 함께 서버에 전달할 의도이며 허용 결과와 구분함
 	bool bWantsToSprint = false;
+
+	//대시 요청은 한 번만 쓰고 지움. 남은 시간과 방향은 이동 기록에 같이 저장해 재실행 때 같은 대시를 이어감
+	bool bWantsToDash = false;
+	float DashTimeRemaining = 0.0f;
+	FVector DashDirection = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashSpeed = 1200.0f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashDuration = 0.25f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashStaminaCostRatio = 0.6f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashRecoveryMultiplier = 0.25f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashRecoverySeconds = 3.0f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashCarryDistanceScale = 0.5f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	int32 DashDropItemCount = 2;
 
 	UPROPERTY(VisibleInstanceOnly, Replicated, Category = "Sprint")
 	bool bIsSprinting = false;

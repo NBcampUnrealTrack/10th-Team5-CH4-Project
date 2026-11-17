@@ -26,6 +26,10 @@ void AYKLobbyGameMode::TravelToMatch()
 	for (APlayerState* PlayerState : GameState->PlayerArray)
 	{
 		const AYKPlayerState* YoinkPlayerState = Cast<AYKPlayerState>(PlayerState);
+
+		//방장은 준비 대신 시작 버튼을 누르므로 확인에서 뺌
+		if (YoinkPlayerState != nullptr && YoinkPlayerState->IsLeader()) { continue; }
+
 		if (YoinkPlayerState == nullptr || !YoinkPlayerState->IsReady())
 		{
 			UE_LOG(LogTemp, Warning, TEXT("[Lobby] 준비 안 한 플레이어가 있습니다: %s"), *PlayerState->GetPlayerName());
@@ -42,6 +46,26 @@ void AYKLobbyGameMode::PostLogin(APlayerController* NewPlayer)
 	Super::PostLogin(NewPlayer);
 
 	UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 플레이어가 접속했습니다. (%d/%d)"), *NewPlayer->PlayerState->GetPlayerName(), GetNumPlayers(), RequiredPlayerCount);
+
+	//방장이 없으면 방금 들어온 사람이 방장 (첫 입장자)
+	bool bHasLeader = false;
+	for (APlayerState* PlayerState : GameState->PlayerArray)
+	{
+		const AYKPlayerState* YoinkPlayerState = Cast<AYKPlayerState>(PlayerState);
+		if (YoinkPlayerState != nullptr && YoinkPlayerState->IsLeader())
+		{
+			bHasLeader = true;
+			break;
+		}
+	}
+
+	if (bHasLeader) { return; }
+
+	AYKPlayerState* NewPlayerState = NewPlayer->GetPlayerState<AYKPlayerState>();
+	if (NewPlayerState == nullptr) { return; }
+
+	NewPlayerState->ChangeLeader(true);
+	UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 님이 방장이 되었습니다"), *NewPlayerState->GetPlayerName());
 }
 
 void AYKLobbyGameMode::Logout(AController* Exiting)
@@ -50,4 +74,20 @@ void AYKLobbyGameMode::Logout(AController* Exiting)
 
 	//Logout 시점엔 나가는 사람이 아직 목록에 있어서 1을 뺌
 	UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 플레이어가 퇴장했습니다. (%d/%d)"), *Exiting->PlayerState->GetPlayerName(), GetNumPlayers() - 1, RequiredPlayerCount);
+
+	//나간 사람이 방장이면 남은 사람 중 가장 먼저 들어온 사람에게 넘김
+	const AYKPlayerState* ExitingPlayerState = Exiting->GetPlayerState<AYKPlayerState>();
+	if (ExitingPlayerState == nullptr || !ExitingPlayerState->IsLeader()) { return; }
+
+	//Logout 시점엔 나가는 사람이 아직 PlayerArray에 있어서 건너뜀
+	for (APlayerState* PlayerState : GameState->PlayerArray)
+	{
+		AYKPlayerState* NextLeader = Cast<AYKPlayerState>(PlayerState);
+		if (NextLeader == nullptr || NextLeader == ExitingPlayerState) { continue; }
+
+		NextLeader->ChangeLeader(true);
+		UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 님이 방장이 되었습니다."), *NextLeader->GetPlayerName());
+		break;
+	}
+	
 }

@@ -22,9 +22,6 @@ class YOINK_API AYKPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
- 
-	UFUNCTION(Server, Reliable)
-	void CTS_StartMatch();
 
 	//입력 에셋의 기본 참조를 연결해 BP 수동 지정을 생략할 수 있게 함
 	AYKPlayerController();
@@ -58,6 +55,7 @@ private:
 	void StartSprint();
 	void StopSprint();
 	void StartJump();
+	void Dash();
 	void StopJump();
 	void Attack();
 	void Interact();
@@ -65,7 +63,7 @@ private:
 	void InteractHoldStarted();
 
 	//이 시간보다 짧게 누르면 내려놓기, 길게 누르면 줍기나 먹기로 봄. 단위는 초
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Input", meta = (ClampMin = "0.05"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Input", meta = (ClampMin = "0.05"))
 	float InteractTapSeconds = 0.3f;
 
 	FTimerHandle InteractHoldTimer;
@@ -80,11 +78,22 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;
 
+	//키는 IMC_Player에서 정함
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TSoftObjectPtr<UInputAction> DashAction;
+
 	//미믹 설치 입력을 캐릭터의 서버 요청으로 넘김
 	void PlaceMimic();
 
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugRagdoll();
+
+	//[테스트] 콘솔에서 YKApplyStatus Frozen 처럼 입력하면 앞에 있는 가장 가까운 플레이어(없으면 나)에게 상태이상을 검
+	UFUNCTION(Exec)
+	void YKApplyStatus(const FString& StatusName);
+
+	UFUNCTION(Server, Reliable)
+	void CTS_DebugApplyStatus(EYKStatusEffect Status, bool bSimulateStunGun);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Debug")
 	TSoftObjectPtr<UInputAction> DebugRagdollAction;
@@ -169,6 +178,10 @@ private:
 		//로비에서 준비 상태를 서버에 요청
 		UFUNCTION(Server, Reliable)
 		void CTS_ChangeReady(bool bNewReady);
+
+		//방장이 게임 시작을 서버에 요청함. 인원과 준비를 확인한 뒤 경기 맵으로 이동
+		UFUNCTION(Server, Reliable)
+		void CTS_StartMatch();
 
 	private:
 		//준비 임시 키 입력 

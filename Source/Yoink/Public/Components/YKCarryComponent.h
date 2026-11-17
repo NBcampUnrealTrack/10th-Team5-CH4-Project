@@ -7,6 +7,7 @@
 class ACharacter;
 class AYKBaseItem;
 enum class EYKStatusEffect : uint8;
+struct FYKCharacterStatsRow;
 
 //운반 중인 아이템을 내려놓는 이유임. 이유에 따라 놓는 위치와 물리 처리가 달라짐
 enum class EYKItemReleaseReason : uint8
@@ -61,12 +62,18 @@ class YOINK_API UYKCarryComponent : public UActorComponent
 public:
 	UYKCarryComponent();
 
+	//DT_CharacterStats 행 값을 적용함. 캐릭터가 PostInitializeComponents에서 부름
+	void ApplyCharacterStats(const FYKCharacterStatsRow& Stats);
+
 	//마지막에 든 아이템을 돌려줌. 내려놓기·사용·공격이 이 아이템을 대상으로 함. 운반 중이 아니면 nullptr임
 	UFUNCTION(BlueprintPure, Category = "Carry")
 	AYKBaseItem* GetCarriedItem() const;
 
 	//든 순서대로 모든 운반 아이템을 돌려줌. 0번이 머리, 1번이 왼쪽, 2번이 오른쪽 칸임
 	const TArray<TObjectPtr<AYKBaseItem>>& GetCarriedItems() const { return CarriedItems; }
+
+	//한 번에 들 수 있는 최대 개수임. 운반 소켓 수와 같음
+	int32 GetMaxCarryCount() const { return CarrySocketNames.Num(); }
 
 	bool IsCarrying() const;
 	float GetGroundSpeedMultiplier() const;
@@ -180,6 +187,19 @@ private:
 
 	//줍는 동안 범위를 벗어났는지와 끝났는지를 짧은 간격으로 확인함
 	void UpdatePickup();
+
+	//[같이 훔치기] 혼자 주울 때 걸리는 시간과, 이 아이템을 줍기 시작한 서버 시각. 같은 아이템을 먼저 누른 사람이 앞장섬
+	float PickupBaseSeconds = 0.0f;
+	double PickupJoinTime = 0.0;
+
+	//같은 팀이 같은 아이템을 줍는 중이면 진행을 공유함. 앞장선 사람이 인원에 맞춰 속도를 바꾸고, 나머지는 그 진행을 그대로 따라감
+	//나를 포함해 같은 아이템을 줍는 같은 팀 목록을 돌려줌. 앞장선 사람이 맨 앞임
+	void GetCoopPickupGroup(TArray<UYKCarryComponent*>& OutGroup) const;
+	bool IsCoopPickupValid() const;
+
+	//같은 팀 인원이 n명일 때 줍기 속도 배율 = n^CoopPickupExponent. 1이면 인원수만큼, 작을수록 한 명 더 올 때 효과가 줄어듦
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CoopPickupExponent = 0.75f;
 	void FinishPickup(bool bComplete);
 	float GetServerTime() const;
 
@@ -187,12 +207,17 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
 	TArray<FName> CarrySocketNames = { TEXT("Carry_Head"), TEXT("Carry_Left"), TEXT("Carry_Right") };
 
-	//든 일반 아이템 개수별 지상 이동 속도 배율. 1개, 2개, 3개 순이며 무기는 적용하지 않음
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	TArray<float> CarrySpeedMultipliers = { 0.75f, 0.6f, 0.45f };
+	//든 일반 아이템 무게 합계 1당 줄어드는 지상 이동 속도 비율. 무기는 적용하지 않음
+	//배율 = max(CarryMinSpeedMultiplier, 1 - 무게 합계 × CarrySpeedLossPerWeight). 예: 0.01이면 무게 20인 금고 하나에 80%
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CarrySpeedLossPerWeight = 0.01f;
+
+	//아무리 무거워도 이 배율보다 느려지지 않음
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Carry", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CarryMinSpeedMultiplier = 0.4f;
 
 	//먹을 수 있는 아이템을 길게 눌러 먹는 데 걸리는 시간이며 단위는 초임
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
 	float UseSeconds = 1.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
@@ -213,9 +238,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
 	float DropVelocityScale = 0.5f;
 
-	//[테스트] 아이템의 ItemGetTime을 읽을 수 있기 전까지 모든 아이템에 쓰는 줍기 시간이며 단위는 초임. 0이면 바로 듦
+	//[테스트] 0보다 크면 모든 일반 아이템의 줍기 시간을 이 값으로 덮어씀. 0이면 아이템 데이터 테이블의 줍는 시간을 씀. 단위는 초
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
-	float TestPickupSeconds = 1.0f;
+	float TestPickupSeconds = 0.0f;
 
 
 	//아이템 UI관련
@@ -234,6 +259,13 @@ private:
 	TObjectPtr<AYKBaseItem> DisplayedPickupItem;
 	//무기 줍기 시간이며 단위는 초임. 줍자마자 때리는 것을 막으면서 싸움 흐름은 크게 끊기지 않게 짧게 둠. 0이면 바로 듦
 	//기본값 0.4초는 E 길게 누르기 확정(0.3초)과 링이 진해지는 시간(0.1초)을 더한 값이라, 링이 다 진해질 때 손에 들림
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
 	float WeaponPickupSeconds = 0.4f;
+
+	//상대 팀 아지트 안에 있는 물건은 가치와 상관없이 이 시간이 걸림. 기획: 상대 아지트 물건 전부 3초. 단위는 초
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
+	float EnemyDepositPickupSeconds = 3.0f;
+
+	//물건이 줍는 사람과 다른 팀의 아지트 안에 있는지 확인함
+	bool IsInEnemyDeposit(const AYKBaseItem* Item) const;
 };
