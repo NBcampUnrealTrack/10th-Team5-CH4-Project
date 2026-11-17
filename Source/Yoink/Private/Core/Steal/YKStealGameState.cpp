@@ -20,6 +20,8 @@ AYKStealGameState::AYKStealGameState()
 
     // 게임 입력 잠금 초기화
     bGameplayInputLocked = false;
+    
+    PhaseDuration = 0.0f;
 }
 
 
@@ -58,7 +60,8 @@ EYKMatchResult AYKStealGameState::GetMatchResult() const
 
 void AYKStealGameState::SetPhaseState(
     EYKPhase NewPhase,
-    float EndServerTime)
+    float EndServerTime,
+    float Duration)
 {
     if (!HasAuthority())
     {
@@ -69,8 +72,8 @@ void AYKStealGameState::SetPhaseState(
 
     CurrentPhase = NewPhase;
     PhaseEndServerTime = EndServerTime;
+    PhaseDuration = FMath::Max(0.0f, Duration);
 
-    // 서버에서도 페이즈 변경 이벤트 발생
     if (bPhaseChanged)
     {
         OnPhaseChanged.Broadcast();
@@ -181,6 +184,8 @@ void AYKStealGameState::GetLifetimeReplicatedProps(
     DOREPLIFETIME(AYKStealGameState, MatchResult);
 
     DOREPLIFETIME(AYKStealGameState, bGameplayInputLocked);
+
+    DOREPLIFETIME(AYKStealGameState, PhaseDuration);
 }
 
 void AYKStealGameState::OnRep_CurrentPhase()
@@ -228,4 +233,9 @@ void AYKStealGameState::SetGameplayInputLocked(bool bLocked)
 void AYKStealGameState::OnRep_GameplayInputLocked()
 {
     OnGameplayInputLockChanged.Broadcast();
+}
+
+float AYKStealGameState::GetPhaseDuration() const
+{
+    return PhaseDuration;
 }

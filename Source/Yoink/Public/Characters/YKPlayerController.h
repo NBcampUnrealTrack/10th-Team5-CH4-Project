@@ -10,6 +10,7 @@ struct FInputActionValue;
 //HUD희중
 class UUserWidget;
 class UYKStealHUDWidget;
+class UYKDayPhaseWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -129,6 +130,14 @@ private:
 	// 생성된 HUD 인스턴스(클라이언트)
 	UPROPERTY()
 	TObjectPtr<UYKStealHUDWidget> StealHUD;
+
+	// 낮 페이즈 UI 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKDayPhaseWidget> DayPhaseWidgetClass;
+
+	// 생성된 낮 페이즈 UI
+	UPROPERTY()
+	TObjectPtr<UYKDayPhaseWidget> DayPhaseWidget;
 
 	// HUD 생성 함수
 	void CreateStealHUD();

@@ -22,6 +22,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "UI/Steal/YKStealHUDWidget.h"
+#include "UI/Steal/YKDayPhaseWidget.h"
 
 namespace
 {
@@ -583,6 +584,39 @@ void AYKPlayerController::CreateStealHUD()
 			);
 		}
 	}
+
+	// =====================================
+// 낮 페이즈 UI 생성
+// =====================================
+
+	if (!IsValid(DayPhaseWidget))
+	{
+		if (DayPhaseWidgetClass)
+		{
+			DayPhaseWidget = CreateWidget<UYKDayPhaseWidget>(
+				this,
+				DayPhaseWidgetClass
+			);
+
+			if (IsValid(DayPhaseWidget))
+			{
+				DayPhaseWidget->AddToViewport();
+
+				// 최초에는 숨김
+				DayPhaseWidget->SetVisibility(
+					ESlateVisibility::Collapsed
+				);
+			}
+		}
+		else
+		{
+			UE_LOG(
+				LogTemp,
+				Warning,
+				TEXT("DayPhaseWidgetClass is not assigned.")
+			);
+		}
+	}
 }
 
 //페이즈입력잠금 희중
@@ -666,6 +700,22 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 		FInputModeGameAndUI InputMode;
 		InputMode.SetHideCursorDuringCapture(false);
 		SetInputMode(InputMode);
+
+		// 낮 페이즈 UI 표시
+		if (IsValid(DayPhaseWidget))
+		{
+			DayPhaseWidget->SetVisibility(
+				ESlateVisibility::Visible
+			);
+		}
+
+		// 기존 점수 및 시간 HUD 숨김
+		if (IsValid(StealHUD))
+		{
+			StealHUD->SetVisibility(
+				ESlateVisibility::Collapsed
+			);
+		}
 	}
 	else
 	{
@@ -675,6 +725,22 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 		// 게임 입력 모드 복구
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
+
+		// 낮 페이즈 UI 숨김
+		if (IsValid(DayPhaseWidget))
+		{
+			DayPhaseWidget->SetVisibility(
+				ESlateVisibility::Collapsed
+			);
+		}
+
+		// 기존 점수 및 시간 HUD 표시
+		if (IsValid(StealHUD))
+		{
+			StealHUD->SetVisibility(
+				ESlateVisibility::Visible
+			);
+		}
 	}
 }
 //누리 서버

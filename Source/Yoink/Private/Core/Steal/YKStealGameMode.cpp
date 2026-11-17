@@ -153,7 +153,8 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
     // GameState에 단계 정보 전달
     StealGameState->SetPhaseState(
         PhaseInfo.Phase,
-        EndServerTime
+        EndServerTime,
+        PhaseInfo.Duration
     );
 
     // 기존 타이머 제거
@@ -390,6 +391,7 @@ void AYKStealGameMode::FinishMatch()
     // 경기 종료 상태로 변경
     StealGameState->SetPhaseState(
         EYKPhase::Finished,
+        0.0f,
         0.0f
     );
 
