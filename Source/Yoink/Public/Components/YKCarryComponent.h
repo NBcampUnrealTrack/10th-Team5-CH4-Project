@@ -173,7 +173,7 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedItems)
 	TArray<TObjectPtr<AYKBaseItem>> CarriedItems;
 
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing = OnRep_PickupProgress)
 	FYKPickupProgress PickupProgress;
 
 	FTimerHandle PickupTimer;
@@ -217,6 +217,21 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
 	float TestPickupSeconds = 1.0f;
 
+
+	//아이템 UI관련
+	// 줍기 진행 상태가 클라이언트에 복제되었을 때 호출
+	UFUNCTION()
+	void OnRep_PickupProgress();
+
+	// 아이템 위 진행률 UI 갱신
+	void UpdatePickupWidget();
+
+	// 진행률 UI 갱신 타이머
+	FTimerHandle PickupWidgetTimer;
+
+	// 현재 진행률 UI를 표시하고 있는 아이템
+	UPROPERTY(Transient)
+	TObjectPtr<AYKBaseItem> DisplayedPickupItem;
 	//무기 줍기 시간이며 단위는 초임. 줍자마자 때리는 것을 막으면서 싸움 흐름은 크게 끊기지 않게 짧게 둠. 0이면 바로 듦
 	//기본값 0.4초는 E 길게 누르기 확정(0.3초)과 링이 진해지는 시간(0.1초)을 더한 값이라, 링이 다 진해질 때 손에 들림
 	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Carry", meta = (ClampMin = "0.0"))
