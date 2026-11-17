@@ -10,6 +10,8 @@ class UInputMappingContext;
 struct FInputActionValue;
 //HUD희중
 class UUserWidget;
+class UYKStealHUDWidget;
+class UYKDayPhaseWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -123,16 +125,38 @@ private:
 
 //HUD희중
 private:
-	// HUD 위젯 클래스
+	// HUD 위젯 클래스(아이템전용)
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
-	TSubclassOf<UUserWidget> StealHUDClass;
+	TSubclassOf<UUserWidget> StealItemHUDClass;
 
-	// 생성된 HUD 인스턴스
+	// 생성된 HUD 인스턴스(아이템전용)
 	UPROPERTY()
-	TObjectPtr<UUserWidget> StealHUD;
+	TObjectPtr<UUserWidget> StealItemHUD;
+
+	// HUD 위젯 클래스(클라이언트)
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKStealHUDWidget> StealHUDClass;
+
+	// 생성된 HUD 인스턴스(클라이언트)
+	UPROPERTY()
+	TObjectPtr<UYKStealHUDWidget> StealHUD;
+
+	// 낮 페이즈 UI 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKDayPhaseWidget> DayPhaseWidgetClass;
+
+	// 생성된 낮 페이즈 UI
+	UPROPERTY()
+	TObjectPtr<UYKDayPhaseWidget> DayPhaseWidget;
 
 	// HUD 생성 함수
 	void CreateStealHUD();
+
+public:
+		
+	// 낮 페이즈 작전 선택 요청
+	UFUNCTION(Server, Reliable, BlueprintCallable)
+	void CTS_SelectStrategy(EYKStrategy NewStrategy);
 
 //페이즈입력잠금 희중
 private:

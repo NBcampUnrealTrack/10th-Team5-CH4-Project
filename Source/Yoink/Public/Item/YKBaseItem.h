@@ -12,6 +12,7 @@ class USphereComponent;
 class UDataTable;
 class AYKPlayerCharacter;
 class UPrimitiveComponent;
+class APlayerState;
 
 UCLASS(BlueprintType, Blueprintable)
 class YOINK_API AYKBaseItem : public AActor
@@ -80,6 +81,13 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item|UI")
     TObjectPtr<UWidgetComponent> PickupProgressWidget;
 
+
+    // 마지막으로 아이템을 운반한 플레이어 기록
+    void SetLastCarrierPlayerState(APlayerState* Player);
+
+    // 마지막 운반자 반환
+    APlayerState* GetLastCarrierPlayerState() const;
+
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
@@ -114,8 +122,14 @@ protected:
         int32 OtherBodyIndex
     );
 
+    //외곽선관련
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Outline")
     int32 OutlineStencilValue = 1;
+
+    // 마지막 운반자. 서버의 개인 통계 계산에 사용
+    UPROPERTY(Transient)
+    TObjectPtr<APlayerState> LastCarrierPlayerState = nullptr;
+
 public:	
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;

@@ -1,4 +1,4 @@
-#include "Core/YKPlayerState.h"
+﻿#include "Core/YKPlayerState.h"
 #include "Net/UnrealNetwork.h"
 
 void AYKPlayerState::AssignTeam(EYKTeam NewTeamId)
@@ -40,4 +40,17 @@ void AYKPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     DOREPLIFETIME(AYKPlayerState, bIsLeader);
     
     DOREPLIFETIME(AYKPlayerState, TeamId);
+
+    DOREPLIFETIME(AYKPlayerState, Strategy);
+}
+
+//hud희중 dayphase전용 작전선택
+void AYKPlayerState::SetStrategy(EYKStrategy NewStrategy)
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    Strategy = NewStrategy;
 }

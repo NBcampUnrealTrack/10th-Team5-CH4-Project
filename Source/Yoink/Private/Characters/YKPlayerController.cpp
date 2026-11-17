@@ -22,6 +22,8 @@
 //HUD희중
 #include "Blueprint/UserWidget.h"
 #include "Core/Steal/YKStealGameState.h"
+#include "UI/Steal/YKStealHUDWidget.h"
+#include "UI/Steal/YKDayPhaseWidget.h"
 
 namespace
 {
@@ -551,36 +553,94 @@ void AYKPlayerController::CreateStealHUD()
 		return;
 	}
 
-	// 중복 생성 방지
-	if (IsValid(StealHUD))
+	// =====================================
+	// 아이템 HUD 생성
+	// =====================================
+
+	if (!IsValid(StealItemHUD))
 	{
-		return;
+		if (StealItemHUDClass)
+		{
+			StealItemHUD = CreateWidget<UUserWidget>(
+				this,
+				StealItemHUDClass
+			);
+
+			if (IsValid(StealItemHUD))
+			{
+				StealItemHUD->AddToViewport();
+			}
+		}
+		else
+		{
+			UE_LOG(
+				LogTemp,
+				Warning,
+				TEXT("StealItemHUDClass is not assigned.")
+			);
+		}
 	}
 
-	// HUD 클래스가 지정되지 않은 경우
-	if (!StealHUDClass)
-	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT("StealHUDClass is not assigned.")
-		);
-		return;
-	}
-
-	// HUD 생성
-	StealHUD = CreateWidget<UUserWidget>(
-		this,
-		StealHUDClass
-	);
+	// =====================================
+	// 점수 및 시간 HUD 생성
+	// =====================================
 
 	if (!IsValid(StealHUD))
 	{
-		return;
+		if (StealHUDClass)
+		{
+			StealHUD = CreateWidget<UYKStealHUDWidget>(
+				this,
+				StealHUDClass
+			);
+
+			if (IsValid(StealHUD))
+			{
+				StealHUD->AddToViewport();
+			}
+		}
+		else
+		{
+			UE_LOG(
+				LogTemp,
+				Warning,
+				TEXT("StealHUDClass is not assigned.")
+			);
+		}
 	}
 
-	// 화면에 표시
-	StealHUD->AddToViewport();
+// =====================================
+// 낮 페이즈 UI 생성
+// =====================================
+
+	if (!IsValid(DayPhaseWidget))
+	{
+		if (DayPhaseWidgetClass)
+		{
+			DayPhaseWidget = CreateWidget<UYKDayPhaseWidget>(
+				this,
+				DayPhaseWidgetClass
+			);
+
+			if (IsValid(DayPhaseWidget))
+			{
+				DayPhaseWidget->AddToViewport();
+
+				// 최초에는 숨김
+				DayPhaseWidget->SetVisibility(
+					ESlateVisibility::Collapsed
+				);
+			}
+		}
+		else
+		{
+			UE_LOG(
+				LogTemp,
+				Warning,
+				TEXT("DayPhaseWidgetClass is not assigned.")
+			);
+		}
+	}
 }
 void AYKPlayerController::YKApplyStatus(const FString& StatusName)
 {
@@ -731,6 +791,22 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 		FInputModeGameAndUI InputMode;
 		InputMode.SetHideCursorDuringCapture(false);
 		SetInputMode(InputMode);
+
+		// 낮 페이즈 UI 표시
+		if (IsValid(DayPhaseWidget))
+		{
+			DayPhaseWidget->SetVisibility(
+				ESlateVisibility::Visible
+			);
+		}
+
+		// 기존 점수 및 시간 HUD 숨김
+		if (IsValid(StealHUD))
+		{
+			StealHUD->SetVisibility(
+				ESlateVisibility::Collapsed
+			);
+		}
 	}
 	else
 	{
@@ -740,8 +816,66 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 		// 게임 입력 모드 복구
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
+
+		// 낮 페이즈 UI 숨김
+		if (IsValid(DayPhaseWidget))
+		{
+			DayPhaseWidget->SetVisibility(
+				ESlateVisibility::Collapsed
+			);
+		}
+
+		// 기존 점수 및 시간 HUD 표시
+		if (IsValid(StealHUD))
+		{
+			StealHUD->SetVisibility(
+				ESlateVisibility::Visible
+			);
+		}
 	}
 }
+
+void AYKPlayerController::CTS_SelectStrategy_Implementation(EYKStrategy NewStrategy)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	// 낮 페이즈 선택 시간인지 확인
+	if (!IsGameplayInputLocked())
+	{
+		return;
+	}
+
+	// 유효한 작전인지 확인
+	if (NewStrategy != EYKStrategy::Defense &&
+		NewStrategy != EYKStrategy::Attack &&
+		NewStrategy != EYKStrategy::Farming)
+	{
+		return;
+	}
+
+	// 플레이어 상태 가져오기
+	AYKPlayerState* YoinkPlayerState = GetPlayerState<AYKPlayerState>();
+
+	if (!IsValid(YoinkPlayerState))
+	{
+		return;
+	}
+
+	// 작전 저장
+	YoinkPlayerState->SetStrategy(NewStrategy);
+
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("[Strategy] %s selected strategy: %d"),
+		*YoinkPlayerState->GetPlayerName(),
+		static_cast<int32>(NewStrategy)
+	);
+}
+
 //누리 서버
 void AYKPlayerController::CTS_StartMatch_Implementation()
 {

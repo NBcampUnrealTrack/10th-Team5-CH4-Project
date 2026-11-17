@@ -10,6 +10,7 @@
 #include "Characters/YKPlayerCharacter.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
+#include "Core/Steal/YKStealGameState.h"
 
 // Sets default values
 AYKStealDepositPoint::AYKStealDepositPoint()
@@ -156,6 +157,18 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
         DepositTeamID,
         ItemValue
     );
+
+    // 개인 통계 기록
+    AYKStealGameState* StealGameState =
+        GetWorld()->GetGameState<AYKStealGameState>();
+
+    if (IsValid(StealGameState))
+    {
+        StealGameState->AddPlayerStolenValue(
+            Item->GetLastCarrierPlayerState(),
+            ItemValue
+        );
+    }
 }
 
 //void AYKStealDepositPoint::OnDepositOverlap(

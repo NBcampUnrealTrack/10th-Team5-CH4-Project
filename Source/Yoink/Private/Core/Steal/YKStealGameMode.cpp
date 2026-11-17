@@ -13,7 +13,7 @@ AYKStealGameMode::AYKStealGameMode()
 {
     GameStateClass = AYKStealGameState::StaticClass();
 
-    // Team0, Team1 점수 초기화
+    // Team0, Team1 � 珥湲고
     TeamScores.Init(0, 2);
 }
 
@@ -21,7 +21,7 @@ void AYKStealGameMode::StartPlay()
 {
     Super::StartPlay();
 
-    // 스폰 매니저 생성
+    // ㅽ 留ㅻ� 
     if (!ItemSpawnManagerClass)
     {
         UE_LOG(LogTemp, Error,
@@ -51,7 +51,7 @@ void AYKStealGameMode::StartPlay()
 
     SpawnItemsForPhase(EYKPhase::NotStarted);
 
-    // 기존 PhaseData 검증
+    // 湲곗〈 PhaseData 寃利
     if (!ValidatePhaseData())
     {
         return;
@@ -67,7 +67,7 @@ void AYKStealGameMode::SpawnItemsForPhase(EYKPhase Phase)
         return;
     }
 
-    // 레벨에 배치된 모든 SpawnVolume 탐색
+    // �踰⑥ 諛곗 紐⑤ SpawnVolume 
     int32 SpawnVolumeCount = 0;
 
     for (TActorIterator<AYKItemSpawnVolume> It(GetWorld()); It; ++It)
@@ -81,7 +81,7 @@ void AYKStealGameMode::SpawnItemsForPhase(EYKPhase Phase)
 
         SpawnVolumeCount++;
 
-        // Manager를 전달하고 초기 아이템 스폰
+        // Manager瑜 �ы怨 珥湲 댄 ㅽ
         SpawnVolume->SpawnInitialItems(ItemSpawnManager, Phase);
     }
 
@@ -94,7 +94,7 @@ void AYKStealGameMode::SpawnItemsForPhase(EYKPhase Phase)
 
 
 
-// 데이터 검증
+// 곗댄 寃利
 bool AYKStealGameMode::ValidatePhaseData() const
 {
     if (!PhaseData)
@@ -127,7 +127,7 @@ bool AYKStealGameMode::ValidatePhaseData() const
     return true;
 }
 
-// 단계 시작
+// ④ 
 void AYKStealGameMode::StartPhase(int32 PhaseIndex)
 {
 
@@ -150,29 +150,30 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
         return;
     }
 
-    // DataAsset에 설정된 페이즈 정지 여부에 따라 입력 잠금
+    // DataAsset ㅼ 댁 �吏 щ 곕 � 湲
     StealGameState->SetGameplayInputLocked(PhaseInfo.IsPhaseStop);
 
-    // 서버 기준 현재 시간
+    // 踰 湲곗  媛
     const float ServerTime =
         StealGameState->GetServerWorldTimeSeconds();
 
-    // 단계 종료 시간 계산
+    // ④ 醫猷 媛 怨
     const float EndServerTime =
         ServerTime + PhaseInfo.Duration;
 
-    // GameState에 단계 정보 전달
+    // GameState ④ �蹂 �
     StealGameState->SetPhaseState(
         PhaseInfo.Phase,
-        EndServerTime
+        EndServerTime,
+        PhaseInfo.Duration
     );
 
     SpawnItemsForPhase(PhaseInfo.Phase);
 
-    // 기존 타이머 제거
+    // 湲곗〈 대㉧ �嫄
     GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 
-    // 단계 종료 후 다음 단계 실행
+    // ④ 醫猷  ㅼ ④ ㅽ
     GetWorldTimerManager().SetTimer(
         PhaseTimerHandle,
         this,
@@ -189,16 +190,16 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
     );
 }
 
-// 다음 단계 전환
+// ㅼ ④ �
 void AYKStealGameMode::AdvancePhase()
 {
-    // 서버에서만 실행
+    // 踰留 ㅽ
     if (!HasAuthority())
     {
         return;
     }
 
-    // 현재 페이즈 정보 확인
+    //  댁 �蹂 
     if (!PhaseData ||
         !PhaseData->PhaseList.IsValidIndex(CurrentPhaseIndex))
     {
@@ -207,13 +208,44 @@ void AYKStealGameMode::AdvancePhase()
         return;
     }
 
-    // 현재 종료된 페이즈
+    //  醫猷 댁
     const EYKPhase FinishedPhase =
         PhaseData->PhaseList[CurrentPhaseIndex].Phase;
 
-    // 팀별 누적 점수
+    // 蹂 � �
     const int32 Team0Score = TeamScores[0];
     const int32 Team1Score = TeamScores[1];
+
+    // 점수를 GameState에 먼저 공개
+    PublishScores();
+
+    // 승리 팀 판정
+    EYKTeam WinnerTeam = EYKTeam::None;
+
+    if (Team0Score > Team1Score)
+    {
+        WinnerTeam = EYKTeam::Team0;
+    }
+    else if (Team1Score > Team0Score)
+    {
+        WinnerTeam = EYKTeam::Team1;
+    }
+
+    // GameState에 페이즈 결과 기록
+    AYKStealGameState* StealGameState =
+        GetGameState<AYKStealGameState>();
+
+    if (!StealGameState)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("StealGameState is missing."));
+        return;
+    }
+
+    StealGameState->RecordPhaseResult(
+        FinishedPhase,
+        WinnerTeam
+    );
 
     // 페이즈 정산 로그
     UE_LOG(LogTemp, Warning,
@@ -231,27 +263,14 @@ void AYKStealGameMode::AdvancePhase()
         TEXT("Team 1 Score: %d"),
         Team1Score);
 
-    // 승리 팀 판정
-    if (Team0Score > Team1Score)
-    {
-        UE_LOG(LogTemp, Warning,
-            TEXT("PHASE WINNER: TEAM 0"));
-    }
-    else if (Team1Score > Team0Score)
-    {
-        UE_LOG(LogTemp, Warning,
-            TEXT("PHASE WINNER: TEAM 1"));
-    }
-    else
-    {
-        UE_LOG(LogTemp, Warning,
-            TEXT("PHASE RESULT: DRAW"));
-    }
+    UE_LOG(LogTemp, Warning,
+        TEXT("Phase Winner: %d"),
+        static_cast<int32>(WinnerTeam));
 
     UE_LOG(LogTemp, Warning,
         TEXT("======================================"));
 
-    // 다음 페이즈 확인
+    // ㅼ 댁 
     const int32 NextPhaseIndex = CurrentPhaseIndex + 1;
 
     if (!PhaseData->PhaseList.IsValidIndex(NextPhaseIndex))
@@ -260,19 +279,19 @@ void AYKStealGameMode::AdvancePhase()
         return;
     }
 
-    // 다음 페이즈 시작
+    // ㅼ 댁 
     StartPhase(NextPhaseIndex);
 }
 
 void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
 {
-    // 서버에서만 점수 변경
+    // 踰留 � 蹂寃
     if (!HasAuthority())
     {
         return;
     }
     
-    // 0점은 무시
+    // 0� 臾댁
     if (Points == 0)
     {
         return;
@@ -280,28 +299,28 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
 
     const int32 TeamIndex = static_cast<int32>(Team);
 
-    // 유효한 팀인지 확인
+    // ⑦ 몄 
     if (!TeamScores.IsValidIndex(TeamIndex))
     {
         return;
     }
 
-    // 변경 전 점수
+    // 蹂寃 � �
     const int32 PreviousScore = TeamScores[TeamIndex];
 
-    // 변경 후 점수 계산
+    // 蹂寃  � 怨
     const int32 NewScore = FMath::Max(0, PreviousScore + Points);
 
-    // 실제 점수가 변경되지 않았다면 종료
+    // ㅼ �媛 蹂寃쎈吏 ㅻ㈃ 醫猷
     if (PreviousScore == NewScore)
     {
         return;
     }
 
-    // 점수 적용
+    // � �
     TeamScores[TeamIndex] = NewScore;
 
-    // 화면에 디버그 메시지 출력
+    // 硫댁 踰洹 硫吏 異�
     if (GEngine)
     {
         GEngine->AddOnScreenDebugMessage(
@@ -328,7 +347,7 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
 
 void AYKStealGameMode::PublishScores()
 {
-    // 서버에서만 실행
+    // 踰留 ㅽ
     if (!HasAuthority())
     {
         return;
@@ -343,7 +362,7 @@ void AYKStealGameMode::PublishScores()
         return;
     }
 
-    // 실제 점수를 공개 점수로 전달
+    // ㅼ �瑜 怨듦 �濡 �
     StealGameState->SetPublicScores(TeamScores);
 
     UE_LOG(
@@ -363,7 +382,7 @@ void AYKStealGameMode::FinishMatch()
         return;
     }
 
-    // 이미 경기가 종료되었다면 실행하지 않음
+    // 대� 寃쎄린媛 醫猷ㅻ㈃ ㅽ吏 
     if (bIsMatchFinished)
     {
         return;
@@ -379,7 +398,7 @@ void AYKStealGameMode::FinishMatch()
         return;
     }
 
-    // 최종 점수 공개
+    // 理醫 � 怨듦
     PublishScores();
 
     EYKMatchResult Result = EYKMatchResult::Undecided;
@@ -397,12 +416,13 @@ void AYKStealGameMode::FinishMatch()
         Result = EYKMatchResult::Draw;
     }
 
-    // 경기 결과 저장
+    // 寃쎄린 寃곌낵 �
     StealGameState->SetMatchResult(Result);
 
-    // 경기 종료 상태로 변경
+    // 寃쎄린 醫猷 濡 蹂寃
     StealGameState->SetPhaseState(
         EYKPhase::Finished,
+        0.0f,
         0.0f
     );
 
