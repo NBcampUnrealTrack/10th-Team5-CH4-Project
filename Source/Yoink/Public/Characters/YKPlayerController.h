@@ -56,6 +56,7 @@ private:
 	void StartSprint();
 	void StopSprint();
 	void StartJump();
+	void Dash();
 	void StopJump();
 	void Attack();
 	void Interact();
@@ -77,6 +78,10 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;
+
+	//키는 IMC_Player에서 정함
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TSoftObjectPtr<UInputAction> DashAction;
 
 	//미믹 설치 입력을 캐릭터의 서버 요청으로 넘김
 	void PlaceMimic();

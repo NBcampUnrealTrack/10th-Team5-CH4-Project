@@ -181,6 +181,7 @@ public:
 
 //DT_CharacterStats의 한 줄임. 행 이름은 캐릭터 종류임 (예: TuxedoCat)
 //기본값은 DT로 옮기기 전 코드 값과 같음. DT나 행이 없으면 이 값과 같은 코드 기본값을 그대로 씀
+//다른 DT처럼 표에서 칸마다 값이 보이게 평평하게 둠. Row Editor에서는 Category별로 접고 펼 수 있음
 USTRUCT(BlueprintType)
 struct FYKCharacterStatsRow : public FTableRowBase
 {
@@ -215,23 +216,23 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	float SprintStaminaCostPerSecond = 100.0f / 4.2f;
 
 	//벽에서 미끄러지는 최고 속도임. 단위는 cm/s임
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Movement", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0"))
 	float WallSlideSpeed = 140.0f;
 
 	//벽 점프 때 벽에서 밀려나는 속도임. 단위는 cm/s임
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Movement", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0"))
 	float WallJumpOutSpeed = 180.0f;
 
 	//벽 점프 때 위로 뜨는 속도를 점프 속도에 곱하는 배율임
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Movement", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0"))
 	float WallJumpUpSpeedMultiplier = 0.9f;
 
 	//매달린 채 옆으로 움직이는 속도임. 단위는 cm/s임
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Movement", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0"))
 	float LedgeShimmySpeed = 80.0f;
 
 	//매달린 곳에서 올라가는 데 걸리는 시간임. 단위는 초임
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall Movement", meta = (ClampMin = "0.01"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.01"))
 	float LedgeClimbDuration = 0.45f;
 
 	//최대 스태미나임
@@ -345,4 +346,44 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	//피격 깜빡임 마지막 밝기를 처음 밝기에 곱하는 비율임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Punch|Flash", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float PunchFlashEndAmountRatio = 0.1f;
+
+	//대시 중 수평 속도임. 단위는 cm/s임. 속도 × 시간이 대시 거리임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0"))
+	float DashSpeed = 1200.0f;
+
+	//대시가 이어지는 시간임. 단위는 초임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.01"))
+	float DashDuration = 0.25f;
+
+	//대시 한 번에 쓰는 스태미나를 최대 스태미나에 대한 비율로 정함. 이만큼 남아 있어야 대시할 수 있음
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DashStaminaCostRatio = 0.6f;
+
+	//대시 직후 스태미나 회복 속도 배율임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DashRecoveryMultiplier = 0.25f;
+
+	//대시 직후 회복이 느려지는 시간임. 단위는 초임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0"))
+	float DashRecoverySeconds = 3.0f;
+
+	//최대 개수(3개)를 들었을 때 대시 거리 배율임. 그보다 적게 들면 개수에 비례해 줄어듦. 0.5면 1개 83%, 2개 67%, 3개 50%
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DashCarryDistanceScale = 0.5f;
+
+	//이 개수 이상 들고 대시하면 마지막에 든 물건을 떨어뜨림
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "1"))
+	int32 DashDropItemCount = 2;
+
+	//박치기에 맞은 상대가 대시 방향으로 밀려나는 속도임. 단위는 cm/s임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0"))
+	float DashKnockbackSpeed = 900.0f;
+
+	//박치기에 맞은 상대가 위로 뜨는 속도임. 단위는 cm/s임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0"))
+	float DashKnockbackUpSpeed = 300.0f;
+
+	//밀려난 뒤 기절이 걸리기까지의 시간임. 기절하면 이동이 멈춰서 밀려나는 동안은 기다림. 단위는 초임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0"))
+	float DashStunDelay = 0.25f;
 };

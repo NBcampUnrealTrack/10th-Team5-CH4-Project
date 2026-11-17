@@ -160,6 +160,9 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 		TEXT("/Game/AYoink/Core/Data/DT_CharacterStats.DT_CharacterStats"));
 	CharacterStatsRow.DataTable = StatsTable.Object;
 	CharacterStatsRow.RowName = TEXT("TuxedoCat");
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DashClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_Dash.Anim_Vexa_Dash"));
+	DashAnimation = DashClip.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ReadyEffect(
 		TEXT("/Game/Marketplace/Vefects/Rainbow_Lens_Flare_VFX/VFX/Particles/VFX_Rainbow_Lens_Flare_Combo_01.VFX_Rainbow_Lens_Flare_Combo_01"));
 	PunchReadyEffect = ReadyEffect.Object;
@@ -629,6 +632,7 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	StopStunShake();
 	GetWorldTimerManager().ClearTimer(StunFadeTimer);
 	GetWorldTimerManager().ClearTimer(StunContactTimer);
+	GetWorldTimerManager().ClearTimer(DashStunTimer);
 	//들고 있던 아이템 정리는 운반 컴포넌트의 EndPlay에서 처리함
 	GetWorldTimerManager().ClearTimer(InteractRangeTimer);
 	ClearInteractCandidate();
@@ -640,6 +644,121 @@ void AYKPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	StatusEffectComponent->OnStatusChanged.RemoveDynamic(this, &AYKPlayerCharacter::HandleRangedAttackStatusChanged);
 	AHUD::OnHUDPostRender.Remove(InteractLogDrawHandle);
 	Super::EndPlay(EndPlayReason);
+}
+
+void AYKPlayerCharacter::RequestDash()
+{
+	//상태이상 중에는 이동이 꺼져 있어 이동 컴포넌트가 걸러 줌. 여기서는 입력만 기록함
+	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
+	{
+		Movement->RequestDash();
+	}
+}
+
+void AYKPlayerCharacter::HandleDashStarted()
+{
+	if (HasAuthority())
+	{
+		MC_PlayDashAnimation();
+	}
+	else if (IsLocallyControlled())
+	{
+		//예측으로 먼저 시작한 소유 클라이언트는 서버 신호를 기다리지 않고 바로 틂
+		PlayDashAnimation();
+	}
+}
+
+void AYKPlayerCharacter::MC_PlayDashAnimation_Implementation()
+{
+	//소유 클라이언트는 예측 때 이미 틀었음
+	if (GetNetMode() == NM_DedicatedServer || (IsLocallyControlled() && !HasAuthority()))
+	{
+		return;
+	}
+	PlayDashAnimation();
+}
+
+void AYKPlayerCharacter::PlayDashAnimation()
+{
+	if (!DashAnimation)
+	{
+		return;
+	}
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->PlaySlotAnimationAsDynamicMontage(DashAnimation, TEXT("FullBody"), 0.05f, 0.15f, 1.0f);
+	}
+}
+
+void AYKPlayerCharacter::CheckDashContact(const FVector& DashDirection)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	//캡슐끼리는 서로 막아서 닿기 직전에 멈추므로 조금 크게 검사함
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	TArray<FOverlapResult> Hits;
+	GetWorld()->OverlapMultiByObjectType(Hits, Capsule->GetComponentLocation(), Capsule->GetComponentQuat(),
+		FCollisionObjectQueryParams(ECC_Pawn), Capsule->GetCollisionShape(10.f),
+		FCollisionQueryParams(SCENE_QUERY_STAT(DashContact), false, this));
+	for (const FOverlapResult& Hit : Hits)
+	{
+		AYKPlayerCharacter* Target = Cast<AYKPlayerCharacter>(Hit.GetActor());
+		if (!Target || Target == this || Hit.GetComponent() != Target->GetCapsuleComponent())
+		{
+			continue;
+		}
+		//대시 방향 앞쪽에 있는 상대만 박치기로 봄
+		const FVector ToTarget = (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		if (FVector::DotProduct(ToTarget, DashDirection) < 0.3f)
+		{
+			continue;
+		}
+
+		//부딪히면 무적이든 아니든 내 대시는 거기서 멈춤
+		if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
+		{
+			Movement->StopDash();
+		}
+		if (Target->IsHitInvincible() || Target->StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
+		{
+			UE_LOG(LogTemp, Log, TEXT("[Dash] %s bumped %s but no effect (Invincible=%d Status=%d)"),
+				*GetName(), *Target->GetName(), Target->IsHitInvincible(), static_cast<int32>(Target->StatusEffectComponent->GetCurrentStatus()));
+			return;
+		}
+		UE_LOG(LogTemp, Log, TEXT("[Dash] %s hit %s"), *GetName(), *Target->GetName());
+
+		//같은 팀도 맞음. 팀원 아이템을 떨어뜨릴지는 주먹과 같은 설정을 씀
+		const AYKPlayerState* MyState = GetPlayerState<AYKPlayerState>();
+		const AYKPlayerState* TargetState = Target->GetPlayerState<AYKPlayerState>();
+		const bool bTeammate = MyState && TargetState && MyState->GetTeamId() != EYKTeam::None && MyState->GetTeamId() == TargetState->GetTeamId();
+		if (!bTeammate || bPunchDropsTeammateItem)
+		{
+			Target->CarryComponent->ReleaseLastCarriedItem(EYKItemReleaseReason::Ragdoll);
+		}
+
+		//기절하면 이동이 꺼져 밀려나지 않으므로, 먼저 밀어내고 잠시 뒤 기절을 검
+		Target->LaunchCharacter(DashDirection * CharacterStats.DashKnockbackSpeed + FVector::UpVector * CharacterStats.DashKnockbackUpSpeed, true, true);
+		Target->StartHitInvincibility();
+		Target->MC_PlayPunchHitEffect((GetActorLocation() + Target->GetActorLocation()) * 0.5f, (-DashDirection).Rotation());
+		if (Target->PunchHitAnimation)
+		{
+			Target->MC_PlayCombatAnimation(Target->PunchHitAnimation, 0.75f);
+		}
+		Target->GetWorldTimerManager().SetTimer(Target->DashStunTimer, Target, &AYKPlayerCharacter::ApplyDashStun,
+			FMath::Max(0.01f, CharacterStats.DashStunDelay), false);
+		return;
+	}
+}
+
+void AYKPlayerCharacter::ApplyDashStun()
+{
+	if (HasAuthority() && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
+	{
+		StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+	}
 }
 
 void AYKPlayerCharacter::RequestAttack()

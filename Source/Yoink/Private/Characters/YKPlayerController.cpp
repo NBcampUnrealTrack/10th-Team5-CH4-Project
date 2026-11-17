@@ -91,6 +91,7 @@ AYKPlayerController::AYKPlayerController()
 		AttackAction = AttackActionAsset.Object;
 	}
 	InteractAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Interact.IA_Interact"));
+	DashAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Dash.IA_Dash"));
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	DebugRagdollAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_DebugRagdoll.IA_DebugRagdoll"));
 #endif
@@ -246,6 +247,14 @@ void AYKPlayerController::SetupInputComponent()
 		UE_LOG(LogTemp, Warning, TEXT("[DebugRagdoll] Missing IA_DebugRagdoll."));
 	}
 #endif
+	if (UInputAction* Action = DashAction.LoadSynchronous())
+	{
+		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::Dash);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Dash] Missing IA_Dash."));
+	}
 	if (UInputAction* Action = InteractAction.LoadSynchronous())
 	{
 		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::Interact);
@@ -370,6 +379,18 @@ void AYKPlayerController::StopSprint()
 	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
 	{
 		PlayerCharacter->SetSprintRequested(false);
+	}
+}
+
+void AYKPlayerController::Dash()
+{
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
+	{
+		PlayerCharacter->RequestDash();
 	}
 }
 

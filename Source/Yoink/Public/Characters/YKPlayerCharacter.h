@@ -66,6 +66,15 @@ public:
 	//소유 플레이어의 공격 입력을 서버로 전달함
 	void RequestAttack();
 
+	//소유 플레이어의 대시 입력을 이동 예측에 기록함
+	void RequestDash();
+
+	//대시가 실제로 시작될 때 이동 컴포넌트가 부름. 서버는 다른 화면에, 소유 클라이언트는 자기 화면에 모션을 틂
+	void HandleDashStarted();
+
+	//서버 전용. 대시 중 매 틱 앞에 닿은 플레이어가 있으면 박치기를 검
+	void CheckDashContact(const FVector& DashDirection);
+
 	//서버 전용. 맞은 뒤 무적 시간 안이면 참임. 공격하는 쪽은 효과를 걸기 전에 이걸 확인함
 	bool IsHitInvincible() const;
 
@@ -346,6 +355,18 @@ private:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayPunchHitEffect(FVector_NetQuantize Location, FRotator FacingRotation);
+
+	//대시 모션임. 전신 슬롯에서 틂
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Dash")
+	TObjectPtr<UAnimSequence> DashAnimation;
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MC_PlayDashAnimation();
+	void PlayDashAnimation();
+
+	//박치기로 밀려난 뒤 기절을 거는 타이머임
+	FTimerHandle DashStunTimer;
+	void ApplyDashStun();
 
 	//이번 주먹에 이미 맞힌 대상임. 캡슐과 메시가 따로 겹쳐도 한 번만 맞힘
 	TSet<TWeakObjectPtr<AActor>> PunchHitActors;

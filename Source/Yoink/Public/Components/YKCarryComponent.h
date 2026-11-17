@@ -72,6 +72,9 @@ public:
 	//든 순서대로 모든 운반 아이템을 돌려줌. 0번이 머리, 1번이 왼쪽, 2번이 오른쪽 칸임
 	const TArray<TObjectPtr<AYKBaseItem>>& GetCarriedItems() const { return CarriedItems; }
 
+	//한 번에 들 수 있는 최대 개수임. 운반 소켓 수와 같음
+	int32 GetMaxCarryCount() const { return CarrySocketNames.Num(); }
+
 	bool IsCarrying() const;
 	float GetGroundSpeedMultiplier() const;
 	bool AllowsWallJump() const;

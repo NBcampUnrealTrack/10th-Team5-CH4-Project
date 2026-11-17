@@ -1,5 +1,6 @@
 #include "Components/YKCharacterMovementComponent.h"
 
+#include "Characters/YKPlayerCharacter.h"
 #include "Components/YKCarryComponent.h"
 #include "Components/YKStaminaComponent.h"
 #include "Core/YKDataTables.h"
@@ -28,13 +29,17 @@ public:
 		bSavedLedgeRelease = false;
 		bSavedClimbing = false;
 		bSavedTurning = false;
+		bSavedWantsToDash = false;
+		SavedDashTimeRemaining = 0.0f;
+		SavedDashDirection = FVector::ZeroVector;
 		SavedSupport.Reset();
 	}
 
 	virtual uint8 GetCompressedFlags() const override
 	{
 		return FSavedMove_Character::GetCompressedFlags() | (bSavedWantsToSprint ? FLAG_Custom_0 : 0)
-			| (bSavedWallJump ? FLAG_Custom_1 : 0) | (bSavedLedgeRelease ? FLAG_Custom_2 : 0);
+			| (bSavedWallJump ? FLAG_Custom_1 : 0) | (bSavedLedgeRelease ? FLAG_Custom_2 : 0)
+			| (bSavedWantsToDash ? FLAG_Custom_3 : 0);
 	}
 
 	virtual bool CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const override
@@ -45,6 +50,8 @@ public:
 			&& !bSavedTurning && !OtherMove->bSavedTurning
 			&& !bSavedClimbing && !OtherMove->bSavedClimbing
 			&& !bSavedWallJump && !OtherMove->bSavedWallJump
+			&& !bSavedWantsToDash && !OtherMove->bSavedWantsToDash
+			&& SavedDashTimeRemaining <= 0.0f && OtherMove->SavedDashTimeRemaining <= 0.0f
 			&& bSavedWantsToSprint == OtherMove->bSavedWantsToSprint
 			&& FSavedMove_Character::CanCombineWith(NewMove, InCharacter, MaxDelta);
 	}
@@ -56,6 +63,9 @@ public:
 		bSavedWantsToSprint = Movement->IsSprintRequested();
 		bSavedWallJump = Movement->bWallJumpRequested;
 		bSavedLedgeRelease = Movement->bWantsLedgeRelease;
+		bSavedWantsToDash = Movement->bWantsToDash;
+		SavedDashTimeRemaining = Movement->DashTimeRemaining;
+		SavedDashDirection = Movement->DashDirection;
 		bSavedClimbing = Movement->IsLedgeClimbing();
 		bSavedTurning = Movement->MovementMode == MOVE_Custom && Movement->CustomMovementMode == UYKCharacterMovementComponent::LedgeCornerMode;
 		if (bSavedTurning)
@@ -79,6 +89,10 @@ public:
 		Movement->SetSprintRequested(bSavedWantsToSprint);
 		Movement->bWallJumpRequested = bSavedWallJump;
 		Movement->bWantsLedgeRelease = bSavedLedgeRelease;
+		//재실행할 때 이 이동이 시작된 시점의 대시 진행 상태로 되돌림
+		Movement->bWantsToDash = bSavedWantsToDash;
+		Movement->DashTimeRemaining = SavedDashTimeRemaining;
+		Movement->DashDirection = SavedDashDirection;
 		//서버 보정 뒤에도 해당 이동이 시작된 시점의 등반 경로와 진행 시간을 사용함
 		if (bSavedTurning && Movement->MovementMode == MOVE_Custom && Movement->CustomMovementMode == UYKCharacterMovementComponent::LedgeCornerMode)
 		{
@@ -100,6 +114,9 @@ private:
 	bool bSavedLedgeRelease = false;
 	bool bSavedClimbing = false;
 	bool bSavedTurning = false;
+	bool bSavedWantsToDash = false;
+	float SavedDashTimeRemaining = 0.0f;
+	FVector SavedDashDirection = FVector::ZeroVector;
 	float SavedCornerElapsed = 0.0f;
 	float SavedCornerTravel = 0.0f;
 	FVector SavedStart = FVector::ZeroVector;
@@ -184,6 +201,13 @@ void UYKCharacterMovementComponent::ApplyCharacterStats(const FYKCharacterStatsR
 	WallJumpUpSpeedMultiplier = Stats.WallJumpUpSpeedMultiplier;
 	LedgeShimmySpeed = Stats.LedgeShimmySpeed;
 	LedgeClimbDuration = Stats.LedgeClimbDuration;
+	DashSpeed = Stats.DashSpeed;
+	DashDuration = Stats.DashDuration;
+	DashStaminaCostRatio = Stats.DashStaminaCostRatio;
+	DashRecoveryMultiplier = Stats.DashRecoveryMultiplier;
+	DashRecoverySeconds = Stats.DashRecoverySeconds;
+	DashCarryDistanceScale = Stats.DashCarryDistanceScale;
+	DashDropItemCount = Stats.DashDropItemCount;
 }
 
 UYKCharacterMovementComponent::UYKCharacterMovementComponent()
@@ -310,8 +334,125 @@ void UYKCharacterMovementComponent::RequestWallJump()
 	bWallJumpRequested = IsFalling() || IsLedgeHanging();
 }
 
+void UYKCharacterMovementComponent::RequestDash()
+{
+	bWantsToDash = true;
+}
+
+void UYKCharacterMovementComponent::StopDash()
+{
+	if (!IsDashing())
+	{
+		return;
+	}
+	DashTimeRemaining = 0.0f;
+	Velocity.X = 0.0;
+	Velocity.Y = 0.0;
+}
+
+bool UYKCharacterMovementComponent::TryStartDash()
+{
+	//땅과 공중에서만 대시함. 매달리기·오르기(커스텀 이동)와 상태이상(이동 꺼짐) 중에는 안 됨
+	if (IsDashing() || !UpdatedComponent || !CharacterOwner || !(IsMovingOnGround() || IsFalling()) || !StaminaComponent)
+	{
+		return false;
+	}
+
+	//클라이언트가 지난 이동을 다시 실행할 때는 이미 서버가 스태미나를 깎은 뒤라, 처음 실행 때 통과한 대시를 그대로 다시 함
+	const bool bReplaying = CharacterOwner->bClientUpdating;
+	const float Cost = StaminaComponent->GetMaxStamina() * DashStaminaCostRatio;
+	if (!bReplaying && StaminaComponent->GetCurrentStamina() < Cost)
+	{
+		return false;
+	}
+
+	//입력 방향으로, 입력이 없으면 바라보는 방향으로 나감
+	const FVector InputDirection = Acceleration.GetSafeNormal2D();
+	DashDirection = InputDirection.IsNearlyZero() ? UpdatedComponent->GetForwardVector().GetSafeNormal2D() : InputDirection;
+	const int32 CarriedCount = CarryComponent ? CarryComponent->GetCarriedItems().Num() : 0;
+	//든 개수에 비례해 거리를 줄임. 최대 개수를 들면 DashCarryDistanceScale 배가 됨
+	const int32 MaxCarryCount = CarryComponent ? FMath::Max(1, CarryComponent->GetMaxCarryCount()) : 1;
+	const float CarryRatio = FMath::Clamp(static_cast<float>(CarriedCount) / MaxCarryCount, 0.0f, 1.0f);
+	DashTimeRemaining = DashDuration * FMath::Lerp(1.0f, DashCarryDistanceScale, CarryRatio);
+	if (DashTimeRemaining <= 0.0f)
+	{
+		return false;
+	}
+
+	if (CharacterOwner->HasAuthority())
+	{
+		StaminaComponent->TryConsumeStamina(Cost);
+		StaminaComponent->ApplyTimedRecoveryMultiplier(DashRecoveryMultiplier, DashRecoverySeconds);
+		if (CarryComponent && CarriedCount >= DashDropItemCount)
+		{
+			//바닥이 없어도 떨어뜨려야 해서 쓰러질 때처럼 물리로 놓음
+			CarryComponent->ReleaseLastCarriedItem(EYKItemReleaseReason::Ragdoll);
+		}
+	}
+	if (!bReplaying)
+	{
+		if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(CharacterOwner))
+		{
+			PlayerCharacter->HandleDashStarted();
+		}
+	}
+	return true;
+}
+
+void UYKCharacterMovementComponent::UpdateDash(float DeltaSeconds)
+{
+	if (bWantsToDash)
+	{
+		bWantsToDash = false;
+		TryStartDash();
+	}
+	if (!IsDashing())
+	{
+		return;
+	}
+
+	//기절(이동 꺼짐)이나 매달리기로 바뀌면 대시를 끝냄
+	if (!(IsMovingOnGround() || IsFalling()))
+	{
+		DashTimeRemaining = 0.0f;
+		return;
+	}
+
+	//박치기 판정은 서버에서 이동 한 번마다 함. 서버는 클라이언트가 보낸 이동을 한 틱에 몰아서 처리해서,
+	//틱마다 한 번 검사하면 부딪힌 순간을 놓침
+	if (CharacterOwner && CharacterOwner->HasAuthority())
+	{
+		if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(CharacterOwner))
+		{
+			PlayerCharacter->CheckDashContact(DashDirection);
+		}
+		if (!IsDashing())
+		{
+			return;
+		}
+	}
+
+	DashTimeRemaining = FMath::Max(0.0f, DashTimeRemaining - DeltaSeconds);
+	if (IsDashing())
+	{
+		//입력과 상관없이 정한 방향으로 같은 속도를 유지함. 공중에서는 높이를 유지함
+		Acceleration = DashDirection * GetMaxAcceleration();
+		Velocity = DashDirection * DashSpeed;
+	}
+	else
+	{
+		//끝나는 순간 평소 최고 속도로 줄여 미끄러지듯 멀리 가지 않게 함
+		Velocity = DashDirection * FMath::Min(DashSpeed, GetMaxSpeed());
+	}
+}
+
 FVector UYKCharacterMovementComponent::NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const
 {
+	//공중 대시 중에는 중력·공기 저항 없이 수평으로만 나감
+	if (IsDashing())
+	{
+		return DashDirection * DashSpeed;
+	}
 	FVector Result = Super::NewFallVelocity(InitialVelocity, Gravity, DeltaTime);
 	if (IsFalling() && bTouchingInputWall)
 	{
@@ -343,6 +484,7 @@ void UYKCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float Del
 {
 	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
 	UpdateWallAndLedgeMovement();
+	UpdateDash(DeltaSeconds);
 	UpdateSprintState();
 }
 
@@ -515,6 +657,10 @@ void UYKCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 float UYKCharacterMovementComponent::GetMaxSpeed() const
 {
 	const float BaseSpeed = Super::GetMaxSpeed();
+	if (IsDashing())
+	{
+		return DashSpeed;
+	}
 	if (!IsMovingOnGround())
 	{
 		return BaseSpeed;
@@ -579,6 +725,7 @@ void UYKCharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 	bWantsToSprint = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
 	bWallJumpRequested = (Flags & FSavedMove_Character::FLAG_Custom_1) != 0;
 	bWantsLedgeRelease = (Flags & FSavedMove_Character::FLAG_Custom_2) != 0;
+	bWantsToDash = (Flags & FSavedMove_Character::FLAG_Custom_3) != 0;
 }
 
 FNetworkPredictionData_Client* UYKCharacterMovementComponent::GetPredictionData_Client() const
@@ -598,11 +745,13 @@ bool UYKCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 	const bool bPendingWallJump = bWallJumpRequested;
 	const bool bCurrentLedgeRelease = bWantsLedgeRelease;
 	const bool bCurrentRequiresRelease = bSprintRequiresRelease;
+	const bool bPendingDash = bWantsToDash;
 	const bool bReplayedMoves = Super::ClientUpdatePositionAfterServerUpdate();
 	bWantsToSprint = bCurrentSprintRequest;
 	bWallJumpRequested = bPendingWallJump;
 	bWantsLedgeRelease = bCurrentLedgeRelease;
 	bSprintRequiresRelease = bCurrentRequiresRelease;
+	bWantsToDash = bPendingDash;
 	return bReplayedMoves;
 }
 

@@ -36,6 +36,13 @@ public:
 	void SetSprintRequested(bool bRequested);
 	bool IsSprintRequested() const;
 	void RequestWallJump();
+
+	//다음 이동에서 대시를 시도함. 조건(스태미나, 이동 모드)은 이동 처리에서 서버·클라이언트가 같게 판정함
+	void RequestDash();
+	bool IsDashing() const { return DashTimeRemaining > 0.0f; }
+	FVector GetDashDirection() const { return DashDirection; }
+	//서버 전용. 박치기로 부딪혔을 때 대시를 끝냄
+	void StopDash();
 	void UpdateLedgeInput(const FVector2D& Axes, const FVector& CameraForward, const FVector& CameraRight);
 
 	UFUNCTION(BlueprintPure, Category = "Wall Movement")
@@ -65,6 +72,8 @@ private:
 	void LogLedgeGrab(const FLedgeMove& Move);
 	void LogLedgeRelease(const FLedgeMove& Move, const TCHAR* ReleaseReason) const;
 	void UpdateSprintState();
+	void UpdateDash(float DeltaSeconds);
+	bool TryStartDash();
 
 	// 이동 속도 버프가 종료되면 배율을 원래대로 복구함
 	void EndMoveSpeedBuff();
@@ -168,6 +177,26 @@ private:
 
 	//이동 입력과 함께 서버에 전달할 의도이며 허용 결과와 구분함
 	bool bWantsToSprint = false;
+
+	//대시 요청은 한 번만 쓰고 지움. 남은 시간과 방향은 이동 기록에 같이 저장해 재실행 때 같은 대시를 이어감
+	bool bWantsToDash = false;
+	float DashTimeRemaining = 0.0f;
+	FVector DashDirection = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashSpeed = 1200.0f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashDuration = 0.25f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashStaminaCostRatio = 0.6f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashRecoveryMultiplier = 0.25f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashRecoverySeconds = 3.0f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	float DashCarryDistanceScale = 0.5f;
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
+	int32 DashDropItemCount = 2;
 
 	UPROPERTY(VisibleInstanceOnly, Replicated, Category = "Sprint")
 	bool bIsSprinting = false;
