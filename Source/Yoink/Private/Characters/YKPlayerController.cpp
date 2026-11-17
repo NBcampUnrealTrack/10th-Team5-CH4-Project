@@ -21,6 +21,7 @@
 //HUD희중
 #include "Blueprint/UserWidget.h"
 #include "Core/Steal/YKStealGameState.h"
+#include "UI/Steal/YKStealHUDWidget.h"
 
 namespace
 {
@@ -527,36 +528,61 @@ void AYKPlayerController::CreateStealHUD()
 		return;
 	}
 
-	// 중복 생성 방지
-	if (IsValid(StealHUD))
+	// =====================================
+	// 아이템 HUD 생성
+	// =====================================
+
+	if (!IsValid(StealItemHUD))
 	{
-		return;
+		if (StealItemHUDClass)
+		{
+			StealItemHUD = CreateWidget<UUserWidget>(
+				this,
+				StealItemHUDClass
+			);
+
+			if (IsValid(StealItemHUD))
+			{
+				StealItemHUD->AddToViewport();
+			}
+		}
+		else
+		{
+			UE_LOG(
+				LogTemp,
+				Warning,
+				TEXT("StealItemHUDClass is not assigned.")
+			);
+		}
 	}
 
-	// HUD 클래스가 지정되지 않은 경우
-	if (!StealHUDClass)
-	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT("StealHUDClass is not assigned.")
-		);
-		return;
-	}
-
-	// HUD 생성
-	StealHUD = CreateWidget<UUserWidget>(
-		this,
-		StealHUDClass
-	);
+	// =====================================
+	// 점수 및 시간 HUD 생성
+	// =====================================
 
 	if (!IsValid(StealHUD))
 	{
-		return;
-	}
+		if (StealHUDClass)
+		{
+			StealHUD = CreateWidget<UYKStealHUDWidget>(
+				this,
+				StealHUDClass
+			);
 
-	// 화면에 표시
-	StealHUD->AddToViewport();
+			if (IsValid(StealHUD))
+			{
+				StealHUD->AddToViewport();
+			}
+		}
+		else
+		{
+			UE_LOG(
+				LogTemp,
+				Warning,
+				TEXT("StealHUDClass is not assigned.")
+			);
+		}
+	}
 }
 
 //페이즈입력잠금 희중
