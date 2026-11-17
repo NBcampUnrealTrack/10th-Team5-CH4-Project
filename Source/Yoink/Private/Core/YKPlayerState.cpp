@@ -11,9 +11,21 @@ void AYKPlayerState::AssignTeam(EYKTeam NewTeamId)
     TeamId = NewTeamId;
 }
 
+void AYKPlayerState::ChangeReady(bool bNewReady)
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    bIsReady = bNewReady;
+}
+
 void AYKPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
+    DOREPLIFETIME(AYKPlayerState, bIsReady);
+    
     DOREPLIFETIME(AYKPlayerState, TeamId);
 }

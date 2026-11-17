@@ -1,6 +1,7 @@
 #include "Item/Steal/YKMimicItem.h"
 
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/YKCarryComponent.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "Core/YKPlayerState.h"
@@ -71,6 +72,9 @@ AYKMimicItem* AYKMimicItem::TryPlace(TSubclassOf<AYKMimicItem> MimicClass, AChar
 	AYKMimicItem* Mimic = World->SpawnActor<AYKMimicItem>(MimicClass, SpawnTransform, SpawnParams);
 	if (Mimic)
 	{
+		//피벗 대신 메시 밑면을 바닥에 맞춰 묻히거나 뜨지 않게 함
+		Mimic->AddActorWorldOffset(FVector(0.0f, 0.0f, FloorHit.ImpactPoint.Z - Mimic->ItemMesh->Bounds.GetBox().Min.Z),
+			false, nullptr, ETeleportType::TeleportPhysics);
 		Mimic->OwnerTeamId = TeamId;
 		Mimic->HomeDepositPoint = HomeDeposit;
 	}

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Core/YKDataTables.h"
+#include "Components/WidgetComponent.h"
 #include "YKBaseItem.generated.h"
 
 class USphereComponent;
@@ -74,6 +75,10 @@ public:
     // 아이템 외곽선 활성화/비활성화
     UFUNCTION(BlueprintCallable, Category = "Item|Outline")
     void SetOutlineEnabled(bool bEnabled);
+
+    //아이템 획득 위젯추가
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item|UI")
+    TObjectPtr<UWidgetComponent> PickupProgressWidget;
 
 protected:
 	// Called when the game starts or when spawned

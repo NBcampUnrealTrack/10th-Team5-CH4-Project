@@ -8,6 +8,22 @@ AYKAICharacter::AYKAICharacter()
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 }
 
+void AYKAICharacter::SetLookingAround(bool bNewLookingAround)
+{
+	if (bLookingAround == bNewLookingAround)
+	{
+		return;
+	}
+
+	bLookingAround = bNewLookingAround;
+	//서버는 RepNotify가 자동으로 불리지 않아서 직접 알림
+	OnRep_LookingAround();
+}
+
+void AYKAICharacter::OnRep_LookingAround()
+{
+}
+
 void AYKAICharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);

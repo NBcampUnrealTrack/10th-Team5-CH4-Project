@@ -23,6 +23,10 @@ public:
     // 단계 진행 시간 (초)
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Phase")
     float Duration;
+
+    // 단계 멈추는지 여부
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Phase")
+    bool IsPhaseStop;
 };
 
 
