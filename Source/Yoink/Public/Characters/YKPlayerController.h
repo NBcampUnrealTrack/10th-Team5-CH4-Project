@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "Core/YKDataTables.h"
 #include "YKPlayerController.generated.h"
 
 class UInputAction;
@@ -52,6 +53,7 @@ private:
 	void StartSprint();
 	void StopSprint();
 	void StartJump();
+	void Dash();
 	void StopJump();
 	void Attack();
 	void Interact();
@@ -59,7 +61,7 @@ private:
 	void InteractHoldStarted();
 
 	//이 시간보다 짧게 누르면 내려놓기, 길게 누르면 줍기나 먹기로 봄. 단위는 초
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Input", meta = (ClampMin = "0.05"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Input", meta = (ClampMin = "0.05"))
 	float InteractTapSeconds = 0.3f;
 
 	FTimerHandle InteractHoldTimer;
@@ -74,11 +76,22 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TSoftObjectPtr<UInputAction> InteractAction;
 
+	//키는 IMC_Player에서 정함
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TSoftObjectPtr<UInputAction> DashAction;
+
 	//미믹 설치 입력을 캐릭터의 서버 요청으로 넘김
 	void PlaceMimic();
 
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugRagdoll();
+
+	//[테스트] 콘솔에서 YKApplyStatus Frozen 처럼 입력하면 앞에 있는 가장 가까운 플레이어(없으면 나)에게 상태이상을 검
+	UFUNCTION(Exec)
+	void YKApplyStatus(const FString& StatusName);
+
+	UFUNCTION(Server, Reliable)
+	void CTS_DebugApplyStatus(EYKStatusEffect Status, bool bSimulateStunGun);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Debug")
 	TSoftObjectPtr<UInputAction> DebugRagdollAction;

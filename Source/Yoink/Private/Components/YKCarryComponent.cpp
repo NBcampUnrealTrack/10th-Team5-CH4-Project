@@ -13,6 +13,9 @@
 #include "Item/UseAble/YKDrinkItem.h"
 #include "Item/UseAble/YKSnackItem.h"
 #include "Characters/YKPlayerCharacter.h"
+#include "Core/YKDataTables.h"
+#include "Core/YKPlayerState.h"
+#include "GameFramework/PlayerState.h"
 #include "Item/YKBaseWeapon.h"
 #include "Item/YKRangedWeapon.h"
 #include "Net/UnrealNetwork.h"
@@ -161,6 +164,16 @@ namespace
 	}
 }
 
+void UYKCarryComponent::ApplyCharacterStats(const FYKCharacterStatsRow& Stats)
+{
+	CarrySpeedLossPerWeight = Stats.CarrySpeedLossPerWeight;
+	CarryMinSpeedMultiplier = Stats.CarryMinSpeedMultiplier;
+	UseSeconds = Stats.UseSeconds;
+	WeaponPickupSeconds = Stats.WeaponPickupSeconds;
+	EnemyDepositPickupSeconds = Stats.EnemyDepositPickupSeconds;
+	CoopPickupExponent = Stats.CoopPickupExponent;
+}
+
 UYKCarryComponent::UYKCarryComponent()
 {
 	//운반 상태는 입력과 이벤트로만 바뀌므로 매 프레임 갱신하지 않음
@@ -229,13 +242,16 @@ bool UYKCarryComponent::IsCarrying() const
 
 float UYKCarryComponent::GetGroundSpeedMultiplier() const
 {
-	//무기는 속도를 줄이지 않고, 일반 아이템은 든 개수에 맞는 배율을 씀
-	const AYKBaseItem* Item = GetCarriedItem();
-	if (!IsValid(Item) || Item->IsA<AYKBaseWeapon>() || CarrySpeedMultipliers.IsEmpty())
+	//무기는 속도를 줄이지 않고, 일반 아이템은 든 무게 합계에 비례해 느려짐. 무게 0인 과자·음료는 감속 없음
+	int32 TotalWeight = 0;
+	for (const AYKBaseItem* Item : CarriedItems)
 	{
-		return 1.0f;
+		if (IsValid(Item) && !Item->IsA<AYKBaseWeapon>())
+		{
+			TotalWeight += FMath::Max(0, Item->ItemWeight);
+		}
 	}
-	return CarrySpeedMultipliers[FMath::Min(CarriedItems.Num(), CarrySpeedMultipliers.Num()) - 1];
+	return FMath::Max(CarryMinSpeedMultiplier, 1.0f - TotalWeight * CarrySpeedLossPerWeight);
 }
 
 bool UYKCarryComponent::AllowsWallJump() const
@@ -391,12 +407,52 @@ void UYKCarryComponent::BeginPickup(AYKBaseItem* Item, float HeldSeconds)
 	PickupProgress.StartTime = GetServerTime() - HeldSeconds;
 	PickupProgress.Duration = Seconds;
 	PickupProgress.bUse = false;
+	PickupBaseSeconds = Seconds;
+	PickupJoinTime = GetServerTime() - HeldSeconds;
 	// 줍기 진행률 UI 표시
 	UpdatePickupWidget();
-
-	// 줍기 유효성 검사
-	UpdatePickup();
 	GetWorld()->GetTimerManager().SetTimer(PickupTimer, this, &UYKCarryComponent::UpdatePickup, 0.05f, true);
+	//이미 팀원이 줍는 중이면 바로 그 진행을 따라가게 함
+	UpdatePickup();
+}
+
+bool UYKCarryComponent::IsCoopPickupValid() const
+{
+	const ACharacter* Character = GetOwnerCharacter();
+	AYKBaseItem* Item = PickupProgress.Item;
+	return !PickupProgress.bUse && Character && IsPickupEligible(Item) && IsValid(Item->InteractionCollision)
+		&& Item->InteractionCollision->IsOverlappingComponent(Character->GetCapsuleComponent()) && CanCarry(Item);
+}
+
+void UYKCarryComponent::GetCoopPickupGroup(TArray<UYKCarryComponent*>& OutGroup) const
+{
+	OutGroup.Reset();
+	OutGroup.Add(const_cast<UYKCarryComponent*>(this));
+	const ACharacter* Character = GetOwnerCharacter();
+	const AYKPlayerState* MyState = Character ? Character->GetPlayerState<AYKPlayerState>() : nullptr;
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	//팀이 없으면 혼자 주움. 상대 팀은 서로 돕지 않고 각자 진행해서 먼저 끝낸 쪽이 가져감
+	if (!MyState || MyState->GetTeamId() == EYKTeam::None || !GameState)
+	{
+		return;
+	}
+	for (APlayerState* OtherState : GameState->PlayerArray)
+	{
+		const AYKPlayerState* OtherYKState = Cast<AYKPlayerState>(OtherState);
+		const APawn* OtherPawn = OtherState ? OtherState->GetPawn() : nullptr;
+		UYKCarryComponent* Other = OtherPawn ? OtherPawn->FindComponentByClass<UYKCarryComponent>() : nullptr;
+		if (!Other || Other == this || !OtherYKState || OtherYKState->GetTeamId() != MyState->GetTeamId()
+			|| Other->PickupProgress.Item != PickupProgress.Item || !Other->IsCoopPickupValid())
+		{
+			continue;
+		}
+		OutGroup.Add(Other);
+	}
+	//먼저 누른 사람이 앞장섬. 같은 시각이면 순서를 고정하려고 주소로 정함
+	OutGroup.Sort([](const UYKCarryComponent& A, const UYKCarryComponent& B)
+	{
+		return A.PickupJoinTime != B.PickupJoinTime ? A.PickupJoinTime < B.PickupJoinTime : &A < &B;
+	});
 }
 
 void UYKCarryComponent::BeginUse(AYKBaseItem* Item, float HeldSeconds)
@@ -535,16 +591,36 @@ void UYKCarryComponent::UpdatePickupWidget()
 void UYKCarryComponent::UpdatePickup()
 {
 	//먹는 중에는 아이템을 계속 들고 있어야 함. 줍는 중에는 움직여도 되지만 상호작용 영역을 벗어나거나 다른 사람이 먼저 들면 취소함
-	const ACharacter* Character = GetOwnerCharacter();
 	AYKBaseItem* Item = PickupProgress.Item;
-	const bool bValid = PickupProgress.bUse
-		? CarriedItems.Contains(Item)
-		: Character && IsPickupEligible(Item) && IsValid(Item->InteractionCollision)
-			&& Item->InteractionCollision->IsOverlappingComponent(Character->GetCapsuleComponent()) && CanCarry(Item);
+	const bool bValid = PickupProgress.bUse ? CarriedItems.Contains(Item) : IsCoopPickupValid();
 	if (!bValid)
 	{
 		FinishPickup(false);
 		return;
+	}
+
+	if (!PickupProgress.bUse)
+	{
+		//[같이 훔치기] 같은 팀이 같은 아이템을 줍는 중이면 진행을 공유함
+		TArray<UYKCarryComponent*> Group;
+		GetCoopPickupGroup(Group);
+		UYKCarryComponent* Leader = Group[0];
+		if (Leader != this)
+		{
+			//도와주는 사람은 앞장선 사람의 진행을 그대로 보여 주고, 가져가는 건 앞장선 사람임
+			//앞장선 사람이 범위를 벗어나면 다음 확인 때 내가 앞장서서 진행을 이어받음
+			PickupProgress.StartTime = Leader->PickupProgress.StartTime;
+			PickupProgress.Duration = Leader->PickupProgress.Duration;
+			return;
+		}
+		//인원에 맞춰 걸리는 시간을 바꾸되, 지금까지 진행률은 그대로 이어지게 시작 시각을 다시 맞춤
+		const float Duration = PickupBaseSeconds / FMath::Pow(static_cast<float>(Group.Num()), CoopPickupExponent);
+		if (!FMath::IsNearlyEqual(Duration, PickupProgress.Duration))
+		{
+			const float Progress = GetPickupProgress();
+			PickupProgress.Duration = Duration;
+			PickupProgress.StartTime = GetServerTime() - Progress * Duration;
+		}
 	}
 
 	if (GetPickupProgress() >= 1.0f)
@@ -590,12 +666,40 @@ bool UYKCarryComponent::UseCarriedItem(AYKBaseItem* Item)
 
 float UYKCarryComponent::GetPickupSeconds(const AYKBaseItem* Item) const
 {
-	//무기는 짧은 시간만 들여 줍게 함. 아이템의 ItemGetTime getter가 생기면 그 값으로 바꿈
+	//무기는 짧은 시간만 들여 줍게 하고, 나머지는 아이템 데이터 테이블의 줍는 시간(ItemGetTime)을 씀. 테스트 값이 있으면 그 값을 우선함
 	if (!Item)
 	{
 		return 0.0f;
 	}
-	return Item->IsA<AYKBaseWeapon>() ? WeaponPickupSeconds : TestPickupSeconds;
+	if (Item->IsA<AYKBaseWeapon>())
+	{
+		return WeaponPickupSeconds;
+	}
+	if (TestPickupSeconds > 0.0f)
+	{
+		return TestPickupSeconds;
+	}
+	return IsInEnemyDeposit(Item) ? EnemyDepositPickupSeconds : Item->GetPickupSeconds();
+}
+
+bool UYKCarryComponent::IsInEnemyDeposit(const AYKBaseItem* Item) const
+{
+	const ACharacter* Character = GetOwnerCharacter();
+	const AYKPlayerState* MyState = Character ? Character->GetPlayerState<AYKPlayerState>() : nullptr;
+	if (!Item || !MyState || MyState->GetTeamId() == EYKTeam::None)
+	{
+		return false;
+	}
+	//아지트 번호는 int32라서 Team0=0, Team1=1로 맞춰 비교함
+	const int32 MyTeamIndex = static_cast<int32>(MyState->GetTeamId());
+	for (TActorIterator<AYKStealDepositPoint> It(GetWorld()); It; ++It)
+	{
+		if (It->GetDepositTeamID() != MyTeamIndex && It->IsOverlappingActor(Item))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 float UYKCarryComponent::GetServerTime() const
