@@ -410,7 +410,10 @@ void AYKPlayerController::Interact()
 
 	//짧게와 길게는 키를 누른 쪽에서 판정해 네트워크 지연이 판정에 섞이지 않게 함
 	InteractPressTime = GetWorld()->GetTimeSeconds();
-	GetWorldTimerManager().SetTimer(InteractHoldTimer, this, &AYKPlayerController::InteractHoldStarted, InteractTapSeconds, false);
+	//짧게 누름 기준 시간은 조종 중인 캐릭터의 DT 값을 씀
+	const AYKPlayerCharacter* TapCharacter = Cast<AYKPlayerCharacter>(GetPawn());
+	const float TapSeconds = TapCharacter ? TapCharacter->GetCharacterStats().InteractTapSeconds : InteractTapSeconds;
+	GetWorldTimerManager().SetTimer(InteractHoldTimer, this, &AYKPlayerController::InteractHoldStarted, TapSeconds, false);
 }
 
 float AYKPlayerController::GetInteractHeldSeconds() const

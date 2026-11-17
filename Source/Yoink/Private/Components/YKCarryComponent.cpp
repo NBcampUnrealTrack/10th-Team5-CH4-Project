@@ -13,6 +13,7 @@
 #include "Item/UseAble/YKDrinkItem.h"
 #include "Item/UseAble/YKSnackItem.h"
 #include "Characters/YKPlayerCharacter.h"
+#include "Core/YKDataTables.h"
 #include "Core/YKPlayerState.h"
 #include "GameFramework/PlayerState.h"
 #include "Item/YKBaseWeapon.h"
@@ -161,6 +162,16 @@ namespace
 
 		StopDroppedItemPhysics(Item);
 	}
+}
+
+void UYKCarryComponent::ApplyCharacterStats(const FYKCharacterStatsRow& Stats)
+{
+	CarrySpeedLossPerWeight = Stats.CarrySpeedLossPerWeight;
+	CarryMinSpeedMultiplier = Stats.CarryMinSpeedMultiplier;
+	UseSeconds = Stats.UseSeconds;
+	WeaponPickupSeconds = Stats.WeaponPickupSeconds;
+	EnemyDepositPickupSeconds = Stats.EnemyDepositPickupSeconds;
+	CoopPickupExponent = Stats.CoopPickupExponent;
 }
 
 UYKCarryComponent::UYKCarryComponent()

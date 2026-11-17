@@ -156,6 +156,10 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	static ConstructorHelpers::FObjectFinder<UDataTable> StatusTable(
 		TEXT("/Game/AYoink/Core/Data/DT_YKStatusEffect.DT_YKStatusEffect"));
 	StunDurationTable = StatusTable.Object;
+	static ConstructorHelpers::FObjectFinder<UDataTable> StatsTable(
+		TEXT("/Game/AYoink/Core/Data/DT_CharacterStats.DT_CharacterStats"));
+	CharacterStatsRow.DataTable = StatsTable.Object;
+	CharacterStatsRow.RowName = TEXT("TuxedoCat");
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ReadyEffect(
 		TEXT("/Game/Marketplace/Vefects/Rainbow_Lens_Flare_VFX/VFX/Particles/VFX_Rainbow_Lens_Flare_Combo_01.VFX_Rainbow_Lens_Flare_Combo_01"));
 	PunchReadyEffect = ReadyEffect.Object;
@@ -721,6 +725,48 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 	{
 		StartRangedAttack(Weapon);
 	}
+}
+
+void AYKPlayerCharacter::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	//서버·클라이언트가 같은 DT 값을 읽어야 이동 예측이 어긋나지 않음. 컴포넌트 BeginPlay보다 먼저 적용함
+	if (const FYKCharacterStatsRow* Row = CharacterStatsRow.GetRow<FYKCharacterStatsRow>(TEXT("Character stats")))
+	{
+		CharacterStats = *Row;
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[CharacterStats] %s: DT row %s not found, using code defaults"),
+			*GetName(), *CharacterStatsRow.RowName.ToString());
+	}
+
+	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
+	{
+		Movement->ApplyCharacterStats(CharacterStats);
+	}
+	StaminaComponent->ApplyCharacterStats(CharacterStats);
+	CarryComponent->ApplyCharacterStats(CharacterStats);
+
+	HitInvincibleSeconds = CharacterStats.HitInvincibleSeconds;
+	AttackLungeSpeed = CharacterStats.AttackLungeSpeed;
+	MeleePlayRate = CharacterStats.MeleePlayRate;
+	RangedPlayRate = CharacterStats.RangedPlayRate;
+	SwordAttackLungeFrame = CharacterStats.SwordAttackLungeFrame;
+	SwordSlashLungeFrame = CharacterStats.SwordSlashLungeFrame;
+	PunchPlayRate = CharacterStats.PunchPlayRate;
+	PunchCooldownSeconds = CharacterStats.PunchCooldownSeconds;
+	PunchHitStartFrame = CharacterStats.PunchHitStartFrame;
+	PunchHitEndFrame = CharacterStats.PunchHitEndFrame;
+	PunchHitBoxExtent = CharacterStats.PunchHitBoxExtent;
+	PunchHitBoxHalfHeight = CharacterStats.PunchHitBoxHalfHeight;
+	PunchStatusEffect = CharacterStats.PunchStatusEffect;
+	bPunchDropsTeammateItem = CharacterStats.bPunchDropsTeammateItem;
+	PunchFlashBlinkSeconds = CharacterStats.PunchFlashBlinkSeconds;
+	PunchFlashEndBlinkSeconds = CharacterStats.PunchFlashEndBlinkSeconds;
+	PunchFlashMaxAmount = CharacterStats.PunchFlashMaxAmount;
+	PunchFlashEndAmountRatio = CharacterStats.PunchFlashEndAmountRatio;
 }
 
 void AYKPlayerCharacter::BeginPlay()

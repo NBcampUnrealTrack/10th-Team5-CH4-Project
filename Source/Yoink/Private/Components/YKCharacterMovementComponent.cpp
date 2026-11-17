@@ -2,6 +2,7 @@
 
 #include "Components/YKCarryComponent.h"
 #include "Components/YKStaminaComponent.h"
+#include "Core/YKDataTables.h"
 #include "GameFramework/Character.h"
 #include "Item/YKBaseItem.h"
 #include "Net/UnrealNetwork.h"
@@ -169,11 +170,27 @@ bool FYKMoveResponseData::Serialize(UCharacterMovementComponent& CharacterMoveme
 	return bSuccess && !Ar.IsError();
 }
 
+void UYKCharacterMovementComponent::ApplyCharacterStats(const FYKCharacterStatsRow& Stats)
+{
+	MaxWalkSpeed = Stats.MaxWalkSpeed;
+	JumpZVelocity = Stats.JumpZVelocity;
+	GravityScale = Stats.GravityScale;
+	AirControl = Stats.AirControl;
+	FallingLateralFriction = Stats.FallingLateralFriction;
+	SprintSpeedMultiplier = Stats.SprintSpeedMultiplier;
+	SprintStaminaCostPerSecond = Stats.SprintStaminaCostPerSecond;
+	WallSlideSpeed = Stats.WallSlideSpeed;
+	WallJumpOutSpeed = Stats.WallJumpOutSpeed;
+	WallJumpUpSpeedMultiplier = Stats.WallJumpUpSpeedMultiplier;
+	LedgeShimmySpeed = Stats.LedgeShimmySpeed;
+	LedgeClimbDuration = Stats.LedgeClimbDuration;
+}
+
 UYKCharacterMovementComponent::UYKCharacterMovementComponent()
 {
 	SetIsReplicatedByDefault(true);
 	SetMoveResponseDataContainer(YKMoveResponseData);
-	// [DataTable] 엔진 기본 속성이라 카테고리를 바꿀 수 없음. MaxWalkSpeed와 함께 DT_CharacterStats로 옮길 예정
+	//DT_CharacterStats가 없을 때 쓰는 기본값임. 실제 값은 ApplyCharacterStats에서 DT 값으로 덮어씀
 	GravityScale = 2.0f;
 	JumpZVelocity = 900.0f;
 	AirControl = 1.0f;
