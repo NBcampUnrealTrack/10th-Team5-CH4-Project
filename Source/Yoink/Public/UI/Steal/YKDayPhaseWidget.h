@@ -4,11 +4,16 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Core/YKPlayerState.h"
 #include "YKDayPhaseWidget.generated.h"
 
 class UTextBlock;
 class UProgressBar;
+class UVerticalBox;
+
 class AYKStealGameState;
+class APlayerState;
+class UYKStrategyEntryWidget;
 
 UCLASS()
 class YOINK_API UYKDayPhaseWidget : public UUserWidget
@@ -35,6 +40,14 @@ protected:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UProgressBar> PhaseProgressBar;
 
+    // 플레이어 목록을 표시할 VerticalBox
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UVerticalBox> PlayerStrategyList;
+
+    // 플레이어별 Entry Widget 클래스
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    TSubclassOf<UYKStrategyEntryWidget> StrategyEntryWidgetClass;
+
     // GameState 연결
     void BindGameState();
 
@@ -52,6 +65,9 @@ protected:
     // 남은 시간 갱신
     void UpdateRemainingTime();
 
+    // 플레이어 목록 갱신
+    void UpdatePlayerList();
+
 private:
 
     // UI 갱신 타이머
@@ -59,4 +75,7 @@ private:
 
     // 연결된 GameState
     TWeakObjectPtr<AYKStealGameState> BoundGameState;
+
+    // 현재 UI에 표시하고 있는 플레이어 목록
+    TArray<TWeakObjectPtr<APlayerState>> DisplayedPlayerStates;
 };

@@ -114,6 +114,17 @@ enum class EYKWeaponType : uint8
     Ranged UMETA(DisplayName = "Ranged")
 };
 
+//dayphase 작전선택 상태
+UENUM(BlueprintType)
+enum class EYKStrategy : uint8
+{
+    None,
+    Defense,
+    Attack,
+    Farming
+};
+
+
 // 아이템 및 무기 통합 데이터
 USTRUCT(BlueprintType)
 struct FYKItemData : public FTableRowBase

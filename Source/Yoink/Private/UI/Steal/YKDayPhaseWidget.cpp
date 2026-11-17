@@ -11,6 +11,12 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 
+#include "UI/Steal/YKStrategyEntryWidget.h"
+
+#include "Components/VerticalBox.h"
+#include "GameFramework/PlayerState.h"
+#include "GameFramework/PlayerController.h"
+
 void UYKDayPhaseWidget::NativeConstruct()
 {
     Super::NativeConstruct();
@@ -148,6 +154,9 @@ void UYKDayPhaseWidget::UpdateDayPhaseUI()
 
     // 남은 시간 갱신
     UpdateRemainingTime();
+
+    // 플레이어 목록 갱신
+    UpdatePlayerList();
 }
 
 
@@ -202,5 +211,133 @@ void UYKDayPhaseWidget::UpdateRemainingTime()
         PhaseProgressBar->SetPercent(
             FMath::Clamp(Progress, 0.0f, 1.0f)
         );
+    }
+}
+
+void UYKDayPhaseWidget::UpdatePlayerList()
+{
+
+    AYKStealGameState* GameState = BoundGameState.Get();
+
+    if (!IsValid(GameState) ||
+        !IsValid(PlayerStrategyList) ||
+        !StrategyEntryWidgetClass ||
+        !GetOwningPlayer())
+    {
+        return;
+    }
+
+    // 내 PlayerState 가져오기
+    AYKPlayerState* MyPlayerState =
+        GetOwningPlayer()->GetPlayerState<AYKPlayerState>();
+
+    if (!IsValid(MyPlayerState))
+    {
+        return;
+    }
+
+    // 내 팀 ID
+    const EYKTeam MyTeamId = MyPlayerState->GetTeamId();
+
+    // 내 팀 플레이어만 수집
+    TArray<AYKPlayerState*> Teammates;
+
+    for (APlayerState* PlayerState : GameState->PlayerArray)
+    {
+        AYKPlayerState* OtherPlayerState =
+            Cast<AYKPlayerState>(PlayerState);
+
+        if (!IsValid(OtherPlayerState))
+        {
+            continue;
+        }
+
+        if (OtherPlayerState->GetTeamId() != MyTeamId)
+        {
+            continue;
+        }
+
+        Teammates.Add(OtherPlayerState);
+    }
+
+    // 현재 표시 목록과 비교
+    bool bPlayerListChanged =
+        DisplayedPlayerStates.Num() != Teammates.Num();
+
+    if (!bPlayerListChanged)
+    {
+        for (int32 i = 0; i < Teammates.Num(); ++i)
+        {
+            if (DisplayedPlayerStates[i].Get() != Teammates[i])
+            {
+                bPlayerListChanged = true;
+                break;
+            }
+        }
+    }
+
+    // 팀원 목록이 변경된 경우 Entry 재생성
+    if (bPlayerListChanged)
+    {
+        PlayerStrategyList->ClearChildren();
+        DisplayedPlayerStates.Empty();
+
+        for (AYKPlayerState* Teammate : Teammates)
+        {
+            UYKStrategyEntryWidget* Entry =
+                CreateWidget<UYKStrategyEntryWidget>(
+                    GetOwningPlayer(),
+                    StrategyEntryWidgetClass
+                );
+
+            if (!IsValid(Entry))
+            {
+                continue;
+            }
+
+            Entry->SetPlayerInfo(Teammate);
+
+            PlayerStrategyList->AddChild(Entry);
+            DisplayedPlayerStates.Add(Teammate);
+        }
+    }
+
+    // 팀원들의 작전 선택 표시 갱신
+    for (int32 i = 0; i < Teammates.Num(); ++i)
+    {
+        AYKPlayerState* Teammate = Teammates[i];
+
+        UYKStrategyEntryWidget* Entry =
+            Cast<UYKStrategyEntryWidget>(
+                PlayerStrategyList->GetChildAt(i)
+            );
+
+        if (!IsValid(Entry))
+        {
+            continue;
+        }
+
+        FText StrategyText;
+
+        switch (Teammate->GetStrategy())
+        {
+        case EYKStrategy::Defense:
+            StrategyText = FText::FromString(TEXT("방어"));
+            break;
+
+        case EYKStrategy::Attack:
+            StrategyText = FText::FromString(TEXT("공격"));
+            break;
+
+        case EYKStrategy::Farming:
+            StrategyText = FText::FromString(TEXT("파밍"));
+            break;
+
+        default:
+            StrategyText = FText::FromString(TEXT("미선택"));
+            break;
+        }
+
+        Entry->SetStrategyText(StrategyText);
     }
 }

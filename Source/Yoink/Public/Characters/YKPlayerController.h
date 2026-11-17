@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "Core/YKDataTables.h"
 #include "YKPlayerController.generated.h"
 
 class UInputAction;
@@ -141,6 +142,12 @@ private:
 
 	// HUD 생성 함수
 	void CreateStealHUD();
+
+public:
+		
+	// 낮 페이즈 작전 선택 요청
+	UFUNCTION(Server, Reliable, BlueprintCallable)
+	void CTS_SelectStrategy(EYKStrategy NewStrategy);
 
 //페이즈입력잠금 희중
 private:

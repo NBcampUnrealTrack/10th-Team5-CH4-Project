@@ -585,7 +585,7 @@ void AYKPlayerController::CreateStealHUD()
 		}
 	}
 
-	// =====================================
+// =====================================
 // 낮 페이즈 UI 생성
 // =====================================
 
@@ -743,6 +743,48 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 		}
 	}
 }
+
+void AYKPlayerController::CTS_SelectStrategy_Implementation(EYKStrategy NewStrategy)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	// 낮 페이즈 선택 시간인지 확인
+	if (!IsGameplayInputLocked())
+	{
+		return;
+	}
+
+	// 유효한 작전인지 확인
+	if (NewStrategy != EYKStrategy::Defense &&
+		NewStrategy != EYKStrategy::Attack &&
+		NewStrategy != EYKStrategy::Farming)
+	{
+		return;
+	}
+
+	// 플레이어 상태 가져오기
+	AYKPlayerState* YoinkPlayerState = GetPlayerState<AYKPlayerState>();
+
+	if (!IsValid(YoinkPlayerState))
+	{
+		return;
+	}
+
+	// 작전 저장
+	YoinkPlayerState->SetStrategy(NewStrategy);
+
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("[Strategy] %s selected strategy: %d"),
+		*YoinkPlayerState->GetPlayerName(),
+		static_cast<int32>(NewStrategy)
+	);
+}
+
 //누리 서버
 void AYKPlayerController::CTS_ChangeReady_Implementation(bool bNewReady)
 {

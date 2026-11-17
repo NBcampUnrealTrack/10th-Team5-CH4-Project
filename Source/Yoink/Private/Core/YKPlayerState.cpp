@@ -21,6 +21,8 @@ void AYKPlayerState::ChangeReady(bool bNewReady)
     bIsReady = bNewReady;
 }
 
+
+
 void AYKPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -28,4 +30,17 @@ void AYKPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     DOREPLIFETIME(AYKPlayerState, bIsReady);
     
     DOREPLIFETIME(AYKPlayerState, TeamId);
+
+    DOREPLIFETIME(AYKPlayerState, Strategy);
+}
+
+//hud희중 dayphase전용 작전선택
+void AYKPlayerState::SetStrategy(EYKStrategy NewStrategy)
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    Strategy = NewStrategy;
 }
