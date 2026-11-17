@@ -26,7 +26,7 @@ private:
 
 	//게임 맵으로 넘어가는 데 필요한 인원
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lobby", meta = (AllowPrivateAccess = "true"))
-	int32 RequiredPlayerCount = 4;
+	int32 RequiredPlayerCount = 6;
 
 	//서버 트래블할 게임 맵 경로 (임시 맵)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lobby", meta = (AllowPrivateAccess = "true"))

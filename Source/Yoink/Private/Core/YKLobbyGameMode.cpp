@@ -25,11 +25,18 @@ void AYKLobbyGameMode::TravelToMatch()
 		return;
 	}
 
+	int32 Team0Count = 0;
+	int32 Team1Count = 0;
+
 	//한 명이라도 준비 안 했으면 시작 안 함
 	for (APlayerState* PlayerState : GameState->PlayerArray)
 	{
 		const AYKPlayerState* YoinkPlayerState = Cast<AYKPlayerState>(PlayerState);
 
+		//팀 인원 세기. 방장도 팀원이라 아래 방장 건너뛰기보다 먼저 설계
+		if (YoinkPlayerState != nullptr && YoinkPlayerState->GetTeamId() == EYKTeam::Team0) { ++Team0Count; }
+		else if (YoinkPlayerState != nullptr && YoinkPlayerState->GetTeamId() == EYKTeam::Team1) { ++Team1Count; }
+		
 		//방장은 준비 대신 시작 버튼을 누르므로 확인에서 뺌
 		if (YoinkPlayerState != nullptr && YoinkPlayerState->IsLeader()) { continue; }
 
@@ -38,6 +45,14 @@ void AYKLobbyGameMode::TravelToMatch()
 			UE_LOG(LogTemp, Warning, TEXT("[Lobby] 준비 안 한 플레이어가 있습니다: %s"), *PlayerState->GetPlayerName());
 			return;
 		}
+	}
+
+	//정확히3대3 이어야 시작. 펀치로 팀을 바꿔 4대2가 될 수 있어서 확인
+	const int32 PlayersPerTeam = RequiredPlayerCount / 2;
+	if (Team0Count != PlayersPerTeam || Team1Count != PlayersPerTeam)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Lobby] 팀 인원이 맞지 않습니다. 팀0 %d명, 팀1 %d명 (팀당 %d명 필요)"), Team0Count, Team1Count, PlayersPerTeam);
+		return;
 	}
 	
 	UE_LOG(LogTemp, Log, TEXT("[Lobby] 게임을 시작합니다: %s"), *MatchMapPath);
