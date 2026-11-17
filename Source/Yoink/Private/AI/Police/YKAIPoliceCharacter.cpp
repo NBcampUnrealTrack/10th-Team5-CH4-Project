@@ -185,7 +185,7 @@ void AYKAIPoliceCharacter::HandleStatusChanged(EYKStatusEffect NewStatus)
 {
 	if (NewStatus != EYKStatusEffect::None)
 	{
-		FinishItemVault();
+		FinishItemPush();
 	}
 
 	AAIController* AIController = GetController<AAIController>();
@@ -295,7 +295,7 @@ void AYKAIPoliceCharacter::MC_PlayAttackMontage_Implementation(int32 SwingSoundI
 bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
 {
 	const float AttackLength = GetAttackLength();
-	if (IsVaulting() || !GetCharacterMovement()->IsMovingOnGround() || IsAttacking() || AttackLength <= 0.0f)
+	if (IsPushingItem() || !GetCharacterMovement()->IsMovingOnGround() || IsAttacking() || AttackLength <= 0.0f)
 	{
 		return false;
 	}

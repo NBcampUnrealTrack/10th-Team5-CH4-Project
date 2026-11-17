@@ -30,12 +30,12 @@ private:
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	//이동 요청은 유지된 채 실제 위치가 멈췄는지 비교함. 넘기 재사용 대기시간은 아님
+	//이동 요청은 유지된 채 실제 위치가 멈췄는지 비교함
 	float MoveSampleElapsed = 0.0f;
 	FVector LastMoveSampleLocation = FVector::ZeroVector;
 
-	//넘는 동안 멈춘 이동 요청만 착지 뒤에 다시 이어감
-	FAIRequestID VaultMoveRequestId;
+	//아이템을 치울 때 멈춘 이동 요청만 끝난 뒤에 이어감
+	FAIRequestID ItemPushMoveRequestId;
 
 	//길찾기가 실패하면 경찰·대상 위치를 넓게 NavMesh에 맞춰 다시 찾음. 창틀처럼 NavMesh 밖에 있는 대상도 밑까지 가서 공격하게 함
 	virtual void FindPathForMoveRequest(const FAIMoveRequest& MoveRequest, FPathFindingQuery& Query, FNavPathSharedPtr& OutPath) const override;

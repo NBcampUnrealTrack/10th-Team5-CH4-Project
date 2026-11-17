@@ -6,6 +6,7 @@
 #include "YKAIPoliceCharacter.generated.h"
 
 class UAnimMontage;
+class AYKBaseItem;
 class UAudioComponent;
 class UDecalComponent;
 class UMaterialInterface;
@@ -36,21 +37,34 @@ public:
 	//공격 모션이 아직 끝나지 않았는지임. BT 공격 Task가 끝낼 시점을 알 때 씀
 	bool IsAttacking() const;
 
-	//현재 이동 경로를 막는 작은 아이템을 검사하고 충돌을 유지한 채 넘음
-	bool TryVaultItem(const FVector& MoveDestination);
-	bool IsVaulting() const { return ItemVaultPointIndex != INDEX_NONE; }
+	//이동 경로를 막는 바닥 아이템을 빈 옆자리로 밀어냄
+	bool TryPushBlockingItem(const FVector& MoveDestination);
+	bool IsPushingItem() const { return ItemPushTimer.IsValid(); }
 
 private:
-	void StartItemVaultSegment();
-	void AdvanceItemVault();
-	void FinishItemVault();
+	void AdvanceItemPush();
+	void FinishItemPush();
 
-	//상승·수평 이동·하강 순서임. INDEX_NONE이면 넘는 중이 아님
-	FVector ItemVaultPoints[3];
-	int32 ItemVaultPointIndex = INDEX_NONE;
-	//같은 이름의 이전 구간과 새 구간을 구분함. 0은 유효한 루트 모션 ID가 아님
-	uint16 ItemVaultMotionID = 0;
-	FTimerHandle ItemVaultTimer;
+	UFUNCTION(NetMulticast, Reliable)
+	void MC_PlayItemPush(UAnimMontage* Montage, float Duration);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MC_StopItemPush();
+
+	//미는 방향에 맞춰 해당 팔의 모션을 사용함
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Item Push")
+	TObjectPtr<UAnimMontage> ItemPushLeftMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Item Push")
+	TObjectPtr<UAnimMontage> ItemPushRightMontage;
+
+	//물건이 사라지거나 중간에 주워졌으면 다음 갱신에서 밀기를 멈춤
+	TWeakObjectPtr<AYKBaseItem> PushedItem;
+	FVector ItemPushStart = FVector::ZeroVector;
+	FVector ItemPushTarget = FVector::ZeroVector;
+	float ItemPushStartTime = 0.0f;
+	float ItemPushDuration = 0.0f;
+	FTimerHandle ItemPushTimer;
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void UnPossessed() override;

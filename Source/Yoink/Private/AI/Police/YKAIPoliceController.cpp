@@ -64,34 +64,34 @@ void AYKAIPoliceController::Tick(float DeltaSeconds)
 	UCharacterMovementComponent* Movement = PoliceCharacter ? PoliceCharacter->GetCharacterMovement() : nullptr;
 	if (!Movement || !PathFollowing)
 	{
-		VaultMoveRequestId = FAIRequestID::InvalidRequest;
+		ItemPushMoveRequestId = FAIRequestID::InvalidRequest;
 		MoveSampleElapsed = 0.0f;
 		return;
 	}
 
 	const FVector Location = PoliceCharacter->GetActorLocation();
-	if (PoliceCharacter->IsVaulting() || (VaultMoveRequestId.IsValid() && Movement->IsFalling()))
+	if (PoliceCharacter->IsPushingItem())
 	{
-		//넘는 중 추격 대상이 바뀌어 새 MoveTo가 생겨도 현재 넘기 속도는 유지함
+		//아이템을 치우는 동안 새 추격 요청이 생겨도 경찰은 그 자리에 멈춤
 		if (PathFollowing->GetStatus() == EPathFollowingStatus::Moving)
 		{
-			VaultMoveRequestId = PathFollowing->GetCurrentRequestId();
-			PathFollowing->PauseMove(VaultMoveRequestId, EPathFollowingVelocityMode::Keep);
+			ItemPushMoveRequestId = PathFollowing->GetCurrentRequestId();
+			PathFollowing->PauseMove(ItemPushMoveRequestId, EPathFollowingVelocityMode::Reset);
 		}
 		MoveSampleElapsed = 0.0f;
 		LastMoveSampleLocation = Location;
 		return;
 	}
 
-	if (VaultMoveRequestId.IsValid())
+	if (ItemPushMoveRequestId.IsValid())
 	{
 		//스턴·대상 변경 등으로 취소된 요청을 되살리지 않음
 		if (Movement->IsMovingOnGround() && PathFollowing->GetStatus() == EPathFollowingStatus::Paused
-			&& PathFollowing->GetCurrentRequestId() == VaultMoveRequestId)
+			&& PathFollowing->GetCurrentRequestId() == ItemPushMoveRequestId)
 		{
-			PathFollowing->ResumeMove(VaultMoveRequestId);
+			PathFollowing->ResumeMove(ItemPushMoveRequestId);
 		}
-		VaultMoveRequestId = FAIRequestID::InvalidRequest;
+		ItemPushMoveRequestId = FAIRequestID::InvalidRequest;
 	}
 
 	if (PathFollowing->GetStatus() != EPathFollowingStatus::Moving || !Movement->IsMovingOnGround()
@@ -114,10 +114,10 @@ void AYKAIPoliceController::Tick(float DeltaSeconds)
 
 	const FNavPathSharedPtr Path = PathFollowing->GetPath();
 	if (bBlocked && Path.IsValid() && Path->IsValid() && Path->GetPathPoints().Num() >= 2
-		&& PoliceCharacter->TryVaultItem(GetImmediateMoveDestination()))
+		&& PoliceCharacter->TryPushBlockingItem(GetImmediateMoveDestination()))
 	{
-		VaultMoveRequestId = PathFollowing->GetCurrentRequestId();
-		PathFollowing->PauseMove(VaultMoveRequestId, EPathFollowingVelocityMode::Keep);
+		ItemPushMoveRequestId = PathFollowing->GetCurrentRequestId();
+		PathFollowing->PauseMove(ItemPushMoveRequestId, EPathFollowingVelocityMode::Reset);
 	}
 }
 
