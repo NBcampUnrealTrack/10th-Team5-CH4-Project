@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -23,6 +23,12 @@ class UYKOcclusionComponent;
 class UYKSoundComponent;
 class UYKStaminaComponent;
 class UYKStatusEffectComponent;
+class UNiagaraSystem;
+class UNiagaraComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+class USoundBase;
+class UAudioComponent;
 
 USTRUCT()
 struct FYKTeamPalette
@@ -60,11 +66,27 @@ public:
 	//소유 플레이어의 공격 입력을 서버로 전달함
 	void RequestAttack();
 
+	//소유 플레이어의 대시 입력을 이동 예측에 기록함
+	void RequestDash();
+
+	//대시가 실제로 시작될 때 이동 컴포넌트가 부름. 서버는 다른 화면에, 소유 클라이언트는 자기 화면에 모션을 틂
+	void HandleDashStarted();
+
+	//서버 전용. 대시 중 매 틱 앞에 닿은 플레이어가 있으면 박치기를 검
+	void CheckDashContact(const FVector& DashDirection);
+
 	//서버 전용. 맞은 뒤 무적 시간 안이면 참임. 공격하는 쪽은 효과를 걸기 전에 이걸 확인함
 	bool IsHitInvincible() const;
 
 	//서버 전용. 공격 효과를 건 직후 부름. 무적 시간을 시작하고 모든 화면에 깜빡임을 보여 줌
 	void StartHitInvincibility();
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	void DebugApplyStunGun();
+#endif
+
+	//DT_CharacterStats에서 읽어 적용한 수치임. 행을 못 찾으면 코드 기본값과 같은 값임
+	const FYKCharacterStatsRow& GetCharacterStats() const { return CharacterStats; }
 
 	//기존 BP 호출을 유지하기 위해 운반 컴포넌트의 값을 그대로 돌려줌
 	UFUNCTION(BlueprintPure, Category = "Interaction")
@@ -128,9 +150,11 @@ private:
 	FDelegateHandle InteractLogDrawHandle;
 
 	virtual void PawnClientRestart() override;
+	//지금 E를 누르면 주울 아이템 하나만 테두리를 켬. 테스트 빌드에서는 범위 로그도 남김
 	FTimerHandle InteractRangeTimer;
 	TWeakObjectPtr<AYKBaseItem> LastRangeCandidate;
-	void UpdateInteractRangeLog();
+	void UpdateInteractCandidate();
+	void ClearInteractCandidate();
 	void AppendInteractLog(const FString& Message, FColor Color);
 
 	//줍기가 끝나거나 취소됐을 때 결과를 기록함
@@ -172,25 +196,37 @@ private:
 	TObjectPtr<UMaterialInterface> PunchFlashMaterial;
 
 	//맞은 순간부터 다시 맞지 않는 시간. 기획 기준 기절 1.5초 + 일어난 뒤 7초. 깜빡임도 이 시간 동안 이어짐. 단위는 초
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat", meta = (ClampMin = "0.01", Units = "s"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat", meta = (ClampMin = "0.01", Units = "s"))
 	float HitInvincibleSeconds = 8.5f;
 
 	//서버에서만 씀. 이 시각까지 무적임
 	double HitInvincibleEndTime = -1.0;
 
 	//깜빡임 한 번의 켜짐 또는 꺼짐 시간. 단위는 초
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.02"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.02"))
 	float PunchFlashBlinkSeconds = 0.13f;
 
 	//맞는 순간의 최대 밝기이며 1이면 완전한 흰색임
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float PunchFlashMaxAmount = 0.15f;
+
+	//무적이 끝날 때의 밝기 비율. 0이면 끝에서 완전히 사라지고, 1이면 끝까지 같은 밝기임
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float PunchFlashEndAmountRatio = 0.1f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PunchFlashInstance;
 
 	FTimerHandle PunchFlashTimer;
 	double PunchFlashStartTime = 0.0;
+
+	//무적이 끝날 때의 깜빡임 한 번 시간. 끝에 가까울수록 이 값까지 빨라져서 곧 끝난다는 걸 알려 줌. 단위는 초
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.02"))
+	float PunchFlashEndBlinkSeconds = 0.13f;
+
+	//깜빡임 진행도. 간격이 바뀌어도 끊기지 않게 지난 시간을 간격으로 나눠 누적함
+	double PunchFlashBlinkPhase = 0.0;
+	double PunchFlashLastUpdateTime = 0.0;
 
 	UFUNCTION(NetMulticast, Reliable)
 	void MC_PlayPunchFlash();
@@ -199,7 +235,7 @@ private:
 	void UpdatePunchFlash();
 	void FinishPunchFlash();
 
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Animation", meta = (ClampMin = "0.1"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Animation", meta = (ClampMin = "0.1"))
 	float MeleePlayRate = 0.8f;
 
 	double NextMeleeAttackTime = 0.0;
@@ -217,32 +253,32 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
 	TObjectPtr<UAnimSequence> LeftPunchAnimation;
 
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.1"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.1"))
 	float PunchPlayRate = 0.75f;
 
 	//주먹을 다시 쓸 수 있을 때까지의 시간임. 목업 Q 공격처럼 길게 둬서 자주 못 쓰게 함
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", Units = "s"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", Units = "s"))
 	float PunchCooldownSeconds = 8.5f;
 
 	//주먹 모션에서 판정이 켜지는 프레임 구간. 왼손·오른손 모션이 같이 씀
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0"))
 	int32 PunchHitStartFrame = 14;
 
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0"))
 	int32 PunchHitEndFrame = 29;
 
 	FTimerHandle PunchHitWindowTimer;
 
 	//주먹 판정 박스의 반 크기. 보이는 주먹보다 크게 잡아 리치를 보완함. 단위는 cm
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "1.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "1.0"))
 	float PunchHitBoxExtent = 30.0f;
 
 	//주먹 판정 박스의 위아래 반 높이. 월드 기준이라 위아래로 같이 늘어남. 단위는 cm
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch", meta = (ClampMin = "1.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "1.0"))
 	float PunchHitBoxHalfHeight = 55.0f;
 
 	//주먹과 근접무기가 같이 쓰는 앞으로 내딛는 속도. 0이면 내딛지 않음. 단위는 cm/s
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat", meta = (ClampMin = "0.0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat", meta = (ClampMin = "0.0"))
 	float AttackLungeSpeed = 2300.0f;
 
 	//서버와 때리는 클라이언트가 같은 속도로 내디뎌서 위치 보정이 튀지 않게 함
@@ -251,10 +287,10 @@ private:
 	void ApplyAttackLunge(float Speed);
 
 	//근접무기를 휘두를 때 내딛는 시점. 모션별 프레임이라 재생 속도가 바뀌어도 같은 동작 순간에 내디딤
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Melee", meta = (ClampMin = "0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Melee", meta = (ClampMin = "0"))
 	int32 SwordAttackLungeFrame = 17;
 
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Melee", meta = (ClampMin = "0"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Melee", meta = (ClampMin = "0"))
 	int32 SwordSlashLungeFrame = 5;
 
 	FTimerHandle MeleeLungeTimer;
@@ -263,14 +299,74 @@ private:
 	void StartAttackLunge(float Speed);
 
 	//주먹에 맞은 플레이어에게 거는 상태이상임
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch")
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch")
 	EYKStatusEffect PunchStatusEffect = EYKStatusEffect::Stunned;
 
 	//같은 팀을 맞혔을 때도 마지막 아이템을 떨어뜨릴지임. 끄면 같은 팀은 상태이상만 걸림
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Punch")
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch")
 	bool bPunchDropsTeammateItem = true;
 
 	double NextPunchTime = 0.0;
+
+	//주먹을 다시 쓸 수 있게 되는 서버 시각. 클라이언트가 준비 연출 시점을 계산하려고 받음
+	UPROPERTY(ReplicatedUsing = OnRep_PunchReadyServerTime)
+	float PunchReadyServerTime = 0.0f;
+
+	UFUNCTION()
+	void OnRep_PunchReadyServerTime();
+
+	//주먹 쿨타임이 끝나는 순간 양손에 재생하는 반짝임. 준비됐다는 표시
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
+	TObjectPtr<UNiagaraSystem> PunchReadyEffect;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch", meta = (ClampMin = "0.01"))
+	float PunchReadyEffectScale = 0.18f;
+
+	//끄면 본인 화면에서만 보임. 상대에게 쿨타임 정보를 줄지는 기획 결정 전이라 설정으로 둠
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
+	bool bShowPunchReadyToOthers = false;
+
+	FTimerHandle PunchReadyTimer;
+
+	//쿨타임 끝 시각에 맞춰 연출을 예약하고, 그 순간 양손에 이펙트를 재생함
+	void SchedulePunchReadyPop();
+	void StartPunchReadyPop();
+
+	//렌즈 플레어 이펙트의 크기·화면 회전 입력을 넣고 재생함
+	static void SetLensFlareParams(UNiagaraComponent* Effect, float Scale, float RotationDegrees, float PlayRate = 1.0f);
+
+	//주먹에 맞은 자리에서 이 중 하나를 골라 크기와 회전을 조금씩 다르게 재생함
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
+	TArray<TObjectPtr<UNiagaraSystem>> PunchHitEffects;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch", meta = (ClampMin = "0.01"))
+	float PunchHitEffectMinScale = 1.2f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch", meta = (ClampMin = "0.01"))
+	float PunchHitEffectMaxScale = 1.5f;
+
+	//피격 이펙트 재생 속도 배율. 클수록 모든 동작이 빨라지고 그만큼 빨리 끝남
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch", meta = (ClampMin = "0.05"))
+	float PunchHitEffectPlayRate = 4.0f;
+
+	//주먹에 맞은 자리에서 재생하는 효과음. 랜덤 선택, 크기, 거리 감쇠는 사운드 큐(SC_PunchHit) 안에서 처리함
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
+	TObjectPtr<USoundBase> PunchHitSound;
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MC_PlayPunchHitEffect(FVector_NetQuantize Location, FRotator FacingRotation);
+
+	//대시 모션임. 전신 슬롯에서 틂
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Dash")
+	TObjectPtr<UAnimSequence> DashAnimation;
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MC_PlayDashAnimation();
+	void PlayDashAnimation();
+
+	//박치기로 밀려난 뒤 기절을 거는 타이머임
+	FTimerHandle DashStunTimer;
+	void ApplyDashStun();
 
 	//이번 주먹에 이미 맞힌 대상임. 캡슐과 메시가 따로 겹쳐도 한 번만 맞힘
 	TSet<TWeakObjectPtr<AActor>> PunchHitActors;
@@ -297,13 +393,22 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged", meta = (ClampMin = "0.01", ClampMax = "0.99"))
 	float RangedFireFraction = 0.4f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "DataTable|Combat|Ranged", meta = (ClampMin = "0.1"))
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Ranged", meta = (ClampMin = "0.1"))
 	float RangedPlayRate = 1.f;
 
 	FTimerHandle RangedFireTimer;
 	void StartRangedAttack(AYKBaseWeapon* Weapon);
 	void PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> ExpectedWeapon);
 	virtual void BeginPlay() override;
+	virtual void PostInitializeComponents() override;
+
+	//캐릭터 수치를 읽을 DT 행임. 수치는 DT_CharacterStats에서 고침
+	UPROPERTY(EditDefaultsOnly, Category = "DataTable")
+	FDataTableRowHandle CharacterStatsRow;
+
+	//PIE에서 실제로 적용된 값을 보기 위한 복사본임
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "DataTable")
+	FYKCharacterStatsRow CharacterStats;
 
 	//[테스트 UI] 표시 여부와 속도 게이지 배치를 바꿔 보며 비교함. 제거 시 아래 속성들과 위의 enum 선언을 삭제
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (DisplayName = "Show Test UI"))
@@ -330,6 +435,104 @@ private:
 
 	UFUNCTION()
 	void HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus);
+
+	//상태이상별 겉모습 연출. 모든 화면에서 상태 변화 알림을 받아 켜고 끔
+	UFUNCTION()
+	void HandleStatusVisualChanged(EYKStatusEffect NewStatus);
+
+	UPROPERTY(VisibleAnywhere, Category = "Status Audio")
+	TObjectPtr<UAudioComponent> StunAudio;
+
+	UPROPERTY(VisibleAnywhere, Category = "Status Audio")
+	TObjectPtr<UAudioComponent> DanceAudio;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Status Audio")
+	TSoftObjectPtr<USoundBase> DanceMusic = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/AYoink/Audio/SW_Cat_DanceMusic.SW_Cat_DanceMusic")));
+
+	UPROPERTY(VisibleAnywhere, Category = "Combat|Status")
+	TObjectPtr<UNiagaraComponent> StunElectricity;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> StunOverlay;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> StunOverlayMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UDataTable> StunDurationTable;
+
+	UPROPERTY(Replicated)
+	double StunEndsAt = 0.0;
+	float StunOverlayPeak = 0.f;
+	float StunOverlayAmount = 0.f;
+
+	FTimerHandle StunContactTimer;
+	FTimerHandle StunFadeTimer;
+	TSet<TWeakObjectPtr<AYKPlayerCharacter>> StunContacts;
+	double StunFadeStartedAt = 0.0;
+	float SavedStatusDurationMultiplier = 1.f;
+	void SpreadStunOnContact();
+	void UpdateStunFade();
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> StunShakeMesh;
+
+	FTimerHandle StunShakeTimer;
+	double StunShakeStartedAt = 0.0;
+	void UpdateStunShake();
+	void StopStunShake();
+
+	UPROPERTY(ReplicatedUsing = OnRep_StunGunEffectActive)
+	bool bStunGunEffectActive = false;
+
+	UFUNCTION()
+	void OnRep_StunGunEffectActive();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
+	TSoftObjectPtr<USoundBase> FrozenSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/AYoink/Audio/SW_FrozenIce.SW_FrozenIce")));
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayFrozenSound(float StartSeconds);
+
+	void StartFrozenVisual();
+	void StopFrozenVisual();
+
+	//얼음에 갇혔을 때 캐릭터를 감싸는 얼음 덩어리 메시와 머티리얼
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
+	TObjectPtr<UStaticMesh> FrozenIceMesh;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
+	TObjectPtr<UMaterialInterface> FrozenIceMaterial;
+
+	//얼음 크기 배율. 높이는 캐릭터 키, 폭은 캐릭터 너비에 맞춘 뒤 이 범위 안의 값을 곱해 맞을 때마다 조금씩 달라짐
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status", meta = (ClampMin = "0.1"))
+	float FrozenIceMinSizeRatio = 1.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status", meta = (ClampMin = "0.1"))
+	float FrozenIceMaxSizeRatio = 1.55f;
+
+	//얼음 폭. 캐릭터 너비(캡슐 지름)에 대한 비율이며 위 크기 배율이 한 번 더 곱해짐
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status", meta = (ClampMin = "0.1"))
+	float FrozenIceWidthRatio = 1.5f;
+
+	//얼음이 기울어지는 최대 각도. 좌우로는 아무 방향이나 돌림
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status", meta = (ClampMin = "0.0", ClampMax = "45.0"))
+	float FrozenIceMaxTiltDegrees = 10.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> FrozenIceComponent;
+
+	//춤 상태일 때 반복 재생할 춤. 서버가 하나를 골라 모든 화면에 같은 춤을 보여 줌
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
+	TArray<TObjectPtr<UAnimSequence>> DanceAnimations;
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayDance(int32 DanceIndex, float MusicStartFraction);
+
+	void StopDanceVisual();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> DanceMontage;
 
 	//달리기와 이후 행동들이 함께 사용할 스태미나를 관리함
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (AllowPrivateAccess = "true"))

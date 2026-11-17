@@ -1,7 +1,15 @@
 #include "Components/YKStaminaComponent.h"
 
+#include "Core/YKDataTables.h"
 #include "GameFramework/Actor.h"
 #include "Net/UnrealNetwork.h"
+
+void UYKStaminaComponent::ApplyCharacterStats(const FYKCharacterStatsRow& Stats)
+{
+	MaxStamina = Stats.MaxStamina;
+	StaminaRecoveryRate = Stats.StaminaRecoveryRate;
+	ExhaustedRecoveryMultiplier = Stats.ExhaustedRecoveryMultiplier;
+}
 
 UYKStaminaComponent::UYKStaminaComponent()
 {
