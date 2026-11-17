@@ -33,15 +33,6 @@ namespace
 	constexpr int32 PlayerMappingPriority = 0;
 }
 
-void AYKPlayerController::CTS_StartMatch_Implementation()
-{
-	if (!HasAuthority()) { return; }
-
-	AYKLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<AYKLobbyGameMode>();
-	if (LobbyGameMode == nullptr) { return; }
-
-	LobbyGameMode->TravelToMatch();
-}
 
 AYKPlayerController::AYKPlayerController()
 {
@@ -216,7 +207,7 @@ void AYKPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 
-	//시연용 임시 시작 키. (현재 enter)
+	//시연용 임시 시작 키. (현재 enter, 방장만 작동)
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
 
 	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
@@ -652,6 +643,25 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 	}
 }
 //누리 서버
+void AYKPlayerController::CTS_StartMatch_Implementation()
+{
+	if (!HasAuthority()) { return; }
+
+	//시작은 로비에서만
+	AYKLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<AYKLobbyGameMode>();
+	if (LobbyGameMode == nullptr) { return; }
+
+	//방장만 게임을 시작할 수 있게 작업
+	const AYKPlayerState* YoinkPlayerState = GetPlayerState<AYKPlayerState>();
+	if (YoinkPlayerState == nullptr || !YoinkPlayerState->IsLeader())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Lobby] 방장만 게임을 시작할 수 있습니다"));
+		return;
+	}
+
+	LobbyGameMode->TravelToMatch();
+}
+
 void AYKPlayerController::CTS_ChangeReady_Implementation(bool bNewReady)
 {
 	if (!HasAuthority()) { return; }
@@ -661,6 +671,9 @@ void AYKPlayerController::CTS_ChangeReady_Implementation(bool bNewReady)
 
 	AYKPlayerState* YoinkPlayerState = GetPlayerState<AYKPlayerState>();
 	if (YoinkPlayerState == nullptr) { return; }
+
+	//방장은 준비 버튼이 없음
+	if (YoinkPlayerState->IsLeader()) { return; }
 
 	YoinkPlayerState->ChangeReady(bNewReady);
 	UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 준비 상태: %s"), *YoinkPlayerState->GetPlayerName(), bNewReady ? TEXT("준비") : TEXT("대기"));

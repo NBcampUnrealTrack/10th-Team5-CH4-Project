@@ -24,6 +24,12 @@ public:
     //로비에서 준비를 눌렀으면 true
     bool IsReady() const { return bIsReady; }
 
+    //이 플레이어를 방장으로 정하거나 해제하기. 서버에서만 동작
+    void ChangeLeader(bool bNewLeader);
+
+    //방장이면 true. 방장은 준비 대신 게임 시작 버튼
+    bool IsLeader() const { return bIsLeader; }
+
 
 private:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -31,6 +37,10 @@ private:
     //로비 준비 상태. 서버만 바꾸고 모든 클라에 복제
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "Lobby", meta = (AllowPrivateAccess = "true"))
     bool bIsReady = false;
+
+    //방장 여부. 로비에 처음 들어온 사람, 나가면 다음 사람에게 넘어감
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "Lobby", meta = (AllowPrivateAccess = "true"))
+    bool bIsLeader = false;
 
 //팀 번호.  YKDataTables.h의 EYKTeam 사용
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "Team", meta = (AllowPrivateAccess = "true"))

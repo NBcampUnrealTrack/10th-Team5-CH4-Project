@@ -19,9 +19,6 @@ class YOINK_API AYKPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
- 
-	UFUNCTION(Server, Reliable)
-	void CTS_StartMatch();
 
 	//입력 에셋의 기본 참조를 연결해 BP 수동 지정을 생략할 수 있게 함
 	AYKPlayerController();
@@ -144,6 +141,10 @@ private:
 		//로비에서 준비 상태를 서버에 요청
 		UFUNCTION(Server, Reliable)
 		void CTS_ChangeReady(bool bNewReady);
+
+		//방장이 게임 시작을 서버에 요청함. 인원과 준비를 확인한 뒤 경기 맵으로 이동
+		UFUNCTION(Server, Reliable)
+		void CTS_StartMatch();
 
 	private:
 		//준비 임시 키 입력 
