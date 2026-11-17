@@ -5,6 +5,8 @@
 #include "Core/YKDataTables.h"
 #include "YKStatusEffectComponent.generated.h"
 
+class ACharacter;
+class UAnimMontage;
 class UDataTable;
 class UNiagaraComponent;
 
@@ -39,6 +41,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Status Effect")
 	bool bCanBeLaunched = true;
 
+	//뼈대가 달라서 각 캐릭터 BP에서 자기 모션을 지정함. 래그돌은 쓰지 않음
+	UPROPERTY(EditDefaultsOnly, Category = "Status Effect|Animation")
+	TMap<EYKStatusEffect, TObjectPtr<UAnimMontage>> StatusMontages;
+
 private:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -53,6 +59,9 @@ private:
 
 	//이전 상태 파티클을 끄고 지금 상태 파티클을 띄움. 서버·클라이언트가 각자 상태가 바뀔 때 부름
 	void RefreshStatusParticle();
+
+	//이전 상태 모션을 멈추고 지금 상태 모션을 재생함
+	void RefreshStatusMontage(ACharacter* Character);
 
 	//상태 이름과 같은 행을 찾음. 없으면 경고를 남기고 nullptr을 돌려줌
 	const FYKStatusEffectRow* FindStatusRow(EYKStatusEffect Status) const;
@@ -76,4 +85,8 @@ private:
 	//지금 띄워 둔 상태이상 파티클임. 회복하면 끔
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> StatusParticle;
+
+	//회복할 때 상태 모션만 멈추려고 저장함
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> ActiveStatusMontage;
 };

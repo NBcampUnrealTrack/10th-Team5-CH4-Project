@@ -1,5 +1,8 @@
 #include "Components/YKStatusEffectComponent.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -148,8 +151,52 @@ void UYKStatusEffectComponent::HandleStatusChanged(EYKStatusEffect PreviousStatu
 	}
 
 	RefreshStatusParticle();
+	RefreshStatusMontage(Character);
 
 	OnStatusChanged.Broadcast(CurrentStatus);
+}
+
+void UYKStatusEffectComponent::RefreshStatusMontage(ACharacter* Character)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	UAnimInstance* AnimInstance = Character->GetMesh()->GetAnimInstance();
+	if (!AnimInstance)
+	{
+		ActiveStatusMontage = nullptr;
+		return;
+	}
+
+	if (ActiveStatusMontage)
+	{
+		AnimInstance->Montage_Stop(0.1f, ActiveStatusMontage);
+		ActiveStatusMontage = nullptr;
+	}
+
+	if (CurrentStatus == EYKStatusEffect::None || CurrentStatus == EYKStatusEffect::Ragdoll)
+	{
+		return;
+	}
+
+	const TObjectPtr<UAnimMontage>* Montage = StatusMontages.Find(CurrentStatus);
+	if (!Montage || !*Montage || AnimInstance->Montage_Play(*Montage) <= 0.0f)
+	{
+		return;
+	}
+
+	ActiveStatusMontage = *Montage;
+	if (CurrentStatus == EYKStatusEffect::Dancing)
+	{
+		//춤은 상태가 풀릴 때까지 첫 섹션을 반복함
+		const FName Section = ActiveStatusMontage->GetSectionName(0);
+		if (Section != NAME_None)
+		{
+			AnimInstance->Montage_SetNextSection(Section, Section, ActiveStatusMontage);
+		}
+	}
 }
 
 void UYKStatusEffectComponent::RefreshStatusParticle()
