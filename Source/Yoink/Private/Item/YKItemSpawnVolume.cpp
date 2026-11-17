@@ -36,7 +36,7 @@ void AYKItemSpawnVolume::BeginPlay()
 	
 }
 
-//¹İµå½Ã 1°³ »ı¼ºÀÌ¶ó ÇÊ¿ä¾øÀ½
+//ë°˜ë“œì‹œ 1ê°œ ìƒì„±ì´ë¼ í•„ìš”ì—†ìŒ
 //void AYKItemSpawnVolume::FindSpawnManager()
 //{
 //
@@ -75,16 +75,22 @@ void AYKItemSpawnVolume::Tick(float DeltaTime)
 }
 
 void AYKItemSpawnVolume::SpawnInitialItems(
-    AYKItemSpawnManager* InSpawnManager)
+    AYKItemSpawnManager* InSpawnManager,
+    EYKPhase CurrentPhase)
 {
 
-    // ¼­¹ö¿¡¼­¸¸ ½ÇÇà
+    // ì„œë²„ì—ì„œë§Œ ì‹¤í–‰
     if (!HasAuthority())
     {
         return;
     }
 
-    // À¯È¿¼º °Ë»ç
+    if (bHasSpawnedInitialItems || SpawnPhase != CurrentPhase)
+    {
+        return;
+    }
+
+    // ìœ íš¨ì„± ê²€ì‚¬
     if (!IsValid(InSpawnManager) || !IsValid(SpawnCollision))
     {
         UE_LOG(LogTemp, Error,
@@ -106,20 +112,22 @@ void AYKItemSpawnVolume::SpawnInitialItems(
         return;
     }
 
-    // ·£´ı ½ºÆù °³¼ö °áÁ¤
+    bHasSpawnedInitialItems = true;
+
+    // ëœë¤ ìŠ¤í° ê°œìˆ˜ ê²°ì •
     const int32 RandomSpawnCount = FMath::RandRange(
         MinSpawnCount,
         MaxSpawnCount
     );
 
-    // Box ¿µ¿ª Å©±â
+    // Box ì˜ì—­ í¬ê¸°
     const FVector Extent = SpawnCollision->GetScaledBoxExtent();
 
     // Box Transform
     const FTransform BoxTransform =
         SpawnCollision->GetComponentTransform();
 
-    // ¹Ù´Ú Å½»ö Ãæµ¹ ¼³Á¤
+    // ë°”ë‹¥ íƒìƒ‰ ì¶©ëŒ ì„¤ì •
     FCollisionQueryParams QueryParams;
     QueryParams.AddIgnoredActor(this);
 
@@ -129,7 +137,7 @@ void AYKItemSpawnVolume::SpawnInitialItems(
 
     for (int32 i = 0; i < RandomSpawnCount; ++i)
     {
-        // ·£´ı ¾ÆÀÌÅÛ Å¬·¡½º ¼±ÅÃ
+        // ëœë¤ ì•„ì´í…œ í´ë˜ìŠ¤ ì„ íƒ
         const int32 RandomClassIndex = FMath::RandRange(
             0,
             ItemClasses.Num() - 1
@@ -143,18 +151,18 @@ void AYKItemSpawnVolume::SpawnInitialItems(
             continue;
         }
 
-        // Box ³»ºÎ ·£´ı X, Y ÁÂÇ¥ °è»ê
+        // Box ë‚´ë¶€ ëœë¤ X, Y ì¢Œí‘œ ê³„ì‚°
         const FVector LocalOffset(
             FMath::FRandRange(-Extent.X, Extent.X),
             FMath::FRandRange(-Extent.Y, Extent.Y),
             Extent.Z + 50.0f
         );
 
-        // ¿ùµå ÁÂÇ¥ º¯È¯
+        // ì›”ë“œ ì¢Œí‘œ ë³€í™˜
         const FVector TraceStart =
             BoxTransform.TransformPosition(LocalOffset);
 
-        // ¿ùµå ZÃà ¾Æ·¡ ¹æÇâÀ¸·Î Å½»ö
+        // ì›”ë“œ Zì¶• ì•„ë˜ ë°©í–¥ìœ¼ë¡œ íƒìƒ‰
         const FVector TraceEnd =
             TraceStart - FVector(0.0f, 0.0f, FloorTraceDistance);
 
@@ -168,7 +176,7 @@ void AYKItemSpawnVolume::SpawnInitialItems(
             QueryParams
         );
 
-        // ¹Ù´ÚÀ» Ã£Áö ¸øÇÏ¸é »ı¼ºÇÏÁö ¾ÊÀ½
+        // ë°”ë‹¥ì„ ì°¾ì§€ ëª»í•˜ë©´ ìƒì„±í•˜ì§€ ì•ŠìŒ
         if (!bHitFloor)
         {
             UE_LOG(LogTemp, Warning,
@@ -178,7 +186,7 @@ void AYKItemSpawnVolume::SpawnInitialItems(
             continue;
         }
 
-        // ¹Ù´Ú Ãæµ¹ À§Ä¡¿¡ ¾ÆÀÌÅÛ »ı¼º
+        // ë°”ë‹¥ ì¶©ëŒ ìœ„ì¹˜ì— ì•„ì´í…œ ìƒì„±
         const FTransform SpawnTransform(
             FRotator::ZeroRotator,
             HitResult.ImpactPoint
@@ -199,7 +207,7 @@ void AYKItemSpawnVolume::SpawnInitialItems(
             continue;
         }
 
-        // Static Mesh À¯È¿¼º °Ë»ç
+        // Static Mesh ìœ íš¨ì„± ê²€ì‚¬
         if (!IsValid(SpawnedItem->ItemMesh) ||
             !SpawnedItem->ItemMesh->GetStaticMesh())
         {
@@ -209,7 +217,7 @@ void AYKItemSpawnVolume::SpawnInitialItems(
             continue;
         }
 
-        // Static MeshÀÇ ¿ùµå ¹Ù¿îµù ¹Ú½º °è»ê
+        // Static Meshì˜ ì›”ë“œ ë°”ìš´ë”© ë°•ìŠ¤ ê³„ì‚°
         const FBox MeshBounds =
             SpawnedItem->ItemMesh->Bounds.GetBox();
 
@@ -218,7 +226,7 @@ void AYKItemSpawnVolume::SpawnInitialItems(
             continue;
         }
 
-        // ¸Ş½Ã ÃÖÇÏ´ÜÀ» ¹Ù´Ú¿¡ ¸ÂÃß±â À§ÇÑ Z º¸Á¤
+        // ë©”ì‹œ ìµœí•˜ë‹¨ì„ ë°”ë‹¥ì— ë§ì¶”ê¸° ìœ„í•œ Z ë³´ì •
         FVector CorrectedLocation =
             SpawnedItem->GetActorLocation();
 
