@@ -322,19 +322,19 @@ void UYKDayPhaseWidget::UpdatePlayerList()
         switch (Teammate->GetStrategy())
         {
         case EYKStrategy::Defense:
-            StrategyText = FText::FromString(TEXT("방어"));
+            StrategyText = FText::FromString(TEXT("Defense"));
             break;
 
         case EYKStrategy::Attack:
-            StrategyText = FText::FromString(TEXT("공격"));
+            StrategyText = FText::FromString(TEXT("Attack"));
             break;
 
         case EYKStrategy::Farming:
-            StrategyText = FText::FromString(TEXT("파밍"));
+            StrategyText = FText::FromString(TEXT("Farming"));
             break;
 
         default:
-            StrategyText = FText::FromString(TEXT("미선택"));
+            StrategyText = FText::FromString(TEXT("None"));
             break;
         }
 

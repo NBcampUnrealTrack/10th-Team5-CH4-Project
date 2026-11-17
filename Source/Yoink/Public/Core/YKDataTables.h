@@ -185,3 +185,54 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     bool bTwoHanded = false;
 };
+
+// ---------------------------------------------------------------
+// 경기 결과 데이터
+// ---------------------------------------------------------------
+
+// 페이즈별 팀 결과
+USTRUCT(BlueprintType)
+struct FPhaseResult
+{
+    GENERATED_BODY()
+
+    // 종료된 페이즈
+    UPROPERTY(BlueprintReadOnly)
+    EYKPhase Phase = EYKPhase::NotStarted;
+
+    // Team0 누적 점수
+    UPROPERTY(BlueprintReadOnly)
+    int32 Team0Score = 0;
+
+    // Team1 누적 점수
+    UPROPERTY(BlueprintReadOnly)
+    int32 Team1Score = 0;
+
+    // 해당 페이즈 승리 팀
+    UPROPERTY(BlueprintReadOnly)
+    EYKTeam WinnerTeam = EYKTeam::None;
+};
+
+
+// 플레이어별 경기 통계
+USTRUCT(BlueprintType)
+struct FPlayerStatistics
+{
+    GENERATED_BODY()
+
+    // 플레이어 고유 ID
+    UPROPERTY(BlueprintReadOnly)
+    FString PlayerID;
+
+    // 플레이어 이름
+    UPROPERTY(BlueprintReadOnly)
+    FString PlayerName;
+
+    // 훔친 물건의 총 가치
+    UPROPERTY(BlueprintReadOnly)
+    int32 StolenValue = 0;
+
+    // 기절시킨 플레이어 수
+    UPROPERTY(BlueprintReadOnly)
+    int32 KnockdownCount = 0;
+};

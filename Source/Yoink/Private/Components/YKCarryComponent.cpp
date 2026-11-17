@@ -684,11 +684,17 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		}
 		return false;
 	}
+
+	// 아이템의 마지막 운반자 기록 희중
+	Item->SetLastCarrierPlayerState(Character->GetPlayerState());
+	//
+
 	Item->ForceNetUpdate();
 
 	const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
 	CarriedItems.Add(Item);
 	CommitCarriedItems(PreviousItems);
+
 	return true;
 }
 

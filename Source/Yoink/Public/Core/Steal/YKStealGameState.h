@@ -17,7 +17,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPhaseChanged);
 // 게임 입력 잠금 변경 이벤트
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnGameplayInputLockChanged);
 
-
+class APlayerState;
 
 UCLASS()
 class YOINK_API AYKStealGameState : public AYKGameState
@@ -93,6 +93,23 @@ public:
     UFUNCTION(BlueprintPure, Category = "Steal|Phase")
     float GetPhaseDuration() const;
 
+// ---------------------------------------------------------------
+// 경기 결과 관리
+// ---------------------------------------------------------------
+
+// 페이즈 결과 기록
+    void RecordPhaseResult(EYKPhase Phase, EYKTeam WinnerTeam);
+
+    // 플레이어가 훔친 가치 누적
+    void AddPlayerStolenValue(APlayerState* Player, int32 Value);
+
+    // 플레이어 기절 횟수 증가
+    void AddPlayerKnockdown(APlayerState* Player);
+
+    // 결과 배열 반환
+    const TArray<FPhaseResult>& GetPhaseResults() const;
+    const TArray<FPlayerStatistics>& GetPlayerStatistics() const;
+
 protected:
 
     // 현재 게임 단계
@@ -139,5 +156,11 @@ protected:
     UFUNCTION()
     void OnRep_GameplayInputLocked();
 
-    
+    // 페이즈별 경기 결과
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Result")
+    TArray<FPhaseResult> PhaseResults;
+
+    // 플레이어별 경기 통계
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Result")
+    TArray<FPlayerStatistics> PlayerStatistics;
 };
