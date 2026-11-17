@@ -153,7 +153,8 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
     // GameState에 단계 정보 전달
     StealGameState->SetPhaseState(
         PhaseInfo.Phase,
-        EndServerTime
+        EndServerTime,
+        PhaseInfo.Duration
     );
 
     // 기존 타이머 제거
@@ -202,6 +203,37 @@ void AYKStealGameMode::AdvancePhase()
     const int32 Team0Score = TeamScores[0];
     const int32 Team1Score = TeamScores[1];
 
+    // 점수를 GameState에 먼저 공개
+    PublishScores();
+
+    // 승리 팀 판정
+    EYKTeam WinnerTeam = EYKTeam::None;
+
+    if (Team0Score > Team1Score)
+    {
+        WinnerTeam = EYKTeam::Team0;
+    }
+    else if (Team1Score > Team0Score)
+    {
+        WinnerTeam = EYKTeam::Team1;
+    }
+
+    // GameState에 페이즈 결과 기록
+    AYKStealGameState* StealGameState =
+        GetGameState<AYKStealGameState>();
+
+    if (!StealGameState)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("StealGameState is missing."));
+        return;
+    }
+
+    StealGameState->RecordPhaseResult(
+        FinishedPhase,
+        WinnerTeam
+    );
+
     // 페이즈 정산 로그
     UE_LOG(LogTemp, Warning,
         TEXT("========== PHASE SETTLEMENT =========="));
@@ -218,22 +250,9 @@ void AYKStealGameMode::AdvancePhase()
         TEXT("Team 1 Score: %d"),
         Team1Score);
 
-    // 승리 팀 판정
-    if (Team0Score > Team1Score)
-    {
-        UE_LOG(LogTemp, Warning,
-            TEXT("PHASE WINNER: TEAM 0"));
-    }
-    else if (Team1Score > Team0Score)
-    {
-        UE_LOG(LogTemp, Warning,
-            TEXT("PHASE WINNER: TEAM 1"));
-    }
-    else
-    {
-        UE_LOG(LogTemp, Warning,
-            TEXT("PHASE RESULT: DRAW"));
-    }
+    UE_LOG(LogTemp, Warning,
+        TEXT("Phase Winner: %d"),
+        static_cast<int32>(WinnerTeam));
 
     UE_LOG(LogTemp, Warning,
         TEXT("======================================"));
@@ -390,6 +409,7 @@ void AYKStealGameMode::FinishMatch()
     // 경기 종료 상태로 변경
     StealGameState->SetPhaseState(
         EYKPhase::Finished,
+        0.0f,
         0.0f
     );
 

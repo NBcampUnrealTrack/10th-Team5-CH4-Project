@@ -4,6 +4,7 @@
 #include "Core/Steal/YKStealGameState.h"
 #include "Net/UnrealNetwork.h"
 #include "Core/YKDataTables.h"
+#include "GameFramework/PlayerState.h"
 
 AYKStealGameState::AYKStealGameState()
 {
@@ -20,6 +21,8 @@ AYKStealGameState::AYKStealGameState()
 
     // 게임 입력 잠금 초기화
     bGameplayInputLocked = false;
+    
+    PhaseDuration = 0.0f;
 }
 
 
@@ -58,7 +61,8 @@ EYKMatchResult AYKStealGameState::GetMatchResult() const
 
 void AYKStealGameState::SetPhaseState(
     EYKPhase NewPhase,
-    float EndServerTime)
+    float EndServerTime,
+    float Duration)
 {
     if (!HasAuthority())
     {
@@ -69,8 +73,8 @@ void AYKStealGameState::SetPhaseState(
 
     CurrentPhase = NewPhase;
     PhaseEndServerTime = EndServerTime;
+    PhaseDuration = FMath::Max(0.0f, Duration);
 
-    // 서버에서도 페이즈 변경 이벤트 발생
     if (bPhaseChanged)
     {
         OnPhaseChanged.Broadcast();
@@ -181,6 +185,12 @@ void AYKStealGameState::GetLifetimeReplicatedProps(
     DOREPLIFETIME(AYKStealGameState, MatchResult);
 
     DOREPLIFETIME(AYKStealGameState, bGameplayInputLocked);
+
+    DOREPLIFETIME(AYKStealGameState, PhaseDuration);
+
+    DOREPLIFETIME(AYKStealGameState, PhaseResults);
+
+    DOREPLIFETIME(AYKStealGameState, PlayerStatistics);
 }
 
 void AYKStealGameState::OnRep_CurrentPhase()
@@ -228,4 +238,125 @@ void AYKStealGameState::SetGameplayInputLocked(bool bLocked)
 void AYKStealGameState::OnRep_GameplayInputLocked()
 {
     OnGameplayInputLockChanged.Broadcast();
+}
+
+float AYKStealGameState::GetPhaseDuration() const
+{
+    return PhaseDuration;
+}
+
+// ---------------------------------------------------------------
+// 경기 결과 관리
+// ---------------------------------------------------------------
+
+void AYKStealGameState::RecordPhaseResult(
+    EYKPhase Phase,
+    EYKTeam WinnerTeam)
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    if (Phase == EYKPhase::NotStarted ||
+        Phase == EYKPhase::Finished)
+    {
+        return;
+    }
+
+    FPhaseResult NewResult;
+
+    NewResult.Phase = Phase;
+    NewResult.Team0Score = PublicScores[0];
+    NewResult.Team1Score = PublicScores[1];
+    NewResult.WinnerTeam = WinnerTeam;
+
+    PhaseResults.Add(NewResult);
+
+    ForceNetUpdate();
+}
+
+
+void AYKStealGameState::AddPlayerStolenValue(
+    APlayerState* Player,
+    int32 Value)
+{
+    if (!HasAuthority() || !IsValid(Player) || Value <= 0)
+    {
+        return;
+    }
+
+    const FString PlayerID =
+        FString::FromInt(Player->GetPlayerId());
+
+    FPlayerStatistics* Statistics = PlayerStatistics.FindByPredicate(
+        [&PlayerID](const FPlayerStatistics& Entry)
+        {
+            return Entry.PlayerID == PlayerID;
+        });
+
+    if (Statistics)
+    {
+        Statistics->StolenValue += Value;
+    }
+    else
+    {
+        FPlayerStatistics NewStatistics;
+
+        NewStatistics.PlayerID = PlayerID;
+        NewStatistics.PlayerName = Player->GetPlayerName();
+        NewStatistics.StolenValue = Value;
+
+        PlayerStatistics.Add(NewStatistics);
+    }
+
+    ForceNetUpdate();
+}
+
+
+void AYKStealGameState::AddPlayerKnockdown(
+    APlayerState* Player)
+{
+    if (!HasAuthority() || !IsValid(Player))
+    {
+        return;
+    }
+
+    const FString PlayerID =
+        FString::FromInt(Player->GetPlayerId());
+
+    FPlayerStatistics* Statistics = PlayerStatistics.FindByPredicate(
+        [&PlayerID](const FPlayerStatistics& Entry)
+        {
+            return Entry.PlayerID == PlayerID;
+        });
+
+    if (Statistics)
+    {
+        Statistics->KnockdownCount++;
+    }
+    else
+    {
+        FPlayerStatistics NewStatistics;
+
+        NewStatistics.PlayerID = PlayerID;
+        NewStatistics.PlayerName = Player->GetPlayerName();
+        NewStatistics.KnockdownCount = 1;
+
+        PlayerStatistics.Add(NewStatistics);
+    }
+
+    ForceNetUpdate();
+}
+
+
+const TArray<FPhaseResult>& AYKStealGameState::GetPhaseResults() const
+{
+    return PhaseResults;
+}
+
+
+const TArray<FPlayerStatistics>& AYKStealGameState::GetPlayerStatistics() const
+{
+    return PlayerStatistics;
 }

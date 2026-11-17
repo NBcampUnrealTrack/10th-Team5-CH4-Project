@@ -11,6 +11,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "UObject/ConstructorHelpers.h"
+#include "GameFramework/PlayerState.h"
 
 // Sets default values
 AYKBaseItem::AYKBaseItem()
@@ -289,4 +290,19 @@ void AYKBaseItem::OnInteractionEndOverlap(
 		return;
 
 	SetOutlineEnabled(false);
+}
+
+void AYKBaseItem::SetLastCarrierPlayerState(APlayerState* Player)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	LastCarrierPlayerState = Player;
+}
+
+APlayerState* AYKBaseItem::GetLastCarrierPlayerState() const
+{
+	return LastCarrierPlayerState;
 }
