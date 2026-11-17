@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/YKDataTables.h"
 #include "GameFramework/Actor.h"
 #include "YKItemSpawnVolume.generated.h"
 
@@ -20,43 +21,53 @@ public:
 	AYKItemSpawnVolume();
 
 
-    // ÃÊ±â ¾ÆÀÌÅÛ ½ºÆù
-    void SpawnInitialItems(AYKItemSpawnManager* InSpawnManager);
+    // ì´ˆê¸° ì•„ì´í…œ ìŠ¤í°
+    void SpawnInitialItems(AYKItemSpawnManager* InSpawnManager,
+        EYKPhase CurrentPhase = EYKPhase::NotStarted);
 
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
 
-    // ¾ÆÀÌÅÛ ½ºÆù ¿µ¿ª
+    // ì•„ì´í…œ ìŠ¤í° ì˜ì—­
     UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Spawn",  meta = (AllowPrivateAccess = "true"))
     TObjectPtr<UBoxComponent> SpawnCollision;
 
-    // ½ºÆù °¡´ÉÇÑ ¾ÆÀÌÅÛ ºí·çÇÁ¸°Æ® ¸ñ·Ï
+    // ìŠ¤í° ê°€ëŠ¥í•œ ì•„ì´í…œ ë¸”ë£¨í”„ë¦°íŠ¸ ëª©ë¡
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn")
     TArray<TSubclassOf<AYKBaseItem>> ItemClasses;
 
-    // ÃÖ¼Ò ½ºÆù °³¼ö
+    //NotStartedë©´ ê²Œì„ ì‹œì‘ ë•Œ ìƒì„±í•¨
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn")
+    EYKPhase SpawnPhase = EYKPhase::NotStarted;
+
+    // ìµœì†Œ ìŠ¤í° ê°œìˆ˜
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn",
         meta = (ClampMin = "0"))
     int32 MinSpawnCount = 1;
 
-    // ÃÖ´ë ½ºÆù °³¼ö
+    // ìµœëŒ€ ìŠ¤í° ê°œìˆ˜
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn",
         meta = (ClampMin = "0"))
     int32 MaxSpawnCount = 8;
 
-    // ¾ÆÀÌÅÛ ½ºÆù °ü¸®ÀÚ
+    // ì•„ì´í…œ ìŠ¤í° ê´€ë¦¬ì
     UPROPERTY(Transient)
     TObjectPtr<AYKItemSpawnManager> SpawnManager;
 
-    // ½ºÆù °ü¸®ÀÚ Å½»ö(1°³ »ı¼ºÀÌ¶ó ÇÊ¿ä¾øÀ½)
+    // ìŠ¤í° ê´€ë¦¬ì íƒìƒ‰(1ê°œ ìƒì„±ì´ë¼ í•„ìš”ì—†ìŒ)
     //void FindSpawnManager();
 
-    // ¹Ù´Ú Å½»ö ÃÖ´ë °Å¸®
+    // ë°”ë‹¥ íƒìƒ‰ ìµœëŒ€ ê±°ë¦¬
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Spawn",
         meta = (ClampMin = "100"))
     float FloorTraceDistance = 5000.0f;
+
+private:
+    //ë‹¨ê³„ê°€ ë‹¤ì‹œ ì‹œì‘ë¼ë„ ì¤‘ë³µ ìƒì„±í•˜ì§€ ì•ŠìŒ
+    bool bHasSpawnedInitialItems = false;
+
 public:	
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;

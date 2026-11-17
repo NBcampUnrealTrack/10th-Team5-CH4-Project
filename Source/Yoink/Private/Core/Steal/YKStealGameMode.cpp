@@ -13,7 +13,7 @@ AYKStealGameMode::AYKStealGameMode()
 {
     GameStateClass = AYKStealGameState::StaticClass();
 
-    // Team0, Team1 Á¡¼ö ÃÊ±âÈ­
+    // Team0, Team1 ï¿½ÂÂˆÂ˜ ç¥Âˆæ¹²ê³ Â™Â”
     TeamScores.Init(0, 2);
 }
 
@@ -21,7 +21,7 @@ void AYKStealGameMode::StartPlay()
 {
     Super::StartPlay();
 
-    // ½ºÆù ¸Å´ÏÀú »ı¼º
+    // ÂŠã…½ ï§ã…»Â‹Âˆï¿½Â€ ÂƒÂÂ„
     if (!ItemSpawnManagerClass)
     {
         UE_LOG(LogTemp, Error,
@@ -49,7 +49,25 @@ void AYKStealGameMode::StartPlay()
     UE_LOG(LogTemp, Log,
         TEXT("ItemSpawnManager created successfully."));
 
-    // ·¹º§¿¡ ¹èÄ¡µÈ ¸ğµç SpawnVolume Å½»ö
+    SpawnItemsForPhase(EYKPhase::NotStarted);
+
+    // æ¹²ê³—ã€ˆ PhaseData å¯ƒÂ€ï§Â
+    if (!ValidatePhaseData())
+    {
+        return;
+    }
+
+    StartPhase(0);
+}
+
+void AYKStealGameMode::SpawnItemsForPhase(EYKPhase Phase)
+{
+    if (!HasAuthority() || !IsValid(ItemSpawnManager))
+    {
+        return;
+    }
+
+    // ï¿½Âˆè¸°â‘¥Â—Â è«›ê³—Â˜ÂÂœ ï§â‘¤Â“ SpawnVolume ÂƒÂÂƒÂ‰
     int32 SpawnVolumeCount = 0;
 
     for (TActorIterator<AYKItemSpawnVolume> It(GetWorld()); It; ++It)
@@ -63,27 +81,20 @@ void AYKStealGameMode::StartPlay()
 
         SpawnVolumeCount++;
 
-        // Manager¸¦ Àü´ŞÇÏ°í ÃÊ±â ¾ÆÀÌÅÛ ½ºÆù
-        SpawnVolume->SpawnInitialItems(ItemSpawnManager);
+        // Managerç‘œ ï¿½Â„Â‹Ñ‹Â•Â˜æ€¨ ç¥Âˆæ¹² Â•Â„ÂëŒ„Â…Âœ ÂŠã…½
+        SpawnVolume->SpawnInitialItems(ItemSpawnManager, Phase);
     }
 
     UE_LOG(LogTemp, Log,
         TEXT("Found SpawnVolumes: %d"),
         SpawnVolumeCount);
 
-    // ±âÁ¸ PhaseData °ËÁõ
-    if (!ValidatePhaseData())
-    {
-        return;
-    }
-
-    StartPhase(0);
 }
 
 
 
 
-// µ¥ÀÌÅÍ °ËÁõ
+// Âê³—ÂëŒ„Â„ å¯ƒÂ€ï§Â
 bool AYKStealGameMode::ValidatePhaseData() const
 {
     if (!PhaseData)
@@ -116,7 +127,7 @@ bool AYKStealGameMode::ValidatePhaseData() const
     return true;
 }
 
-// ´Ü°è ½ÃÀÛ
+// Â‹â‘£Â„ Â‹ÂœÂÂ‘
 void AYKStealGameMode::StartPhase(int32 PhaseIndex)
 {
 
@@ -139,28 +150,30 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
         return;
     }
 
-    // DataAsset¿¡ ¼³Á¤µÈ ÆäÀÌÁî Á¤Áö ¿©ºÎ¿¡ µû¶ó ÀÔ·Â Àá±İ
+    // DataAssetÂ—Â Â„ã…¼Â•ÂÂœ Â˜ÂëŒÂˆ ï¿½Â•ï§Â€ Â—Ñ‰Â€Â—Â Â”ê³•Â ÂÂ…ï¿½ Âæ¹²Âˆ
     StealGameState->SetGameplayInputLocked(PhaseInfo.IsPhaseStop);
 
-    // ¼­¹ö ±âÁØ ÇöÀç ½Ã°£
+    // Â„Âœè¸°Â„ æ¹²ê³—Â€ Â˜Â„Â Â‹Âœåª›Â„
     const float ServerTime =
         StealGameState->GetServerWorldTimeSeconds();
 
-    // ´Ü°è Á¾·á ½Ã°£ °è»ê
+    // Â‹â‘£Â„ é†«Â…çŒ·ÂŒ Â‹Âœåª›Â„ æ€¨Â„Â‚
     const float EndServerTime =
         ServerTime + PhaseInfo.Duration;
 
-    // GameState¿¡ ´Ü°è Á¤º¸ Àü´Ş
+    // GameStateÂ—Â Â‹â‘£Â„ ï¿½Â•è¹‚ ï¿½Â„Â‹
     StealGameState->SetPhaseState(
         PhaseInfo.Phase,
         EndServerTime,
         PhaseInfo.Duration
     );
 
-    // ±âÁ¸ Å¸ÀÌ¸Ó Á¦°Å
+    SpawnItemsForPhase(PhaseInfo.Phase);
+
+    // æ¹²ê³—ã€ˆ ÂƒÂ€ÂëŒ€ã‰§ ï¿½Âœå«„
     GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 
-    // ´Ü°è Á¾·á ÈÄ ´ÙÀ½ ´Ü°è ½ÇÇà
+    // Â‹â‘£Â„ é†«Â…çŒ·ÂŒ Â›Â„ Â‹ã…¼ÂÂŒ Â‹â‘£Â„ Â‹ã…½Â–Â‰
     GetWorldTimerManager().SetTimer(
         PhaseTimerHandle,
         this,
@@ -177,16 +190,16 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
     );
 }
 
-// ´ÙÀ½ ´Ü°è ÀüÈ¯
+// Â‹ã…¼ÂÂŒ Â‹â‘£Â„ ï¿½Â„Â™Â˜
 void AYKStealGameMode::AdvancePhase()
 {
-    // ¼­¹ö¿¡¼­¸¸ ½ÇÇà
+    // Â„Âœè¸°Â„Â—ÂÂ„Âœï§ÂŒ Â‹ã…½Â–Â‰
     if (!HasAuthority())
     {
         return;
     }
 
-    // ÇöÀç ÆäÀÌÁî Á¤º¸ È®ÀÎ
+    // Â˜Â„Â Â˜ÂëŒÂˆ ï¿½Â•è¹‚ Â™Â•Â
     if (!PhaseData ||
         !PhaseData->PhaseList.IsValidIndex(CurrentPhaseIndex))
     {
@@ -195,18 +208,18 @@ void AYKStealGameMode::AdvancePhase()
         return;
     }
 
-    // ÇöÀç Á¾·áµÈ ÆäÀÌÁî
+    // Â˜Â„Â é†«Â…çŒ·ÂŒÂÂœ Â˜ÂëŒÂˆ
     const EYKPhase FinishedPhase =
         PhaseData->PhaseList[CurrentPhaseIndex].Phase;
 
-    // ÆÀº° ´©Àû Á¡¼ö
+    // ÂŒÂ€è¹‚Â„ ÂˆÂ„ï¿½Â ï¿½ÂÂˆÂ˜
     const int32 Team0Score = TeamScores[0];
     const int32 Team1Score = TeamScores[1];
 
-    // Á¡¼ö¸¦ GameState¿¡ ¸ÕÀú °ø°³
+    // ì ìˆ˜ë¥¼ GameStateì— ë¨¼ì € ê³µê°œ
     PublishScores();
 
-    // ½Â¸® ÆÀ ÆÇÁ¤
+    // ìŠ¹ë¦¬ íŒ€ íŒì •
     EYKTeam WinnerTeam = EYKTeam::None;
 
     if (Team0Score > Team1Score)
@@ -218,7 +231,7 @@ void AYKStealGameMode::AdvancePhase()
         WinnerTeam = EYKTeam::Team1;
     }
 
-    // GameState¿¡ ÆäÀÌÁî °á°ú ±â·Ï
+    // GameStateì— í˜ì´ì¦ˆ ê²°ê³¼ ê¸°ë¡
     AYKStealGameState* StealGameState =
         GetGameState<AYKStealGameState>();
 
@@ -234,7 +247,7 @@ void AYKStealGameMode::AdvancePhase()
         WinnerTeam
     );
 
-    // ÆäÀÌÁî Á¤»ê ·Î±×
+    // í˜ì´ì¦ˆ ì •ì‚° ë¡œê·¸
     UE_LOG(LogTemp, Warning,
         TEXT("========== PHASE SETTLEMENT =========="));
 
@@ -257,7 +270,7 @@ void AYKStealGameMode::AdvancePhase()
     UE_LOG(LogTemp, Warning,
         TEXT("======================================"));
 
-    // ´ÙÀ½ ÆäÀÌÁî È®ÀÎ
+    // Â‹ã…¼ÂÂŒ Â˜ÂëŒÂˆ Â™Â•Â
     const int32 NextPhaseIndex = CurrentPhaseIndex + 1;
 
     if (!PhaseData->PhaseList.IsValidIndex(NextPhaseIndex))
@@ -266,19 +279,19 @@ void AYKStealGameMode::AdvancePhase()
         return;
     }
 
-    // ´ÙÀ½ ÆäÀÌÁî ½ÃÀÛ
+    // Â‹ã…¼ÂÂŒ Â˜ÂëŒÂˆ Â‹ÂœÂÂ‘
     StartPhase(NextPhaseIndex);
 }
 
 void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
 {
-    // ¼­¹ö¿¡¼­¸¸ Á¡¼ö º¯°æ
+    // Â„Âœè¸°Â„Â—ÂÂ„Âœï§ÂŒ ï¿½ÂÂˆÂ˜ è¹‚Â€å¯ƒ
     if (!HasAuthority())
     {
         return;
     }
     
-    // 0Á¡Àº ¹«½Ã
+    // 0ï¿½ÂÂÂ€ è‡¾ëŒÂ‹Âœ
     if (Points == 0)
     {
         return;
@@ -286,28 +299,28 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
 
     const int32 TeamIndex = static_cast<int32>(Team);
 
-    // À¯È¿ÇÑ ÆÀÀÎÁö È®ÀÎ
+    // ÂœÂšâ‘¦Â•Âœ ÂŒÂ€Âëª„Â€ Â™Â•Â
     if (!TeamScores.IsValidIndex(TeamIndex))
     {
         return;
     }
 
-    // º¯°æ Àü Á¡¼ö
+    // è¹‚Â€å¯ƒ ï¿½Â„ ï¿½ÂÂˆÂ˜
     const int32 PreviousScore = TeamScores[TeamIndex];
 
-    // º¯°æ ÈÄ Á¡¼ö °è»ê
+    // è¹‚Â€å¯ƒ Â›Â„ ï¿½ÂÂˆÂ˜ æ€¨Â„Â‚
     const int32 NewScore = FMath::Max(0, PreviousScore + Points);
 
-    // ½ÇÁ¦ Á¡¼ö°¡ º¯°æµÇÁö ¾Ê¾Ò´Ù¸é Á¾·á
+    // Â‹ã…¼Âœ ï¿½ÂÂˆÂ˜åª›Â€ è¹‚Â€å¯ƒìˆÂÂ˜ï§Â€ Â•ÂŠÂ•Â˜Â‹ã…»ãˆƒ é†«Â…çŒ·ÂŒ
     if (PreviousScore == NewScore)
     {
         return;
     }
 
-    // Á¡¼ö Àû¿ë
+    // ï¿½ÂÂˆÂ˜ ï¿½ÂÂš
     TeamScores[TeamIndex] = NewScore;
 
-    // È­¸é¿¡ µğ¹ö±× ¸Ş½ÃÁö Ãâ·Â
+    // Â™Â”ï§ëŒÂ—Â Â”Â”è¸°Â„æ´¹ ï§Â”Â‹Âœï§Â€ ç•°Âœï¿½
     if (GEngine)
     {
         GEngine->AddOnScreenDebugMessage(
@@ -334,7 +347,7 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
 
 void AYKStealGameMode::PublishScores()
 {
-    // ¼­¹ö¿¡¼­¸¸ ½ÇÇà
+    // Â„Âœè¸°Â„Â—ÂÂ„Âœï§ÂŒ Â‹ã…½Â–Â‰
     if (!HasAuthority())
     {
         return;
@@ -349,7 +362,7 @@ void AYKStealGameMode::PublishScores()
         return;
     }
 
-    // ½ÇÁ¦ Á¡¼ö¸¦ °ø°³ Á¡¼ö·Î Àü´Ş
+    // Â‹ã…¼Âœ ï¿½ÂÂˆÂ˜ç‘œ æ€¨ë“¦Âœ ï¿½ÂÂˆÂ˜æ¿¡Âœ ï¿½Â„Â‹
     StealGameState->SetPublicScores(TeamScores);
 
     UE_LOG(
@@ -369,7 +382,7 @@ void AYKStealGameMode::FinishMatch()
         return;
     }
 
-    // ÀÌ¹Ì °æ±â°¡ Á¾·áµÇ¾ú´Ù¸é ½ÇÇàÇÏÁö ¾ÊÀ½
+    // ÂëŒ€ï¿½ å¯ƒì„ë¦°åª›Â€ é†«Â…çŒ·ÂŒÂÂ˜Â—ÂˆÂ‹ã…»ãˆƒ Â‹ã…½Â–Â‰Â•Â˜ï§Â€ Â•ÂŠÂÂŒ
     if (bIsMatchFinished)
     {
         return;
@@ -385,7 +398,7 @@ void AYKStealGameMode::FinishMatch()
         return;
     }
 
-    // ÃÖÁ¾ Á¡¼ö °ø°³
+    // ï§¤Âœé†«Â… ï¿½ÂÂˆÂ˜ æ€¨ë“¦Âœ
     PublishScores();
 
     EYKMatchResult Result = EYKMatchResult::Undecided;
@@ -403,10 +416,10 @@ void AYKStealGameMode::FinishMatch()
         Result = EYKMatchResult::Draw;
     }
 
-    // °æ±â °á°ú ÀúÀå
+    // å¯ƒì„ë¦° å¯ƒê³Œë‚µ ï¿½Â€Â
     StealGameState->SetMatchResult(Result);
 
-    // °æ±â Á¾·á »óÅÂ·Î º¯°æ
+    // å¯ƒì„ë¦° é†«Â…çŒ·ÂŒ ÂƒÂÂƒÂœæ¿¡Âœ è¹‚Â€å¯ƒ
     StealGameState->SetPhaseState(
         EYKPhase::Finished,
         0.0f,
