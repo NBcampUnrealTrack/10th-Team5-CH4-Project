@@ -13,7 +13,6 @@ class AYKBaseItem;
 class AYKBaseWeapon;
 class AYKMeleeWeapon;
 class AYKMimicItem;
-class AYKBearTrap;
 class AYKRangedWeapon;
 enum class EYKTestSpeedGaugeStyle : uint8; //[테스트 UI] 제거 시 삭제
 class UCameraComponent;
@@ -48,6 +47,51 @@ struct FYKTeamPalette
 
 //플레이어 몸체 기반 클래스임. 이동·카메라·외형은 여기에 이어서 구현함
 //[테스트 UI] Test 카테고리를 디테일 창 위쪽에 보이게 함. 제거 시 meta도 삭제
+//칼 모션 외에 근접 공격 후보로 추가할 모션임
+USTRUCT(BlueprintType)
+struct FYKMeleeAttackClip
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	TObjectPtr<UAnimSequence> Animation;
+
+	//앞으로 내딛기 시작할 프레임임. 0보다 작으면 내딛지 않음
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	int32 LungeFrame = -1;
+
+	//하체까지 움직이는 모션이면 켬. 켜면 전신 슬롯에서 재생해 걷는 다리 대신 모션의 다리 동작을 씀
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	bool bFullBody = true;
+
+	//이 모션만의 재생 속도임. 0이면 근접 공통 속도(MeleePlayRate)를 씀
+	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0"))
+	float PlayRate = 0.0f;
+
+	//켜면 거의 서 있을 때만 후보에 들어감. 제자리에서 크게 도는 모션용
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	bool bStandingOnly = false;
+
+	//전신 모션에서 이동과 다음 공격을 허용하고 섞어 빠지기 시작할 프레임임. 0보다 작으면 FullBodyAttackReleaseFraction을 씀
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	int32 ReleaseFrame = -1;
+
+	//무기 명중 판정을 켜는 프레임임. 준비 동작이 긴 모션에서 들어 올리는 중에 맞지 않게 함. 0보다 작으면 모션 시작과 함께 켬
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	int32 HitStartFrame = -1;
+};
+
+//덫이 캐릭터에 거는 효과. 상태이상 시스템과 따로 플레이어 이동 쪽에서 처리함
+UENUM(BlueprintType)
+enum class EYKTrapEffect : uint8
+{
+	None,
+	//곰덫: 제자리에 묶여 걷기·점프·대시를 못 함
+	Rooted,
+	//끈끈이 덫: 이동 속도가 줄어듦
+	Slowed
+};
+
 UCLASS(meta = (PrioritizeCategories = "Test"))
 class YOINK_API AYKPlayerCharacter : public ACharacter
 {
@@ -69,6 +113,25 @@ public:
 
 	//소유 플레이어의 대시 입력을 이동 예측에 기록함
 	void RequestDash();
+
+	//전신 공격 모션 중이라 이동을 느리게 해야 하면 참임. 이동 컴포넌트가 최고 속도에 배율을 곱함
+	bool IsAttackMoveLocked() const;
+
+	//원거리 무기가 이 방향으로 쏨. 카메라가 내려다보는 각도 대신 캐릭터 정면(수평)을 조준 방향으로 씀
+	virtual FRotator GetBaseAimRotation() const override;
+
+	//덫 액터가 밟혔을 때 서버에서 부름. 묶임이 감속보다 우선이고, 같은 효과는 더 늦게 끝나는 쪽을 씀. 기절과 겹쳐도 덫 시간은 그대로 흐름
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Trap")
+	void ApplyTrapEffect(EYKTrapEffect Effect, float Duration, float SlowMultiplier = 0.5f);
+	//지금 걸려 있는 덫 효과. 끝났으면 None
+	EYKTrapEffect GetActiveTrapEffect() const;
+	//이동 속도에 곱하는 값. 묶임 0, 감속 SlowMultiplier, 없으면 1
+	float GetTrapSpeedMultiplier() const;
+	bool IsTrapRooted() const { return GetActiveTrapEffect() == EYKTrapEffect::Rooted; }
+	float GetFullBodyAttackMoveSpeedMultiplier() const { return FullBodyAttackMoveSpeedMultiplier; }
+
+	//발소리 노티파이가 부름. 물건을 들고 있으면 운반용 발소리를 냄. 각 화면에서 따로 재생함
+	void PlayFootstep();
 
 	//대시가 실제로 시작될 때 이동 컴포넌트가 부름. 서버는 다른 화면에, 소유 클라이언트는 자기 화면에 모션을 틂
 	void HandleDashStarted();
@@ -109,13 +172,8 @@ public:
 	UFUNCTION(Server, Reliable)
 	void CTS_InteractReleased();
 
-	//자기 팀 아지트 안에서 발밑에 미믹을 놓음. 팀당 1개만 놓을 수 있음
-	UFUNCTION(Server, Reliable)
-	void CTS_PlaceMimic();
+	friend class UYKTrapSkillComponent;
 
-	//자기 팀 아지트 안에서 발밑에 곰덫을 놓음. 한 사람당 1개만 깔 수 있음
-	UFUNCTION(Server, Reliable)
-	void CTS_PlaceBearTrap();
 
 	//명중한 플레이어가 확인된 뒤 서버에서 호출할 피격 반응
 	bool ReceiveMeleeHit();
@@ -182,18 +240,18 @@ private:
 	void CTS_Attack();
 
 	//설치할 미믹 BP임
-	UPROPERTY(EditDefaultsOnly, Category = "Mimic")
-	TSubclassOf<AYKMimicItem> MimicClass;
 
-	//설치할 곰덫 BP임
-	UPROPERTY(EditDefaultsOnly, Category = "Trap")
-	TSubclassOf<AYKBearTrap> BearTrapClass;
+
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> SwordAttackAnimation;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> SwordSlashAnimation;
+
+	//칼 모션 2개와 함께 근접 공격 때 같은 확률로 고르는 추가 모션임
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
+	TArray<FYKMeleeAttackClip> ExtraMeleeAttacks;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> LightHitAnimation;
@@ -204,9 +262,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
 	TObjectPtr<UMaterialInterface> PunchFlashMaterial;
 
-	//맞은 순간부터 다시 맞지 않는 시간. 기획 기준 기절 1.5초 + 일어난 뒤 7초. 깜빡임도 이 시간 동안 이어짐. 단위는 초
+	//맞은 순간부터 다시 맞지 않는 시간. 2026-11-18 2초로 줄임(캐릭터 수치는 준석 재량). 깜빡임도 이 시간 동안 이어짐. 단위는 초
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat", meta = (ClampMin = "0.01", Units = "s"))
-	float HitInvincibleSeconds = 8.5f;
+	float HitInvincibleSeconds = 2.0f;
 
 	//서버에서만 씀. 이 시각까지 무적임
 	double HitInvincibleEndTime = -1.0;
@@ -250,7 +308,7 @@ private:
 	double NextMeleeAttackTime = 0.0;
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void MC_PlayCombatAnimation(UAnimSequence* Animation, float PlayRate, float BlendOutSeconds = 0.08f, float BlendInSeconds = 0.05f);
+	void MC_PlayCombatAnimation(UAnimSequence* Animation, float PlayRate, float BlendOutSeconds = 0.08f, float BlendInSeconds = 0.05f, bool bFullBody = false, float ReleaseFraction = -1.0f);
 
 	//주먹 판정 박스임. 공격하는 손 본에 붙이고 빈손 공격 중에만 서버에서 켬. 크기·위치는 BP에서 맞춤
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Punch", meta = (AllowPrivateAccess = "true"))
@@ -267,7 +325,7 @@ private:
 
 	//주먹을 다시 쓸 수 있을 때까지의 시간임. 목업 Q 공격처럼 길게 둬서 자주 못 쓰게 함
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", Units = "s"))
-	float PunchCooldownSeconds = 8.5f;
+	float PunchCooldownSeconds = 4.0f;
 
 	//주먹 모션에서 판정이 켜지는 프레임 구간. 왼손·오른손 모션이 같이 씀
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0"))
@@ -303,6 +361,19 @@ private:
 	int32 SwordSlashLungeFrame = 5;
 
 	FTimerHandle MeleeLungeTimer;
+	FTimerHandle MeleeHitStartTimer;
+
+	//전신 공격 중 이동 속도 배율임
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float FullBodyAttackMoveSpeedMultiplier = 0.4f;
+
+	//전신 공격은 이 비율까지 이동이 느리고, 이 비율부터 섞어 빠지면서 원래 속도와 다음 공격을 허용함
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float FullBodyAttackReleaseFraction = 0.8f;
+
+	double AttackMoveLockEndTime = 0.0;
+	FTimerHandle FullBodyAttackReleaseTimer;
+	TWeakObjectPtr<UAnimMontage> FullBodyAttackMontage;
 
 	//서버에서 내딛고, 원격 클라이언트가 조종하는 캐릭터면 그 클라이언트도 같이 내딛게 함
 	void StartAttackLunge(float Speed);
@@ -362,6 +433,22 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
 	TObjectPtr<USoundBase> PunchHitSound;
 
+	//평소 발소리임
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep")
+	TObjectPtr<USoundBase> FootstepSound;
+
+	//무거운 물건을 들고 있을 때 발소리임
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep")
+	TObjectPtr<USoundBase> CarryFootstepSound;
+
+	//발소리 볼륨 배율임
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep", meta = (ClampMin = "0.0"))
+	float FootstepVolume = 0.15f;
+
+	//운반 감속으로 속도 배율이 이 값 이하가 되면 무거운 발소리로 바꿈. 0.7이면 든 무게 합 30 이상(무게 20짜리 2개부터)
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HeavyFootstepSpeedMultiplier = 0.7f;
+
 	UFUNCTION(NetMulticast, Unreliable)
 	void MC_PlayPunchHitEffect(FVector_NetQuantize Location, FRotator FacingRotation);
 
@@ -417,6 +504,8 @@ private:
 	void PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> ExpectedWeapon);
 	virtual void BeginPlay() override;
 	virtual void PostInitializeComponents() override;
+	//덫에 묶여 있으면 점프하지 않음
+	virtual bool CanJumpInternal_Implementation() const override;
 
 	//캐릭터 수치를 읽을 DT 행임. 수치는 DT_CharacterStats에서 고침
 	UPROPERTY(EditDefaultsOnly, Category = "DataTable")
@@ -474,11 +563,18 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> StunOverlayMaterial;
 
-	UPROPERTY()
-	TObjectPtr<UDataTable> StunDurationTable;
 
 	UPROPERTY(Replicated)
 	double StunEndsAt = 0.0;
+
+	//덫 효과는 서버 시각 기준 끝 시각으로 복제해, 소유 클라이언트의 이동 예측도 같은 속도를 씀
+	UPROPERTY(Replicated)
+	EYKTrapEffect TrapEffect = EYKTrapEffect::None;
+	UPROPERTY(Replicated)
+	double TrapEffectEndsAt = 0.0;
+	UPROPERTY(Replicated)
+	float TrapSlowMultiplier = 1.f;
+	double GetServerTimeSeconds() const;
 	float StunOverlayPeak = 0.f;
 	float StunOverlayAmount = 0.f;
 
@@ -486,7 +582,6 @@ private:
 	FTimerHandle StunFadeTimer;
 	TSet<TWeakObjectPtr<AYKPlayerCharacter>> StunContacts;
 	double StunFadeStartedAt = 0.0;
-	float SavedStatusDurationMultiplier = 1.f;
 	void SpreadStunOnContact();
 	void UpdateStunFade();
 

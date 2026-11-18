@@ -47,9 +47,19 @@ void UYKStatusEffectComponent::ApplyStatus(EYKStatusEffect NewStatus)
 		return;
 	}
 
+	ApplyStatusFor(NewStatus, Row->Duration);
+}
+
+void UYKStatusEffectComponent::ApplyStatusFor(EYKStatusEffect NewStatus, float Duration)
+{
+	if (!GetOwner()->HasAuthority() || NewStatus == EYKStatusEffect::None || CurrentStatus != EYKStatusEffect::None || Duration <= 0.0f)
+	{
+		return;
+	}
+
 	CurrentStatus = NewStatus;
 	HandleStatusChanged(EYKStatusEffect::None);
-	GetWorld()->GetTimerManager().SetTimer(RecoverTimer, this, &UYKStatusEffectComponent::ClearStatus, Row->Duration * StatusDurationMultiplier);
+	GetWorld()->GetTimerManager().SetTimer(RecoverTimer, this, &UYKStatusEffectComponent::ClearStatus, Duration * StatusDurationMultiplier);
 }
 
 void UYKStatusEffectComponent::ApplyRagdoll(const FVector& HitDirection, float Damage)
@@ -215,6 +225,11 @@ void UYKStatusEffectComponent::RefreshStatusParticle()
 	}
 
 	const FYKStatusEffectRow* Row = FindStatusRow(CurrentStatus);
+	//감전은 표에 행이 없으면 기절 파티클을 같이 씀
+	if (!Row && CurrentStatus == EYKStatusEffect::Shocked)
+	{
+		Row = FindStatusRow(EYKStatusEffect::Stunned);
+	}
 	if (!Row || !Row->Particle)
 	{
 		return;

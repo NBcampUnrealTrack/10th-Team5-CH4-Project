@@ -207,7 +207,6 @@ void UYKCharacterMovementComponent::ApplyCharacterStats(const FYKCharacterStatsR
 	DashRecoveryMultiplier = Stats.DashRecoveryMultiplier;
 	DashRecoverySeconds = Stats.DashRecoverySeconds;
 	DashCarryDistanceScale = Stats.DashCarryDistanceScale;
-	DashDropItemCount = Stats.DashDropItemCount;
 }
 
 UYKCharacterMovementComponent::UYKCharacterMovementComponent()
@@ -336,6 +335,12 @@ void UYKCharacterMovementComponent::RequestWallJump()
 
 void UYKCharacterMovementComponent::RequestDash()
 {
+	//기절·빙결처럼 이동이 꺼진 동안 누른 대시는 버림
+	//남겨 두면 이동이 꺼진 동안은 대시 처리가 돌지 않아 요청이 쌓여 있다가, 상태가 풀리는 순간 늦게 나감
+	if (MovementMode == MOVE_None)
+	{
+		return;
+	}
 	bWantsToDash = true;
 }
 
@@ -354,6 +359,11 @@ bool UYKCharacterMovementComponent::TryStartDash()
 {
 	//땅과 공중에서만 대시함. 매달리기·오르기(커스텀 이동)와 상태이상(이동 꺼짐) 중에는 안 됨
 	if (IsDashing() || !UpdatedComponent || !CharacterOwner || !(IsMovingOnGround() || IsFalling()) || !StaminaComponent)
+	{
+		return false;
+	}
+	//곰덫에 묶여 있으면 대시로 빠져나가지 못함
+	if (const AYKPlayerCharacter* TrapCharacter = Cast<AYKPlayerCharacter>(CharacterOwner); TrapCharacter && TrapCharacter->IsTrapRooted())
 	{
 		return false;
 	}
@@ -383,11 +393,6 @@ bool UYKCharacterMovementComponent::TryStartDash()
 	{
 		StaminaComponent->TryConsumeStamina(Cost);
 		StaminaComponent->ApplyTimedRecoveryMultiplier(DashRecoveryMultiplier, DashRecoverySeconds);
-		if (CarryComponent && CarriedCount >= DashDropItemCount)
-		{
-			//바닥이 없어도 떨어뜨려야 해서 쓰러질 때처럼 물리로 놓음
-			CarryComponent->ReleaseLastCarriedItem(EYKItemReleaseReason::Ragdoll);
-		}
 	}
 	if (!bReplaying)
 	{
@@ -479,6 +484,17 @@ struct UYKCharacterMovementComponent::FLedgeMove
 	FHitResult Top;
 	FName GrabReason;
 };
+
+void UYKCharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
+	//이동이 꺼진 동안은 대시 처리가 돌지 않아, 남은 대시가 상태가 풀린 뒤 이어서 나가던 문제를 막음
+	if (MovementMode == MOVE_None)
+	{
+		DashTimeRemaining = 0.0f;
+		bWantsToDash = false;
+	}
+}
 
 void UYKCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
@@ -661,9 +677,12 @@ float UYKCharacterMovementComponent::GetMaxSpeed() const
 	{
 		return DashSpeed;
 	}
+	//덫 효과는 땅·공중 모두에 적용함. 곰덫이면 0이라 제자리에 묶임
+	const AYKPlayerCharacter* TrapCharacter = Cast<AYKPlayerCharacter>(CharacterOwner);
+	const float TrapMultiplier = TrapCharacter ? TrapCharacter->GetTrapSpeedMultiplier() : 1.0f;
 	if (!IsMovingOnGround())
 	{
-		return BaseSpeed;
+		return BaseSpeed * TrapMultiplier;
 	}
 
 	// 달리기 속도
@@ -681,7 +700,12 @@ float UYKCharacterMovementComponent::GetMaxSpeed() const
 	// 이동 속도 버프
 	const float BuffMultiplier = MoveSpeedBuffMultiplier;
 
-	return BaseSpeed * SprintMultiplier * CarryMultiplier * BuffMultiplier;
+	//전신 공격 모션 중에는 무거운 무기를 돌리듯 느리게 움직임
+	const AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(CharacterOwner);
+	const float AttackMultiplier = PlayerCharacter && PlayerCharacter->IsAttackMoveLocked()
+		? PlayerCharacter->GetFullBodyAttackMoveSpeedMultiplier() : 1.0f;
+
+	return BaseSpeed * SprintMultiplier * CarryMultiplier * BuffMultiplier * AttackMultiplier * TrapMultiplier;
 }
 
 void UYKCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
