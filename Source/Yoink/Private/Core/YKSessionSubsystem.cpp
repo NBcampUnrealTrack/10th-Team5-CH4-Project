@@ -175,6 +175,9 @@ void UYKSessionSubsystem::CancelJoinRoom()
 
 	//엔진이 접속 실패 때 쓰는 것과 같은 정리 (UnrealEngine.cpp 15544). 연결을 닫고 대기 중인 접속을 지움
 	GEngine->CancelPending(World);
+
+	//스스로 취소했으니 타이틀에서 옛 실패 팝업이 뜨지 않게 남은 이유도 비움
+	PendingJoinFailureReason.Empty();
 	UE_LOG(LogTemp, Log, TEXT("[Session] 입장을 취소했습니다."));
 }
 
