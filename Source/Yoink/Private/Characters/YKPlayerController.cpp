@@ -1,4 +1,4 @@
-#include "Characters/YKPlayerController.h"
+﻿#include "Characters/YKPlayerController.h"
 #include "Components/InputComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -24,6 +24,7 @@
 #include "Core/Steal/YKStealGameState.h"
 #include "UI/Steal/YKStealHUDWidget.h"
 #include "UI/Steal/YKDayPhaseWidget.h"
+#include "UI/YKLobbyWidget.h"
 
 namespace
 {
@@ -132,6 +133,45 @@ void AYKPlayerController::BeginPlay()
 
 		// GameState 입력 잠금 이벤트 연결
 		BindStealGameState();
+	}
+	//lobby일때는 마우스포인터가 보이게
+	// 로비 맵인지 확인
+	const FString CurrentMapName = GetWorld()->GetMapName();
+
+	if (CurrentMapName.Contains(TEXT("L_Lobby")))
+	{
+		// 마우스 포인터 표시
+		bShowMouseCursor = true;
+
+		// 게임 입력과 UI 입력 동시 허용
+		FInputModeGameAndUI InputMode;
+		InputMode.SetHideCursorDuringCapture(false);
+
+		SetInputMode(InputMode);
+
+		// 로비에서는 캐릭터 이동 차단
+		SetIgnoreMoveInput(true);
+		SetIgnoreLookInput(false);
+
+		// 로컬 클라이언트에서만 로비 UI 생성
+		if (IsLocalController() && LobbyWidgetClass)
+		{
+			LobbyWidget = CreateWidget<UYKLobbyWidget>(
+				this,
+				LobbyWidgetClass
+			);
+
+			if (IsValid(LobbyWidget))
+			{
+				LobbyWidget->AddToViewport();
+
+				UE_LOG(
+					LogTemp,
+					Log,
+					TEXT("[LobbyUI] Lobby widget created successfully.")
+				);
+			}
+		}
 	}
 }
 
