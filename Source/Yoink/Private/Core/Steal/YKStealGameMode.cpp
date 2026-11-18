@@ -433,6 +433,9 @@ void AYKStealGameMode::FinishMatch()
         static_cast<int32>(Result)
     );
 
+    //혼자 실행(Standalone)이면 돌아갈 로비 서버가 없음. 지금 L_Title도 이 GameMode로 떠서 타이틀이 로비로 넘어가 버림
+    if (GetNetMode() == NM_Standalone) { return; }
+
     //결과 화면을 보여 준 뒤 로비로 (로비가 방 목록을 다시 "대기 중"으로 돌림)
     GetWorldTimerManager().SetTimer(ReturnToLobbyTimerHandle, this, &AYKStealGameMode::ReturnToLobby, ResultDisplaySeconds, false);
 }
