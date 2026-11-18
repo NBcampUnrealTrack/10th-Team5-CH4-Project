@@ -166,6 +166,9 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> DashClip(
 		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_Dash.Anim_Vexa_Dash"));
 	DashAnimation = DashClip.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitReactClip(
+		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_RecivingLightDamage.Anim_Vexa_RecivingLightDamage"));
+	HitReactAnimation = HitReactClip.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ReadyEffect(
 		TEXT("/Game/Marketplace/Vefects/Rainbow_Lens_Flare_VFX/VFX/Particles/VFX_Rainbow_Lens_Flare_Combo_01.VFX_Rainbow_Lens_Flare_Combo_01"));
 	PunchReadyEffect = ReadyEffect.Object;
@@ -1559,6 +1562,16 @@ void AYKPlayerCharacter::HandleStatusVisualChanged(EYKStatusEffect NewStatus)
 	if (NewStatus == EYKStatusEffect::Frozen)
 	{
 		StartFrozenVisual();
+	}
+	//기절하면 피격 모션을 틀고, 풀리면 남은 모션을 끊음. 춤은 위에서 따로 멈춰서 회복 때만 슬롯을 멈춤
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (AnimInstance && NewStatus == EYKStatusEffect::Stunned && HitReactAnimation)
+	{
+		AnimInstance->PlaySlotAnimationAsDynamicMontage(HitReactAnimation, TEXT("FullBody"), 0.05f, 0.2f);
+	}
+	else if (AnimInstance && NewStatus == EYKStatusEffect::None)
+	{
+		AnimInstance->StopSlotAnimation(0.2f, TEXT("FullBody"));
 	}
 }
 
