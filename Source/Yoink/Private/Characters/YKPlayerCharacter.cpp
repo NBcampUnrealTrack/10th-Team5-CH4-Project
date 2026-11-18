@@ -1,4 +1,4 @@
-#include "Characters/YKPlayerCharacter.h"
+﻿#include "Characters/YKPlayerCharacter.h"
 #include "Characters/YKPlayerController.h"
 
 #include "Camera/CameraComponent.h"
@@ -46,6 +46,8 @@
 #include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/YKTestStatusComponent.h" //[테스트 UI] 제거 시 삭제
+//희중
+#include "Core/Steal/YKStealGameState.h"
 
 namespace
 {
@@ -747,8 +749,18 @@ void AYKPlayerCharacter::CheckDashContact(const FVector& DashDirection)
 		{
 			Target->MC_PlayCombatAnimation(Target->PunchHitAnimation, 0.75f);
 		}
-		Target->GetWorldTimerManager().SetTimer(Target->DashStunTimer, Target, &AYKPlayerCharacter::ApplyDashStun,
-			FMath::Max(0.01f, CharacterStats.DashStunDelay), false);
+		//희중
+		// 기절 타이머가 끝났을 때 공격자를 확인할 수 있도록 저장
+		Target->DashStunInstigator = this;
+
+		// 밀려난 뒤 일정 시간이 지나면 기절 처리(희중 수정)
+		Target->GetWorldTimerManager().SetTimer(
+			Target->DashStunTimer,
+			Target,
+			&AYKPlayerCharacter::ApplyDashStun,
+			FMath::Max(0.01f, CharacterStats.DashStunDelay),
+			false
+		);
 		return;
 	}
 }
@@ -758,7 +770,28 @@ void AYKPlayerCharacter::ApplyDashStun()
 	if (HasAuthority() && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
 	{
 		StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+
+		//=============================
+		//희중 hud
+		// 실제 기절 적용 조건을 통과한 경우에만 공격자 통계 증가
+		if (AYKPlayerCharacter* Attacker = DashStunInstigator.Get())
+		{
+			if (AYKStealGameState* StealGameState =
+				GetWorld()->GetGameState<AYKStealGameState>())
+			{
+				StealGameState->AddPlayerStatusEffect(
+					Attacker->GetPlayerState<APlayerState>()
+				);
+			}
+		}
+		//=============================
 	}
+
+	
+	//=============================
+	//희중 hud
+	DashStunInstigator.Reset();
+	//=============================
 }
 
 void AYKPlayerCharacter::RequestAttack()
@@ -1023,6 +1056,20 @@ void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)
 		Target->CarryComponent->ReleaseLastCarriedItem(EYKItemReleaseReason::Ragdoll);
 	}
 	Target->StatusEffectComponent->ApplyStatus(PunchStatusEffect);
+	//=====================================
+	// 희중 HUD관련 코드(기절횟수추가)
+	// 실제로 기절시킨 경우에만 공격자 통계 증가
+	if (PunchStatusEffect == EYKStatusEffect::Stunned)
+	{
+		if (AYKStealGameState* StealGameState =
+			GetWorld()->GetGameState<AYKStealGameState>())
+		{
+			StealGameState->AddPlayerStatusEffect(
+				GetPlayerState<APlayerState>()
+			);
+		}
+	}
+	//=====================================
 	Target->StartHitInvincibility();
 	//맞은 자리(때린 손 위치)에 피격 이펙트를 모든 화면에 재생함
 	const FVector HitLocation = PunchHitCollision->GetComponentLocation();

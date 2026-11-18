@@ -55,9 +55,9 @@ void UFindRoomWidget::NativeConstruct()
 		this, &UFindRoomWidget::HandleJoinRoomFailed);
 
 	// 화면이 열리면 자동 검색
-	//OnRefreshClicked();
-	//테스트용 더미 추후에 바꿔야함
-	CreateDummyRooms();
+	OnRefreshClicked();
+	//테스트용 룸 더미 추후에 바꿔야함
+	//CreateDummyRooms();
 }
 
 void UFindRoomWidget::NativeDestruct()
