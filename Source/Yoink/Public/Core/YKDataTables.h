@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
@@ -21,7 +21,10 @@ enum class EYKStatusEffect : uint8
 	Frozen,
 	Stunned,
 	//기존 에셋에 저장된 춤 상태 값 5를 유지함
-	Dancing = 5
+	Dancing = 5,
+	//전기총 감전. 기절(Stunned)과 따로 두어 주먹·대시·미믹 기절 시간에 영향을 주지 않음
+	//지속시간은 DT_YKStatusEffect 대신 맞은 캐릭터의 DT_CharacterStats(ShockDurationSeconds)에서 읽음
+	Shocked = 6
 };
 
 //DT_YKStatusEffect의 한 줄임. 행 이름은 EYKStatusEffect 이름과 같게 둠 (예: Ragdoll)
@@ -340,7 +343,11 @@ struct FYKCharacterStatsRow : public FTableRowBase
 
 	//맞은 순간부터 다시 맞지 않는 시간임. 단위는 초임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "0.01"))
-	float HitInvincibleSeconds = 8.5f;
+	float HitInvincibleSeconds = 2.0f;
+
+	//전기총에 감전된 시간임. 맞닿아 옮은 감전도 처음 감전된 사람과 같은 시각에 풀림. 단위는 초임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "0.1"))
+	float ShockDurationSeconds = 4.0f;
 
 	//공격할 때 앞으로 내딛는 속도임. 단위는 cm/s임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "0.0"))
@@ -368,7 +375,7 @@ struct FYKCharacterStatsRow : public FTableRowBase
 
 	//주먹 쿨다운임. 단위는 초임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Punch", meta = (ClampMin = "0.0"))
-	float PunchCooldownSeconds = 8.5f;
+	float PunchCooldownSeconds = 4.0f;
 
 	//주먹 판정이 켜지는 프레임임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Punch", meta = (ClampMin = "0"))
@@ -449,4 +456,27 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	//밀려난 뒤 기절이 걸리기까지의 시간임. 기절하면 이동이 멈춰서 밀려나는 동안은 기다림. 단위는 초임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0"))
 	float DashStunDelay = 0.25f;
+
+	//원거리 무기 투사체가 날아가는 속도임. 쏜 캐릭터의 값을 씀. 단위는 cm/s임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "100.0"))
+	float ProjectileSpeed = 1050.0f;
+
+	//투사체 중력 배율임. 0이면 직선, 클수록 많이 휘어 떨어짐. 쏠 때 평지에서 사거리쯤에 떨어지도록 위로 띄우는 각도를 자동으로 맞춤
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "0.0"))
+	float ProjectileGravityScale = 0.5f;
+};
+USTRUCT(BlueprintType)
+struct FYKTrapSkillRow : public FTableRowBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap")
+    FText DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap")
+    TSoftObjectPtr<UTexture2D> Icon;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap")
+    TSoftClassPtr<AActor> PlaceClass;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap", meta=(ClampMin="1"))
+    int32 MaxCharges = 1;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap", meta=(ClampMin="0.1"))
+    float RechargeSeconds = 15.f;
 };

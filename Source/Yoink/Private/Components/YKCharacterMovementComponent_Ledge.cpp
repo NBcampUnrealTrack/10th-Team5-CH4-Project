@@ -1,4 +1,5 @@
 #include "Components/YKCharacterMovementComponent.h"
+#include "Characters/YKPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/ScopedMovementUpdate.h"
 #include "Engine/World.h"
@@ -376,6 +377,14 @@ void UYKCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iterations
 
 void UYKCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 {
+	//전신 공격 중에는 공격을 시작한 방향을 유지함. 이동 방향으로 몸을 돌리면 어디를 때리는지 알기 어려움
+	if (const AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(CharacterOwner))
+	{
+		if (PlayerCharacter->IsAttackMoveLocked())
+		{
+			return;
+		}
+	}
 	//매달린 동안 몸은 잡은 벽을 바라보고 카메라는 자유롭게 회전함
 	if (!IsLedgeHanging() && !IsLedgeClimbing())
 	{

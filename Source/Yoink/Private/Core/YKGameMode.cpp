@@ -2,6 +2,8 @@
 #include "Characters/YKPlayerController.h"
 #include "Core/YKGameState.h"
 #include "Core/YKPlayerState.h"
+#include "Core/YKSessionSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 #include "UObject/ConstructorHelpers.h"
@@ -13,11 +15,30 @@ AYKGameMode::AYKGameMode()
 	GameStateClass = AYKGameState::StaticClass();
 	PlayerStateClass = AYKPlayerState::StaticClass();
 
+	//경기 끝나고 로비로 돌아갈 때 연결과 팀(PlayerState CopyProperties)을 유지
+	bUseSeamlessTravel = true;
+
 	//일단 현재 C++ 캐릭터는 메시가 없어서 메시가 들어 있는 BP 캐릭터를 기본 폰으로 씀
 	static ConstructorHelpers::FClassFinder<APawn> PlayerPawnClassFinder(TEXT("/Game/AYoink/Characters/Blueprints/BP_YKPlayerCharacter"));
 	if (PlayerPawnClassFinder.Succeeded())
 	{
 		DefaultPawnClass = PlayerPawnClassFinder.Class;
+	}
+}
+
+void AYKGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+	if (!ErrorMessage.IsEmpty()) { return; }
+
+	//로비에서 넘어온 사람은 Seamless Travel이라 여기를 안 거침. 새로 접속하는 사람만 검사
+	UGameInstance* GameInstance = GetGameInstance();
+	UYKSessionSubsystem* SessionSubsystem = GameInstance != nullptr ? GameInstance->GetSubsystem<UYKSessionSubsystem>() : nullptr;
+	if (SessionSubsystem != nullptr) { ErrorMessage = SessionSubsystem->CheckJoinAllowed(Options); }
+
+	if (!ErrorMessage.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Match] 입장 거절: %s"), *ErrorMessage);
 	}
 }
 

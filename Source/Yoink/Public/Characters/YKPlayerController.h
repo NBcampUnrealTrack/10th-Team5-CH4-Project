@@ -84,10 +84,17 @@ private:
 	TSoftObjectPtr<UInputAction> DashAction;
 
 	//미믹 설치 입력을 캐릭터의 서버 요청으로 넘김
-	void PlaceMimic();
+	void OpenTrapWheel();
+	void ConfirmTrapWheel();
+	void CloseTrapWheel();
+	UPROPERTY(EditDefaultsOnly, Category="Input")
+	TObjectPtr<UInputAction> TrapWheelAction;
+	UPROPERTY(EditDefaultsOnly, Category="Trap")
+	TSubclassOf<class UYKTrapWheelWidget> TrapWheelClass;
+	UPROPERTY(Transient)
+	TObjectPtr<class UYKTrapWheelWidget> TrapWheel;
+	TWeakObjectPtr<APawn> WheelPawn;
 
-	//곰덫 설치 입력을 캐릭터의 서버 요청으로 넘김
-	void PlaceBearTrap();
 
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugRagdoll();
@@ -98,6 +105,13 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugApplyStatus(EYKStatusEffect Status, bool bSimulateStunGun);
+
+	//[테스트] 콘솔에서 YKApplyTrap BearTrap 또는 YKApplyTrap StickyTrap. 앞 4m 안의 가장 가까운 플레이어(없으면 나)에게 덫 효과를 검
+	UFUNCTION(Exec)
+	void YKApplyTrap(const FString& TrapName);
+
+	UFUNCTION(Server, Reliable)
+	void CTS_DebugApplyTrap(bool bBearTrap);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Debug")
 	TSoftObjectPtr<UInputAction> DebugRagdollAction;
@@ -194,6 +208,10 @@ private:
 		//방장이 게임 시작을 서버에 요청함. 인원과 준비를 확인한 뒤 경기 맵으로 이동
 		UFUNCTION(Server, Reliable)
 		void CTS_StartMatch();
+
+		//로비 채팅 한 줄을 서버에 보냄. 서버가 로비 GameState로 모두에게 뿌림 (경기 중엔 무시)
+		UFUNCTION(Server, Reliable)
+		void CTS_SendChatMessage(const FString& Message);
 
 	private:
 		//준비 임시 키 입력 

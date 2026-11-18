@@ -22,6 +22,8 @@ protected:
     int32 NumTeams = 2;
 
 private:
+    //경기 중 입장 검문. 판정은 SessionSubsystem (경기 중이면 "이미 게임 중인 방입니다.")
+    virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
     virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 

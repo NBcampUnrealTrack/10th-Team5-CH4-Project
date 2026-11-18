@@ -30,6 +30,9 @@ protected:
 
 public:
 
+    //평지에서 사거리쯤에 떨어지도록 위로 띄우는 발사 방향을 구함. 중력이 0이면 정면 그대로
+    FVector CalculateLaunchDirection(const FVector& Start, const FVector& Forward, float Speed, float GravityScale) const;
+
     // 실제 발사 동작
     UFUNCTION(BlueprintCallable, Category = "Weapon|Ranged")
     virtual void Fire();

@@ -154,8 +154,13 @@ bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
 
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
 {
+    return ApplyHitEffectTo(HitActor, HitDirection, HitStatusEffect, WeaponDamage, GetWielder());
+}
+
+bool AYKBaseWeapon::ApplyHitEffectTo(AActor* HitActor, const FVector& HitDirection, EYKStatusEffect Status, float Damage, AActor* Attacker)
+{
     //효과 없는 무기(뿅망치)는 맞힌 것으로만 셈. 상태이상·무적 없이 명중음만 남. 쓰러진 대상도 맞음
-    if (HitStatusEffect == EYKStatusEffect::None)
+    if (Status == EYKStatusEffect::None)
     {
         return HitActor != nullptr;
     }
@@ -175,13 +180,19 @@ bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection
     }
 
     //래그돌은 날아갈 방향과 세기가 필요해서 따로 부름
-    if (HitStatusEffect == EYKStatusEffect::Ragdoll)
+    if (Status == EYKStatusEffect::Ragdoll)
     {
-        StatusEffectComponent->ApplyRagdoll(HitDirection, WeaponDamage);
+        StatusEffectComponent->ApplyRagdoll(HitDirection, Damage);
+    }
+    else if (Status == EYKStatusEffect::Shocked)
+    {
+        //감전 시간은 상태이상 표가 아니라 캐릭터 수치에 있음. 플레이어가 아니면 기본값을 씀
+        const float ShockSeconds = HitPlayer ? HitPlayer->GetCharacterStats().ShockDurationSeconds : FYKCharacterStatsRow().ShockDurationSeconds;
+        StatusEffectComponent->ApplyStatusFor(Status, ShockSeconds);
     }
     else
     {
-        StatusEffectComponent->ApplyStatus(HitStatusEffect);
+        StatusEffectComponent->ApplyStatus(Status);
     }
 
     if (HitPlayer)
@@ -194,14 +205,14 @@ bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection
     // 플레이어에게 상태이상을 적용한 경우 공격자 통계 증가
     if (HitPlayer)
     {
-        if (AYKPlayerCharacter* Attacker =
-            Cast<AYKPlayerCharacter>(GetWielder()))
+        if (AYKPlayerCharacter* AttackerPlayer =
+            Cast<AYKPlayerCharacter>(Attacker))
         {
             if (AYKStealGameState* StealGameState =
-                GetWorld()->GetGameState<AYKStealGameState>())
+                AttackerPlayer->GetWorld()->GetGameState<AYKStealGameState>())
             {
                 StealGameState->AddPlayerStatusEffect(
-                    Attacker->GetPlayerState<APlayerState>()
+                    AttackerPlayer->GetPlayerState<APlayerState>()
                 );
             }
         }
