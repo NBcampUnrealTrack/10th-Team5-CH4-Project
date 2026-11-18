@@ -1,4 +1,4 @@
-﻿#include "Components/YKCarryComponent.h"
+#include "Components/YKCarryComponent.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -6,10 +6,12 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Item/YKBaseItem.h"
+#include "Item/YKItemPhysics.h"
 #include "Item/UseAble/YKDrinkItem.h"
 #include "Item/UseAble/YKSnackItem.h"
 #include "Characters/YKPlayerCharacter.h"
@@ -25,143 +27,371 @@
 #include "Components/WidgetComponent.h"
 #include "Components/ProgressBar.h"
 #include "Blueprint/UserWidget.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Components/BoxComponent.h"
+#endif
 
 namespace
 {
-	//내려놓을 위치를 캐릭터 캡슐 바깥으로 더 띄우는 여유 거리임. 단위는 cm
-	constexpr float DropForwardMargin = 5.0f;
-
-	//바닥을 찾을 때 캡슐 아래로 더 내려가 확인하는 거리임. 단위는 cm
-	constexpr float DropTraceExtraDepth = 180.0f;
-
+	//Log LogTemp Verbose로 켜는 배치 진단. 후보별 로그 대신 한 번의 탐색 결과를 모아서 출력함.
+	struct FCarryPlacementTrace
+	{
+		TMap<FName, int32> Rejections;
+		FString FirstBlocker;
+		void Reject(FName Reason, const FHitResult* Hit = nullptr)
+		{
+			++Rejections.FindOrAdd(Reason);
+			if (Hit && FirstBlocker.IsEmpty())
+			{
+				FirstBlocker = FString::Printf(TEXT("%s/%s penetrating=%d normal=%s"),
+					*GetNameSafe(Hit->GetActor()), *GetNameSafe(Hit->GetComponent()), Hit->bStartPenetrating, *Hit->ImpactNormal.ToString());
+			}
+		}
+		void Report(const AYKBaseItem* Item, const FVector& Origin, bool bSuccess) const
+		{
+			FString Counts;
+			for (const auto& Pair : Rejections)
+			{
+				Counts += FString::Printf(TEXT(" %s=%d"), *Pair.Key.ToString(), Pair.Value);
+			}
+			UE_LOG(LogTemp, Verbose, TEXT("[CarryPlacement] item=%s origin=%s success=%d%s blocker=%s"),
+				*GetNameSafe(Item), *Origin.ToString(), bSuccess, *Counts, *FirstBlocker);
+		}
+	};
 	//공중에서 내려놓을 때 캡슐 아래로 바닥을 찾는 거리임. 단위는 cm
 	constexpr float AirDropTraceDepth = 2000.0f;
 
-	//물리를 끈 아이템을 붙일 바닥을 찾는 최대 거리임. 단위는 cm
-	constexpr float SettleSnapTraceDepth = 3000.0f;
-
 	//내려놓은 아이템이 바닥과 겹치지 않도록 띄우는 높이임. 단위는 cm
 	constexpr float DropFloorClearance = 2.0f;
+	constexpr float StackContactTolerance = 4.0f;
 
-	//래그돌 낙하 속도를 읽을 골반 역할의 뼈 이름임
-	const FName PelvisBoneName(TEXT("spine"));
+	bool IsWorldItem(const AYKBaseItem* Item)
+	{
+		return IsValid(Item) && Item->CanBePickedUp() && !Item->GetAttachParentActor()
+			&& IsValid(Item->ItemMesh) && IsValid(Item->ItemMesh->GetStaticMesh())
+			&& !Item->ItemMesh->IsSimulatingPhysics();
+	}
+
+	FBox ItemBox(const AYKBaseItem* Item)
+	{
+		return Item->ItemMesh->CalcBounds(Item->ItemMesh->GetComponentTransform()).GetBox();
+	}
+
+	//복제된 메시 위치로 받침 관계를 판정하므로 원래 운반자가 사라져도 순서가 유지됨.
+	bool IsAbove(const AYKBaseItem* Upper, const AYKBaseItem* Lower)
+	{
+		if (Upper == Lower || !IsWorldItem(Upper) || !IsWorldItem(Lower))
+		{
+			return false;
+		}
+		const FBox A = ItemBox(Upper);
+		const FBox B = ItemBox(Lower);
+		return A.GetCenter().Z > B.GetCenter().Z && FMath::Abs(A.Min.Z - B.Max.Z) <= StackContactTolerance
+			&& A.Min.X < B.Max.X && A.Max.X > B.Min.X && A.Min.Y < B.Max.Y && A.Max.Y > B.Min.Y;
+	}
+
+	AYKBaseItem* FindItemAbove(const AYKBaseItem* Item)
+	{
+		for (TActorIterator<AYKBaseItem> It(Item->GetWorld()); It; ++It)
+		{
+			if (IsAbove(*It, Item))
+			{
+				return *It;
+			}
+		}
+		return nullptr;
+	}
+
+	AYKBaseItem* StackTop(AYKBaseItem* Item)
+	{
+		while (AYKBaseItem* Above = FindItemAbove(Item))
+		{
+			Item = Above; //높이가 반드시 증가하므로 순환하지 않음.
+		}
+		return Item;
+	}
+
+	//윗물건의 구체가 손에 닿지 않아도 아래 받침이 범위 안이면 묶음 맨 위를 주울 수 있음.
+	bool IsStackInRange(AYKBaseItem* Item, const ACharacter* Character)
+	{
+		TArray<AActor*> Nearby;
+		Character->GetCapsuleComponent()->GetOverlappingActors(Nearby, AYKBaseItem::StaticClass());
+		for (AActor* Actor : Nearby)
+		{
+			AYKBaseItem* Base = Cast<AYKBaseItem>(Actor);
+			if (IsWorldItem(Base) && IsValid(Base->InteractionCollision)
+				&& Base->InteractionCollision->IsOverlappingComponent(Character->GetCapsuleComponent())
+				&& StackTop(Base) == Item)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	//메시 충돌 응답이 Ignore/Overlap이어도 운반물끼리 겹쳐 배치하지 않음.
+	bool IntersectsWorldItem(AYKBaseItem* Item, const FBox& Box)
+	{
+		for (TActorIterator<AYKBaseItem> It(Item->GetWorld()); It; ++It)
+		{
+			if (*It != Item && IsWorldItem(*It) && Box.Intersect(ItemBox(*It)))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	//아이템을 놓은 뒤에도 운반자의 캡슐과 겹치지 않고 빠져나갈 직선 통로 하나는 남겨 둠.
+	//래그돌 메시의 일시적인 자세 대신 기립 캡슐 크기로 검사함.
+	bool LeavesExit(AYKBaseItem* Item, const FVector& Origin, const AActor* Carrier, const FBox& Placement, FCarryPlacementTrace& Trace)
+	{
+		const ACharacter* Character = Cast<ACharacter>(Carrier);
+		if (!Character)
+		{
+			return true;
+		}
+		const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+		const float Radius = Capsule->GetScaledCapsuleRadius();
+		const float HalfHeight = FMath::Max(Radius, Capsule->GetScaledCapsuleHalfHeight() - 2.0f);
+		//아이템과의 여유 간격만 늘림. 월드 검사 캡슐까지 키우면 정상적으로 선 벽 옆에서도 모든 출구가 막힘.
+		const FVector Extent(Radius + 8.0f, Radius + 8.0f, HalfHeight);
+		const FBox Expanded = Placement.ExpandBy(Extent);
+		if (Expanded.IsInsideOrOn(Origin))
+		{
+			Trace.Reject(TEXT("ExitItemOverlap"));
+			return false;
+		}
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(CarryExit), false, Carrier);
+		TArray<FBox> Obstacles;
+		for (TActorIterator<AYKBaseItem> It(Item->GetWorld()); It; ++It)
+		{
+			Params.AddIgnoredActor(*It);
+			if (*It != Item && IsWorldItem(*It))
+			{
+				Obstacles.Add(ItemBox(*It).ExpandBy(Extent));
+			}
+		}
+		const float Distance = FMath::Max(200.0f, Placement.GetExtent().Size2D() * 2.0f + Radius * 2.0f);
+		for (int32 Direction = 0; Direction < 32; ++Direction)
+		{
+			const FVector Delta = FVector::ForwardVector.RotateAngleAxis(Direction * 11.25f, FVector::UpVector) * Distance;
+			const FVector End = Origin + Delta;
+			if (FMath::LineBoxIntersection(Expanded, Origin, End, Delta)
+				|| Obstacles.ContainsByPredicate([&](const FBox& Box)
+				{
+					return Box.IsInsideOrOn(Origin) || FMath::LineBoxIntersection(Box, Origin, End, Delta);
+				}))
+			{
+				continue;
+			}
+			FHitResult Hit;
+			if (!Item->GetWorld()->SweepSingleByChannel(Hit, Origin, End, FQuat::Identity, ECC_Pawn,
+				FCollisionShape::MakeCapsule(Radius, HalfHeight), Params))
+			{
+				return true;
+			}
+			Trace.Reject(TEXT("ExitWorldSweep"), &Hit);
+		}
+		Trace.Reject(TEXT("ExitNoRoute"));
+		return false;
+	}
+
+	bool FindStackPlacement(AYKBaseItem* Item, const FVector& Origin, const AActor* Carrier, FTransform& OutTransform, FCarryPlacementTrace& Trace)
+	{
+		UWorld* World = Item->GetWorld();
+		FCollisionQueryParams SpaceParams(SCENE_QUERY_STAT(CarryStack), false);
+		SpaceParams.AddIgnoredActor(Item);
+		//쓰러진 운반자 자신의 캡슐/래그돌이 배치를 막지 않도록 제외함.
+		if (Carrier)
+		{
+			SpaceParams.AddIgnoredActor(Carrier);
+		}
+		FCollisionQueryParams PathParams(SCENE_QUERY_STAT(CarryStackPath), false, Carrier);
+		for (TActorIterator<AYKBaseItem> It(World); It; ++It)
+		{
+			PathParams.AddIgnoredActor(*It);
+		}
+		for (TActorIterator<AYKBaseItem> It(World); It; ++It)
+		{
+			AYKBaseItem* Support = *It;
+			if (Support == Item || !IsWorldItem(Support) || FindItemAbove(Support))
+			{
+				continue;
+			}
+			const FBox Base = ItemBox(Support);
+			if (FVector::DistSquared2D(Origin, Base.GetCenter()) > FMath::Square(300.0f)
+				|| FMath::Abs(Base.Max.Z - Origin.Z) > 300.0f)
+			{
+				continue;
+			}
+			const FRotator Rotation(0.0f, Support->GetActorRotation().Yaw, 0.0f);
+			const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(FTransform(Rotation, FVector::ZeroVector, Item->GetActorScale3D()));
+			const FVector Center(Base.GetCenter().X, Base.GetCenter().Y, Base.Max.Z + DropFloorClearance + Bounds.BoxExtent.Z);
+			if (Bounds.BoxExtent.X > Base.GetExtent().X + 0.5f || Bounds.BoxExtent.Y > Base.GetExtent().Y + 0.5f
+				|| IntersectsWorldItem(Item, FBox(Center - Bounds.BoxExtent, Center + Bounds.BoxExtent))
+				|| World->LineTraceTestByChannel(Origin, Center, ECC_Visibility, PathParams)
+				|| World->OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Pawn,
+					FCollisionShape::MakeBox(Bounds.BoxExtent), SpaceParams))
+			{
+				continue;
+			}
+			//금괴의 경사진 가장자리/음각 대신 실제 배치에 사용하는 단순 충돌의 중앙 받침 면을 검사함.
+			//전체 크기와 주변 공간은 위에서 검사하며, 중앙 한 점만 걸친 배치를 막도록 안쪽 네 점도 확인함.
+			const FBox Local = Item->ItemMesh->GetStaticMesh()->GetBoundingBox();
+			const FTransform Destination(Rotation, Center - Bounds.Origin, Item->GetActorScale3D());
+			bool bSupported = true;
+			FCollisionQueryParams SurfaceParams(SCENE_QUERY_STAT(CarryStackSupport), false);
+			for (int32 ProbeIndex = 0; ProbeIndex < 5; ++ProbeIndex)
+			{
+				FVector Point = Local.GetCenter();
+				if (ProbeIndex < 4)
+				{
+					Point.X += ((ProbeIndex & 1) ? 1.0f : -1.0f) * Local.GetExtent().X * 0.5f;
+					Point.Y += ((ProbeIndex & 2) ? 1.0f : -1.0f) * Local.GetExtent().Y * 0.5f;
+				}
+				Point = Destination.TransformPosition(Point);
+				Point.Z = Base.Max.Z + 3.0f;
+				FHitResult Hit;
+				if (!Support->ItemMesh->LineTraceComponent(Hit, Point, Point - FVector::UpVector * 8.0f, SurfaceParams)
+					|| Hit.ImpactNormal.Z < 0.7f)
+				{
+					bSupported = false;
+					break;
+				}
+			}
+			if (bSupported && LeavesExit(Item, Origin, Carrier, FBox(Center - Bounds.BoxExtent, Center + Bounds.BoxExtent), Trace))
+			{
+				OutTransform = Destination;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	//가까운 바닥, 3m 안의 받침, 최대 6m 바닥 순으로 찾음. 물리 낙하로 전환하지 않음.
+	bool FindGroundPlacement(AYKBaseItem* Item, const FVector& Origin, const FVector& Forward,
+		const AActor* Carrier, FTransform& OutTransform)
+	{
+		FCarryPlacementTrace Trace;
+		UWorld* World = Item->GetWorld();
+		const FRotator Rotation(0.0f, Forward.Rotation().Yaw, 0.0f);
+		const FTransform AtOrigin(Rotation, FVector::ZeroVector, Item->GetActorScale3D());
+		const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(AtOrigin);
+		FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(CarryFloor), false, Carrier);
+		FCollisionQueryParams SpaceParams(SCENE_QUERY_STAT(CarrySpace), false);
+		SpaceParams.AddIgnoredActor(Item);
+		if (Carrier)
+		{
+			SpaceParams.AddIgnoredActor(Carrier);
+		}
+		//상호작용 구체나 다른 운반물 위를 바닥으로 선택하지 않음
+		for (TActorIterator<AYKBaseItem> It(World); It; ++It)
+		{
+			FloorParams.AddIgnoredActor(*It);
+		}
+		//기존 50cm 간격의 세 원 사이에 있던 빈 공간도 검사하고, 큰 의자 세 개를 놓을 여유를 확보함.
+		for (int32 Ring = 1; Ring <= 24; ++Ring)
+		{
+			if (Ring == 13 && FindStackPlacement(Item, Origin, Carrier, OutTransform, Trace))
+			{
+				Trace.Report(Item, Origin, true);
+				return true;
+			}
+			const float Radius = Ring * 25.0f;
+			for (int32 Direction = 0; Direction < 32; ++Direction)
+			{
+				const FVector Offset = Forward.RotateAngleAxis(Direction * 11.25f, FVector::UpVector) * Radius;
+				const FVector Start = Origin + Offset;
+				FHitResult Floor;
+				FHitResult Path;
+				if (World->LineTraceSingleByChannel(Path, Origin, Start, ECC_Visibility, FloorParams))
+				{
+					Trace.Reject(TEXT("Path"), &Path);
+					continue;
+				}
+				if (!World->LineTraceSingleByChannel(Floor, Start, Start - FVector::UpVector * AirDropTraceDepth, ECC_Visibility, FloorParams) ||
+					Floor.ImpactNormal.Z < 0.7f)
+				{
+					Trace.Reject(TEXT("Floor"));
+					continue;
+				}
+				const FVector Center = Floor.ImpactPoint + FVector::UpVector * (Bounds.BoxExtent.Z + DropFloorClearance);
+				if (IntersectsWorldItem(Item, FBox(Center - Bounds.BoxExtent, Center + Bounds.BoxExtent)) ||
+					World->OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Pawn,
+					FCollisionShape::MakeBox(Bounds.BoxExtent), SpaceParams))
+				{
+					Trace.Reject(TEXT("PlacementOverlap"));
+					continue;
+				}
+				//중심만 바닥에 걸친 채 절벽이나 계단 위에 떠 있는 배치를 막음
+				bool bSupported = true;
+				for (int32 Corner = 0; Corner < 4; ++Corner)
+				{
+					const FVector Edge((Corner & 1) ? Bounds.BoxExtent.X : -Bounds.BoxExtent.X,
+						(Corner & 2) ? Bounds.BoxExtent.Y : -Bounds.BoxExtent.Y, 0.0f);
+					const FVector Probe = Floor.ImpactPoint + Edge * 0.9f + FVector::UpVector * 10.0f;
+					FHitResult Support;
+					if (!World->LineTraceSingleByChannel(Support, Probe, Probe - FVector::UpVector * 25.0f, ECC_Visibility, FloorParams) ||
+						Support.ImpactNormal.Z < 0.7f)
+					{
+						bSupported = false;
+						break;
+					}
+				}
+				if (!bSupported)
+				{
+					Trace.Reject(TEXT("FloorSupport"));
+				}
+				if (bSupported && LeavesExit(Item, Origin, Carrier, FBox(Center - Bounds.BoxExtent, Center + Bounds.BoxExtent), Trace))
+				{
+					OutTransform = FTransform(Rotation, Center - Bounds.Origin, Item->GetActorScale3D());
+					Trace.Report(Item, Origin, true);
+					return true;
+				}
+			}
+		}
+		Trace.Report(Item, Origin, false);
+		return false;
+	}
+
+	//캐릭터가 제거돼도 아이템이 살아 있는 동안 배치를 재시도함
+	void RecoverDetachedItem(AYKBaseItem* Item, FVector Origin, FVector Forward)
+	{
+		if (!IsValid(Item) || Item->ItemState != EYKItemState::Carried || Item->GetAttachParentActor())
+		{
+			return;
+		}
+		FTransform Destination;
+		if (!FindGroundPlacement(Item, Origin, Forward, nullptr, Destination))
+		{
+			FTimerHandle Retry;
+			Item->GetWorldTimerManager().SetTimer(Retry, FTimerDelegate::CreateWeakLambda(Item, [Item, Origin, Forward]()
+			{
+				RecoverDetachedItem(Item, Origin, Forward);
+			}), 0.5f, false);
+			return;
+		}
+		Item->SetActorTransform(Destination, false, nullptr, ETeleportType::TeleportPhysics);
+		Item->DropItem();
+		Item->ForceNetUpdate();
+		Item->InteractionCollision->UpdateOverlaps();
+		for (TActorIterator<AYKStealDepositPoint> It(Item->GetWorld()); It; ++It)
+		{
+			It->TryScoreItemIfOverlapping(Item);
+		}
+	}
 
 	//후보 선택과 부착 직전에 같은 기준을 사용함. 물리로 떨어지는 중인 아이템은 멈춘 뒤에 주움
 	bool IsPickupEligible(const AYKBaseItem* Item)
 	{
 		return IsValid(Item) && Item->CanBePickedUp() && IsValid(Item->ItemMesh)
-			&& Item->ItemMesh->Mobility == EComponentMobility::Movable && !Item->ItemMesh->IsSimulatingPhysics();
+			&& IsValid(Item->ItemMesh->GetStaticMesh()) && Item->ItemMesh->Mobility == EComponentMobility::Movable
+			&& !Item->GetAttachParentActor() && !Item->ItemMesh->IsSimulatingPhysics() && !FindItemAbove(Item);
 	}
 
-	//바닥에 닿은 뒤 물리를 끌 때까지 기다리는 시간임. 단위는 초임. 구르거나 밀려서 잠들지 않는 아이템도 이 시간 뒤에는 멈춤
-	constexpr float DroppedItemStopDelay = 1.5f;
 
-	//부딪힌 면이 이보다 위를 향해야 바닥으로 봄. 약 45도 경사까지임. 벽에 맞은 것은 세지 않음
-	constexpr float FloorNormalMinZ = 0.7f;
-
-	//이보다 빠르게 내려가는 중이면 아직 떨어지는 것으로 봄. 단위는 cm/s임
-	constexpr float FallingSpeed = 100.0f;
-
-	//떨어진 아이템을 다시 확인하는 간격임. 단위는 초임
-	constexpr float RestCheckInterval = 0.25f;
-
-	//물리로 떨어지는 중인 아이템인지 확인함. 그사이 주웠거나 반납했으면 아님
-	bool IsDroppedItemFalling(const AYKBaseItem* Item)
-	{
-		return IsValid(Item) && Item->HasAuthority() && Item->ItemState == EYKItemState::Dropped
-			&& IsValid(Item->ItemMesh) && Item->ItemMesh->IsSimulatingPhysics();
-	}
-
-	//떨어진 아이템의 물리를 끄고 그 자리에서 다시 주울 수 있게 함
-	void StopDroppedItemPhysics(AYKBaseItem* Item);
-
-	//낙하한 아이템만 검사하며, 떨어뜨린 캐릭터가 사라져도 아이템이 멈출 때까지 확인함
-	void CheckDroppedItemRest(AYKBaseItem* Item)
-	{
-		if (!IsDroppedItemFalling(Item))
-		{
-			return;
-		}
-
-		if (Item->ItemMesh->IsAnyRigidBodyAwake())
-		{
-			//움직이고 있으면 물리를 유지하고 다시 확인함. 아이템이 삭제되면 예약도 끝남
-			FTimerHandle NextCheck;
-			Item->GetWorldTimerManager().SetTimer(NextCheck, FTimerDelegate::CreateWeakLambda(Item, [Item]()
-			{
-				CheckDroppedItemRest(Item);
-			}), RestCheckInterval, false);
-			return;
-		}
-
-		StopDroppedItemPhysics(Item);
-	}
-
-	void StopDroppedItemPhysics(AYKBaseItem* Item)
-	{
-		Item->ItemMesh->SetNotifyRigidBodyCollision(false);
-		Item->ItemMesh->SetSimulatePhysics(false);
-
-		//튀어 오른 순간이나 다른 물체 위에서 멈춰도 공중에 남지 않게 바로 아래 고정 바닥에 붙임
-		const FBoxSphereBounds Bounds = Item->ItemMesh->Bounds;
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(ItemSettleSnap), false, Item);
-		FHitResult Hit;
-		if (Item->GetWorld()->LineTraceSingleByObjectType(Hit, Bounds.Origin, Bounds.Origin - FVector::UpVector * SettleSnapTraceDepth,
-			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
-		{
-			const float Gap = Hit.Distance - Bounds.BoxExtent.Z - DropFloorClearance;
-			if (Gap > 0.0f)
-			{
-				Item->AddActorWorldOffset(-FVector::UpVector * Gap, false, nullptr, ETeleportType::TeleportPhysics);
-			}
-		}
-
-		//바닥에 멈춘 무기는 일반 아이템처럼 캐릭터를 막음
-		if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
-		{
-			Weapon->RefreshPawnCollision();
-		}
-		Item->ForceNetUpdate();
-		// 아이템을 내려놓은 직후 Overlap 정보를 갱신
-		if (IsValid(Item->InteractionCollision))
-		{
-			Item->InteractionCollision->UpdateOverlaps();
-		}
-
-		// 현재 월드에 존재하는 DepositPoint 검사
-		for (TActorIterator<AYKStealDepositPoint> It(Item->GetWorld()); It; ++It)
-		{
-			AYKStealDepositPoint* DepositPoint = *It;
-
-			if (IsValid(DepositPoint))
-			{
-				DepositPoint->TryScoreItemIfOverlapping(Item);
-			}
-		}
-		UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] Settled=%s Location=%s"), *Item->GetName(), *Item->GetActorLocation().ToCompactString());
-	}
-
-	//바닥에 닿고 기다린 뒤에 불림. 구르는 중이어도 물리를 끔
-	void StopDroppedItemAfterLanding(AYKBaseItem* Item)
-	{
-		if (!IsDroppedItemFalling(Item))
-		{
-			return;
-		}
-
-		//턱에서 굴러떨어져 아직 내려가는 중이면 공중에서 멈추지 않게 조금 뒤에 다시 확인함
-		if (Item->ItemMesh->GetPhysicsLinearVelocity().Z < -FallingSpeed)
-		{
-			FTimerHandle NextCheck;
-			Item->GetWorldTimerManager().SetTimer(NextCheck, FTimerDelegate::CreateWeakLambda(Item, [Item]()
-			{
-				StopDroppedItemAfterLanding(Item);
-			}), RestCheckInterval, false);
-			return;
-		}
-
-		StopDroppedItemPhysics(Item);
-	}
 }
 
 void UYKCarryComponent::ApplyCharacterStats(const FYKCharacterStatsRow& Stats)
@@ -204,6 +434,7 @@ void UYKCarryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		World->GetTimerManager().ClearTimer(PickupTimer);
 		World->GetTimerManager().ClearTimer(PickupWidgetTimer);
+		World->GetTimerManager().ClearTimer(PendingDropTimer);
 	}
 	if (AActor* Owner = GetOwner())
 	{
@@ -219,6 +450,31 @@ void UYKCarryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 
+	if (AActor* Owner = GetOwner())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(PendingDropTimer);
+		for (const auto& Saved : SavedCarryCollision)
+		{
+			if (Saved.Key.IsValid())
+			{
+				Saved.Key->ItemMesh->SetCollisionEnabled(Saved.Value);
+			}
+		}
+		SavedCarryCollision.Empty();
+		if (Owner->HasAuthority() && EndPlayReason == EEndPlayReason::Destroyed)
+		{
+			for (AYKBaseItem* Item : PendingDrops)
+			{
+				if (IsValid(Item))
+				{
+					const FTransform* Anchor = PendingDropOrigins.Find(Item);
+					RecoverDetachedItem(Item, Anchor ? Anchor->GetLocation() : Owner->GetActorLocation(),
+						Anchor ? Anchor->GetRotation().GetForwardVector().GetSafeNormal2D() : Owner->GetActorForwardVector().GetSafeNormal2D());
+				}
+			}
+		}
+	}
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -226,13 +482,18 @@ void UYKCarryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UYKCarryComponent, CarriedItems);
+	DOREPLIFETIME(UYKCarryComponent, PendingDrops);
 	//진행률은 줍는 본인 화면에만 그림
 	DOREPLIFETIME_CONDITION(UYKCarryComponent, PickupProgress, COND_OwnerOnly);
 }
 
 AYKBaseItem* UYKCarryComponent::GetCarriedItem() const
 {
-	return CarriedItems.IsEmpty() ? nullptr : CarriedItems.Last().Get();
+	if (CarriedItems.IsEmpty() || PendingDrops.Contains(CarriedItems.Last().Get()))
+	{
+		return nullptr;
+	}
+	return CarriedItems.Last().Get();
 }
 
 bool UYKCarryComponent::IsCarrying() const
@@ -262,7 +523,7 @@ bool UYKCarryComponent::AllowsWallJump() const
 
 bool UYKCarryComponent::CanCarry(const AYKBaseItem* Item) const
 {
-	if (!IsValid(Item) || CarriedItems.Contains(Item))
+	if (!IsValid(Item) || CarriedItems.Contains(Item) || !PendingDrops.IsEmpty())
 	{
 		return false;
 	}
@@ -273,7 +534,7 @@ bool UYKCarryComponent::CanCarry(const AYKBaseItem* Item) const
 	{
 		return CarriedItems.IsEmpty();
 	}
-	return CarriedItems.Num() < CarrySocketNames.Num();
+	return CarriedItems.Num() < MaxCarryCount;
 }
 
 FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
@@ -281,9 +542,7 @@ FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 	const AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item);
 	if (!IsValid(Weapon))
 	{
-		//들고 있는 아이템은 지금 칸, 새 아이템은 다음 빈 칸의 소켓을 씀
-		const int32 Index = CarriedItems.Contains(Item) ? CarriedItems.IndexOfByKey(Item) : CarriedItems.Num();
-		return CarrySocketNames.IsValidIndex(Index) ? CarrySocketNames[Index] : NAME_None;
+		return CarrySocketName;
 	}
 
 	//공격 분기와 같은 무기 클래스를 기준으로 캐릭터의 손 소켓을 선택함
@@ -343,6 +602,11 @@ void UYKCarryComponent::OnRep_CarriedItems(const TArray<AYKBaseItem*>& PreviousI
 		if (IsValid(Item) && !CarriedItems.Contains(Item))
 		{
 			Character->MoveIgnoreActorRemove(Item);
+			if (const ECollisionEnabled::Type* Saved = SavedCarryCollision.Find(Item))
+			{
+				Item->ItemMesh->SetCollisionEnabled(*Saved);
+				SavedCarryCollision.Remove(Item);
+			}
 			//서버는 충돌 설정 복제가 없어서 여기서 무기의 Pawn 충돌을 맞춤. 클라이언트는 무기 쪽 OnRep에서 맞춤
 			if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
 			{
@@ -354,7 +618,17 @@ void UYKCarryComponent::OnRep_CarriedItems(const TArray<AYKBaseItem*>& PreviousI
 	{
 		if (IsValid(Item))
 		{
+			//서버의 획득과 클라이언트의 운반 목록 복제 모두에서 남은 테두리를 즉시 해제함.
+			Item->SetOutlineEnabled(false);
 			Character->MoveIgnoreActorAdd(Item);
+			if (IsValid(Item->ItemMesh))
+			{
+				if (!SavedCarryCollision.Contains(Item))
+				{
+					SavedCarryCollision.Add(Item, Item->ItemMesh->GetCollisionEnabled());
+				}
+				Item->ItemMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
 			if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
 			{
 				Weapon->RefreshPawnCollision();
@@ -420,8 +694,8 @@ bool UYKCarryComponent::IsCoopPickupValid() const
 {
 	const ACharacter* Character = GetOwnerCharacter();
 	AYKBaseItem* Item = PickupProgress.Item;
-	return !PickupProgress.bUse && Character && IsPickupEligible(Item) && IsValid(Item->InteractionCollision)
-		&& Item->InteractionCollision->IsOverlappingComponent(Character->GetCapsuleComponent()) && CanCarry(Item);
+	return !PickupProgress.bUse && Character && IsPickupEligible(Item)
+		&& IsStackInRange(Item, Character) && CanCarry(Item);
 }
 
 void UYKCarryComponent::GetCoopPickupGroup(TArray<UYKCarryComponent*>& OutGroup) const
@@ -645,7 +919,7 @@ bool UYKCarryComponent::UseCarriedItem(AYKBaseItem* Item)
 	//아이템 쪽 UseItem은 마지막에 든 아이템인지 확인하므로 먹을 아이템을 맨 뒤로 옮긴 뒤 호출함
 	AYKPlayerCharacter* Player = Cast<AYKPlayerCharacter>(GetOwner());
 	const int32 Index = CarriedItems.IndexOfByKey(Item);
-	if (!Player || Index == INDEX_NONE)
+	if (!Player || Index == INDEX_NONE || PendingDrops.Contains(Item))
 	{
 		return false;
 	}
@@ -727,17 +1001,18 @@ AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
 	for (AActor* Actor : Nearby)
 	{
 		AYKBaseItem* Item = Cast<AYKBaseItem>(Actor);
-		if (!IsPickupEligible(Item) || !IsValid(Item->InteractionCollision) ||
+		if (!IsWorldItem(Item) || !IsValid(Item->InteractionCollision) ||
 			!Item->InteractionCollision->IsOverlappingComponent(Capsule))
 		{
 			continue;
 		}
 
 		const double DistanceSq = FVector::DistSquared(Character->GetActorLocation(), Item->InteractionCollision->GetComponentLocation());
-		if (DistanceSq < BestDistanceSq)
+		AYKBaseItem* Top = StackTop(Item);
+		if (IsPickupEligible(Top) && CanCarry(Top) && DistanceSq < BestDistanceSq)
 		{
 			BestDistanceSq = DistanceSq;
-			Candidate = Item;
+			Candidate = Top;
 		}
 	}
 	return Candidate;
@@ -752,7 +1027,7 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 	}
 
 	const FName SocketName = GetCarrySocketName(Item);
-	if (!IsPickupEligible(Item) || !HasCarrySocket(SocketName))
+	if (!IsPickupEligible(Item) || !IsStackInRange(Item, Character) || !HasCarrySocket(SocketName))
 	{
 		return false;
 	}
@@ -769,14 +1044,6 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 		Character->SetBase(nullptr);
 	}
 
-	if (!Item->IsA<AYKBaseWeapon>())
-	{
-		//아이템의 수평 방향을 유지하고, 앞 방향이 거의 수직이면 캐릭터 방향으로 세움
-		FVector Forward = Item->GetActorForwardVector();
-		Forward.Z = 0.0f;
-		const float UprightYaw = Forward.Normalize() ? Forward.Rotation().Yaw : Character->GetActorRotation().Yaw;
-		Item->SetActorRotation(FRotator(0.0f, UprightYaw, 0.0f), ETeleportType::TeleportPhysics);
-	}
 
 	if (!AttachToCarrySocket(Item, SocketName) || !Item->PickupItem())
 	{
@@ -805,15 +1072,15 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 bool UYKCarryComponent::AttachToCarrySocket(AYKBaseItem* Item, FName SocketName) const
 {
 	ACharacter* Character = GetOwnerCharacter();
-	if (!Character || !IsValid(Item))
+	if (!Character || !IsValid(Item) || !IsValid(Item->ItemMesh->GetStaticMesh()))
 	{
 		return false;
 	}
 
-	//무기는 손 소켓의 회전까지 따르고, 일반 운반물은 세운 방향을 유지한다.
+	//주울 당시 회전을 버리고 소켓 기준으로 항상 같은 자세를 사용함.
 	const bool bWeapon = Item->IsA<AYKBaseWeapon>();
 	const FAttachmentTransformRules CarryRules(EAttachmentRule::SnapToTarget,
-		bWeapon ? EAttachmentRule::SnapToTarget : EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false);
+		EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, false);
 	if (!Item->AttachToComponent(Character->GetMesh(), CarryRules, SocketName))
 	{
 		return false;
@@ -822,9 +1089,22 @@ bool UYKCarryComponent::AttachToCarrySocket(AYKBaseItem* Item, FName SocketName)
 	if (!bWeapon)
 	{
 		//메시 피벗 대신 현재 자세에서의 밑면 중앙을 소켓에 맞춤
-		const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(Item->GetActorTransform());
-		const FVector BottomCenter = Bounds.Origin - FVector::UpVector * Bounds.BoxExtent.Z;
-		const FVector SocketLocation = Character->GetMesh()->GetSocketLocation(SocketName);
+		const FBox LocalBounds = Item->ItemMesh->GetStaticMesh()->GetBoundingBox();
+		const FVector LocalBottom(LocalBounds.GetCenter().X, LocalBounds.GetCenter().Y, LocalBounds.Min.Z);
+		const FVector BottomCenter = Item->GetActorTransform().TransformPosition(LocalBottom);
+		FVector SocketLocation = Character->GetMesh()->GetSocketLocation(SocketName);
+		//현재 소켓의 위쪽 축을 기준으로 이전 아이템들의 실제 높이를 누적함
+		const FTransform SocketTransform = Character->GetMesh()->GetSocketTransform(SocketName);
+		const FVector StackUp = SocketTransform.GetUnitAxis(EAxis::Z);
+		for (const AYKBaseItem* Previous : CarriedItems)
+		{
+			if (Previous == Item) break;
+			if (IsValid(Previous) && IsValid(Previous->ItemMesh->GetStaticMesh()) && !PendingDrops.Contains(Previous))
+			{
+				const FBox PreviousBounds = Previous->ItemMesh->GetStaticMesh()->GetBoundingBox();
+				SocketLocation += StackUp * (PreviousBounds.GetSize().Z * FMath::Abs(Previous->GetActorScale3D().Z) + CarryStackGap);
+			}
+		}
 		Item->AddActorWorldOffset(SocketLocation - BottomCenter, false, nullptr, ETeleportType::TeleportPhysics);
 	}
 	return true;
@@ -835,7 +1115,7 @@ void UYKCarryComponent::ReattachCarriedItems()
 	for (AYKBaseItem* Item : CarriedItems)
 	{
 		const FName SocketName = GetCarrySocketName(Item);
-		if (IsValid(Item) && Item->GetAttachParentSocketName() != SocketName)
+		if (IsValid(Item) && !PendingDrops.Contains(Item))
 		{
 			AttachToCarrySocket(Item, SocketName);
 			Item->ForceNetUpdate();
@@ -843,7 +1123,7 @@ void UYKCarryComponent::ReattachCarriedItems()
 	}
 }
 
-bool UYKCarryComponent::FindDropTransform(AYKBaseItem* Item, FTransform& OutTransform) const
+bool UYKCarryComponent::FindCarriedItemPlacement(AYKBaseItem* Item, FTransform& OutTransform) const
 {
 	const ACharacter* Character = GetOwnerCharacter();
 	if (!Character)
@@ -851,32 +1131,12 @@ bool UYKCarryComponent::FindDropTransform(AYKBaseItem* Item, FTransform& OutTran
 		return false;
 	}
 
-	//아이템 메시의 크기를 기준으로 밑면이 바닥에 닿을 위치를 구함
-	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
-	OutTransform = FTransform(FRotator(0.0f, Item->GetActorRotation().Yaw, 0.0f), FVector::ZeroVector, Item->GetActorScale3D());
-	const FBoxSphereBounds Bounds = Item->ItemMesh->CalcBounds(OutTransform);
-	const FVector Center = Character->GetActorLocation() + Character->GetActorForwardVector() *
-		(Capsule->GetScaledCapsuleRadius() + Bounds.BoxExtent.Size2D() + DropForwardMargin);
-
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(ItemDrop), false, Character);
-	Params.AddIgnoredActor(Item);
-	FHitResult Hit;
-	//공중에서는 발밑 바닥이 멀 수 있어 더 깊이 찾아 서 있을 때처럼 바로 바닥에 놓음
-	const float TraceDepth = Capsule->GetScaledCapsuleHalfHeight() +
-		(Character->GetCharacterMovement()->IsMovingOnGround() ? DropTraceExtraDepth : AirDropTraceDepth);
-
-	//캐릭터와 내려놓을 위치 사이에 벽이 있으면 벽 너머에 아이템을 놓을 수 없음
-	if (GetWorld()->LineTraceTestByChannel(Character->GetActorLocation(), Center, ECC_Visibility, Params) ||
-		!GetWorld()->LineTraceSingleByChannel(Hit, Center, Center - FVector::UpVector * TraceDepth, ECC_Visibility, Params) ||
-		!Character->GetCharacterMovement()->IsWalkable(Hit))
-	{
-		return false;
-	}
-
-	const FVector BoxCenter = Hit.ImpactPoint + FVector::UpVector * (Bounds.BoxExtent.Z + DropFloorClearance);
-	OutTransform.SetLocation(BoxCenter - Bounds.Origin);
-	return !GetWorld()->OverlapBlockingTestByChannel(BoxCenter, FQuat::Identity, ECC_Pawn,
-		FCollisionShape::MakeBox(Bounds.BoxExtent), Params);
+	//재시도는 처음 놓으려던 위치에 고정함. 이동/점프로 탐색 위치가 바뀌지 않음.
+	const FTransform* Anchor = PendingDropOrigins.Find(Item);
+	const FVector Origin = Anchor ? Anchor->GetLocation() : Character->GetActorLocation();
+	const FVector Forward = Anchor ? Anchor->GetRotation().GetForwardVector().GetSafeNormal2D()
+		: Character->GetActorForwardVector().GetSafeNormal2D();
+	return FindGroundPlacement(Item, Origin, Forward, Character, OutTransform);
 }
 
 bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
@@ -890,7 +1150,15 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 	//직접 내려놓기는 마지막에 든 것 하나만 놓음
 	if (Reason == EYKItemReleaseReason::Place)
 	{
-		return ReleaseItem(GetCarriedItem(), Reason);
+		//배치 대기도 직접 조작 대상으로 삼고, 이동할 수 있었다면 현재 위치에서 다시 놓음.
+		AYKBaseItem* Item = CarriedItems.Last().Get();
+		PendingDropOrigins.Remove(Item);
+		const bool bReleased = ReleaseItem(Item, Reason);
+		if (!bReleased && PendingDrops.Contains(Item))
+		{
+			PendingDropOrigins.Add(Item, Character->GetActorTransform());
+		}
+		return bReleased;
 	}
 
 	//정리와 쓰러짐은 나중에 든 것부터 모두 놓음
@@ -900,6 +1168,31 @@ bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
 		bReleased |= ReleaseItem(CarriedItems[Index], Reason);
 	}
 	return bReleased;
+}
+
+void UYKCarryComponent::RetryPendingDrops()
+{
+	const TArray<AYKBaseItem*> Items(PendingDrops);
+	for (AYKBaseItem* Item : Items)
+	{
+		if (!IsValid(Item) || Item->ItemState != EYKItemState::Carried)
+		{
+			const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
+			PendingDrops.Remove(Item);
+			PendingDropOrigins.Remove(Item);
+			CarriedItems.RemoveAll([&Item](const TObjectPtr<AYKBaseItem>& Carried)
+			{
+				return !IsValid(Carried) || Carried == Item;
+			});
+			CommitCarriedItems(PreviousItems);
+			continue;
+		}
+		ReleaseItem(Item, EYKItemReleaseReason::Ragdoll);
+	}
+	if (PendingDrops.IsEmpty())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(PendingDropTimer);
+	}
 }
 
 bool UYKCarryComponent::ReleaseLastCarriedItem(EYKItemReleaseReason Reason)
@@ -922,30 +1215,27 @@ bool UYKCarryComponent::ReleaseItem(AYKBaseItem* Item, EYKItemReleaseReason Reas
 	}
 
 	//이미 반납한 아이템을 다시 옮기지 않도록 이 캐릭터가 아직 들고 있는지 확인함
-	if (Item->GetAttachParentActor() == Character && Item->ItemState == EYKItemState::Carried)
+	if ((Item->GetAttachParentActor() == Character || PendingDrops.Contains(Item)) && Item->ItemState == EYKItemState::Carried)
 	{
-		//무기는 세워진 채 바닥에 놓이지 않게 직접 내려놓을 때도 물리로 떨어뜨림
-		const bool bRagdoll = Reason == EYKItemReleaseReason::Ragdoll;
-		const bool bPlace = Reason == EYKItemReleaseReason::Place;
-		const bool bThrow = bPlace && PlaceMode == EYKItemPlaceMode::Throw;
-		bool bFall = bRagdoll || bThrow || (bPlace && PlaceMode == EYKItemPlaceMode::DropLikeWeapon) || Item->IsA<AYKBaseWeapon>();
 		FTransform Destination = Item->GetActorTransform();
-		if (!bFall)
+		if (!FindCarriedItemPlacement(Item, Destination))
 		{
-			FTransform FloorTransform;
-			if (FindDropTransform(Item, FloorTransform))
+			if (Reason == EYKItemReleaseReason::Place)
 			{
-				Destination = FloorTransform;
+				return false;
 			}
-			else if (Reason == EYKItemReleaseReason::Place)
+			//강제 드롭은 소켓에서 떼되 운반 목록과 상태를 유지해 유실·중복 줍기를 막음
+			if (!PendingDrops.Contains(Item))
 			{
-				//공중에서 아래에 놓을 바닥이 없으면 실패시키지 않고 물리로 떨어뜨림
-				if (Character->GetCharacterMovement()->IsMovingOnGround())
-				{
-					return false;
-				}
-				bFall = true;
+				Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+				PendingDrops.AddUnique(Item);
+				PendingDropOrigins.Add(Item, Character->GetActorTransform());
+				Character->ForceNetUpdate();
+				Item->ForceNetUpdate();
+				UE_LOG(LogTemp, Warning, TEXT("[ItemCarry] Placement pending: %s"), *Item->GetName());
 			}
+			GetWorld()->GetTimerManager().SetTimer(PendingDropTimer, this, &UYKCarryComponent::RetryPendingDrops, 0.25f, true);
+			return false;
 		}
 
 		if (!Item->DropItem())
@@ -954,21 +1244,8 @@ bool UYKCarryComponent::ReleaseItem(AYKBaseItem* Item, EYKItemReleaseReason Reas
 		}
 
 		Item->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
-		if (bFall)
-		{
-			//바닥으로 옮기지 않고 부착 위치에서 분리해 골반의 속도와 중력으로 떨어뜨림
-			FVector Velocity = bRagdoll ? Character->GetMesh()->GetPhysicsLinearVelocity(PelvisBoneName) : Character->GetVelocity() * DropVelocityScale;
-			if (bThrow)
-			{
-				Velocity += Character->GetActorForwardVector() * ThrowForwardSpeed + FVector::UpVector * ThrowUpSpeed;
-			}
-			LaunchDroppedItem(Item, Velocity);
-		}
-		else
-		{
-			//일반 내려놓기는 바닥에 정지시킴. 이전 래그돌의 물리를 다시 켜지 않음
-			Item->SetActorTransform(Destination, false, nullptr, ETeleportType::TeleportPhysics);
-		}
+		//무기를 포함해 속도·중력을 주지 않고 확정한 바닥 위치에 배치함
+		Item->SetActorTransform(Destination, false, nullptr, ETeleportType::TeleportPhysics);
 		// 내려놓은 직후 Overlap 정보 갱신
 		if (IsValid(Item->InteractionCollision))
 		{
@@ -988,8 +1265,14 @@ bool UYKCarryComponent::ReleaseItem(AYKBaseItem* Item, EYKItemReleaseReason Reas
 	}
 
 	const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
+	const int32 RemovedIndex = CarriedItems.IndexOfByKey(Item);
 	CarriedItems.Remove(Item);
-	ReattachCarriedItems();
+	PendingDrops.Remove(Item);
+	PendingDropOrigins.Remove(Item);
+	if (RemovedIndex < CarriedItems.Num())
+	{
+		ReattachCarriedItems();
+	}
 	CommitCarriedItems(PreviousItems);
 	return true;
 }
@@ -1018,7 +1301,12 @@ bool UYKCarryComponent::ConsumeCarriedItem(AYKBaseItem* Item)
 
 	// 운반 상태 해제와 클라이언트의 운반 상태 및 충돌 무시 관계 갱신
 	const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
+	const int32 RemovedIndex = CarriedItems.IndexOfByKey(Item);
 	CarriedItems.Remove(Item);
+	if (RemovedIndex < CarriedItems.Num())
+	{
+		ReattachCarriedItems();
+	}
 	CommitCarriedItems(PreviousItems);
 
 	// 소비한 아이템 제거
@@ -1066,8 +1354,14 @@ bool UYKCarryComponent::DepositCarriedItem(int32 TeamID, int32& OutItemValue)
 
 	// 운반 상태 해제
 	const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
+	const int32 RemovedIndex = CarriedItems.IndexOfByKey(Item);
 	CarriedItems.Remove(Item);
-	ReattachCarriedItems();
+	PendingDrops.Remove(Item);
+	PendingDropOrigins.Remove(Item);
+	if (RemovedIndex < CarriedItems.Num())
+	{
+		ReattachCarriedItems();
+	}
 	CommitCarriedItems(PreviousItems);
 
 	// 점수로 반환할 가치 저장
@@ -1076,60 +1370,70 @@ bool UYKCarryComponent::DepositCarriedItem(int32 TeamID, int32& OutItemValue)
 	return true;
 }
 
-void UYKCarryComponent::HandleDroppedItemHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+#if WITH_DEV_AUTOMATION_TESTS
+//실제 맵을 저장하지 않는 독립 물리 월드. 벽 옆의 정상 캡슐을 배치 불가로 오인하는 회귀를 검사함.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FYKCarryCornerPlacementTest, "Yoink.Carry.CornerPlacement",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FYKCarryCornerPlacementTest::RunTest(const FString& Parameters)
 {
-	//캐릭터에 닿은 것은 세지 않음. 떨어뜨리자마자 쓰러진 몸에 닿아 공중에서 멈추는 것을 막음
-	AYKBaseItem* Item = Cast<AYKBaseItem>(HitComponent->GetOwner());
-	if (!Item || Cast<APawn>(OtherActor))
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto AddWall = [World](const FVector& Center, const FVector& Extent)
 	{
-		return;
+		AActor* Actor = World->SpawnActor<AActor>();
+		UBoxComponent* Box = NewObject<UBoxComponent>(Actor);
+		Actor->SetRootComponent(Box);
+		Box->SetBoxExtent(Extent);
+		Box->SetCollisionProfileName(TEXT("BlockAll"));
+		Box->RegisterComponent();
+		Actor->SetActorLocation(Center);
+	};
+	AddWall(FVector(0, 0, -10), FVector(1000, 1000, 10));
+	AddWall(FVector(-50, 0, 200), FVector(10, 1000, 200));
+	AddWall(FVector(0, -50, 200), FVector(1000, 10, 200));
+	ACharacter* Carrier = World->SpawnActor<ACharacter>();
+	Carrier->GetCapsuleComponent()->SetCapsuleSize(34.0f, 88.0f);
+	Carrier->SetActorLocation(FVector(0, 0, 90));
+	AYKBaseItem* Item = World->SpawnActor<AYKBaseItem>();
+	Item->ItemMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Item->ItemMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Item->SetActorLocation(FVector(0, 0, 500));
+	Item->SetActorScale3D(FVector(0.6f, 0.65f, 1.0f));
+	FTransform Destination;
+	TestTrue(TEXT("A standing capsule fits beside the two walls"),
+		!World->OverlapBlockingTestByChannel(Carrier->GetActorLocation(), FQuat::Identity, ECC_Pawn,
+			FCollisionShape::MakeCapsule(34.0f, 86.0f), FCollisionQueryParams(NAME_None, false, Carrier)));
+	TArray<AYKBaseItem*> PlacedItems;
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		if (Index > 0)
+		{
+			Item = World->SpawnActor<AYKBaseItem>();
+			Item->ItemMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Item->ItemMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Item->SetActorLocation(FVector(0, 0, 500));
+			Item->SetActorScale3D(FVector(0.6f, 0.65f, 1.0f));
+		}
+		if (TestTrue(FString::Printf(TEXT("Corner placement %d succeeds"), Index + 1),
+			FindGroundPlacement(Item, Carrier->GetActorLocation(), FVector::ForwardVector, Carrier, Destination)))
+		{
+			Item->SetActorTransform(Destination);
+			Item->ItemState = EYKItemState::Dropped;
+			for (const AYKBaseItem* Previous : PlacedItems)
+			{
+				TestFalse(TEXT("Placed items do not overlap"), ItemBox(Item).Intersect(ItemBox(Previous)));
+			}
+			PlacedItems.Add(Item);
+		}
 	}
-
-	//벽에 맞은 것은 세지 않고 바닥에 닿았을 때만 셈. 면의 방향으로 구분해서 레벨에 태그가 필요 없음
-	if (Hit.ImpactNormal.Z < FloorNormalMinZ)
-	{
-		return;
-	}
-
-	//바닥에 처음 닿은 것만 받음
-	HitComponent->OnComponentHit.RemoveDynamic(this, &UYKCarryComponent::HandleDroppedItemHit);
-	HitComponent->SetNotifyRigidBodyCollision(false);
-
-	FTimerHandle StopTimer;
-	Item->GetWorldTimerManager().SetTimer(StopTimer, FTimerDelegate::CreateWeakLambda(Item, [Item]()
-	{
-		StopDroppedItemAfterLanding(Item);
-	}), DroppedItemStopDelay, false);
+	FCarryPlacementTrace Trace;
+	TestFalse(TEXT("A placement overlapping the carrier must be rejected"),
+		LeavesExit(Item, Carrier->GetActorLocation(), Carrier, FBox(FVector(-20, -20, 0), FVector(20, 20, 100)), Trace));
+	AddWall(FVector(50, 0, 200), FVector(10, 1000, 200));
+	AddWall(FVector(0, 50, 200), FVector(1000, 10, 200));
+	TestFalse(TEXT("A genuinely closed exit is still rejected"),
+		LeavesExit(Item, Carrier->GetActorLocation(), Carrier, FBox(FVector(300, 300, 0), FVector(360, 365, 100)), Trace));
+	World->DestroyWorld(false);
+	return true;
 }
-
-void UYKCarryComponent::LaunchDroppedItem(AYKBaseItem* Item, const FVector& Velocity)
-{
-	if (!Item->ItemMesh->IsPhysicsCollisionEnabled())
-	{
-		Item->ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	}
-	Item->ItemMesh->SetEnableGravity(true);
-
-	Item->ItemMesh->SetSimulatePhysics(true);
-
-	if (Item->ItemMesh->IsSimulatingPhysics())
-	{
-		Item->ItemMesh->SetPhysicsLinearVelocity(Velocity);
-		Item->ItemMesh->WakeAllRigidBodies();
-		//바닥에 닿는 순간을 받으려고 충돌 알림을 켬
-		Item->ItemMesh->SetNotifyRigidBodyCollision(true);
-		Item->ItemMesh->OnComponentHit.AddUniqueDynamic(this, &UYKCarryComponent::HandleDroppedItemHit);
-		UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] RagdollDrop=%s Velocity=%s"), *Item->GetName(), *Velocity.ToCompactString());
-
-		CheckDroppedItemRest(Item);
-		return;
-	}
-
-	//물리를 켤 수 없는 메시는 공중에 남지 않도록 앞쪽 바닥에 내려놓음
-	UE_LOG(LogTemp, Warning, TEXT("[ItemCarry][Server] %s cannot simulate physics; check mesh collision."), *Item->GetName());
-	FTransform FloorTransform;
-	if (FindDropTransform(Item, FloorTransform))
-	{
-		Item->SetActorTransform(FloorTransform, false, nullptr, ETeleportType::TeleportPhysics);
-	}
-}
+#endif

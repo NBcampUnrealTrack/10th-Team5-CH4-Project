@@ -18,7 +18,7 @@ public:
 	// Sets default values for this actor's properties
 	AYKStealDepositPoint();
 
-    // ¼Ò¼Ó ÆÀ ¹øÈ£ ¹İÈ¯, ¹Ì¹ÍÀÌ ¿ì¸® ÆÀ ¾ÆÁöÆ®ÀÎÁö È®ÀÎÇÒ ¶§ ÀĞÀ½
+    // ì†Œì† íŒ€ ë²ˆí˜¸ ë°˜í™˜, ë¯¸ë¯¹ì´ ìš°ë¦¬ íŒ€ ì•„ì§€íŠ¸ì¸ì§€ í™•ì¸í•  ë•Œ ì½ìŒ
     UFUNCTION(BlueprintPure, Category = "Deposit")
     int32 GetDepositTeamID() const
     {
@@ -29,19 +29,19 @@ protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
-    // DepositBox Ãæµ¹ ¿µ¿ª
+    // DepositBox ì¶©ëŒ ì˜ì—­
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Deposit")
     TObjectPtr<UBoxComponent> DepositCollision;
 
-    // DepositBox ¼Ò¼Ó ÆÀ
+    // DepositBox ì†Œì† íŒ€
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deposit")
     int32 DepositTeamID = 0;
 
-    // Á¡¼ö ¿µ¿ª È°¼ºÈ­ ¿©ºÎ
+    // ì ìˆ˜ ì˜ì—­ í™œì„±í™” ì—¬ë¶€
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deposit")
     bool bCanDeposit = true;
 
-    // ÇÃ·¹ÀÌ¾î°¡ ¹İ³³ ±¸¿ª¿¡ ÁøÀÔÇßÀ» ¶§
+    // í”Œë ˆì´ì–´ê°€ ë°˜ë‚© êµ¬ì—­ì— ì§„ì…í–ˆì„ ë•Œ
   /*  UFUNCTION()
     void OnDepositOverlap(
         UPrimitiveComponent* OverlappedComponent,
@@ -52,7 +52,7 @@ protected:
         const FHitResult& SweepResult
     );*/
 
-    // ¾ÆÀÌÅÛÀÌ DepositBox ¿µ¿ª¿¡ µé¾î¿ÔÀ» ¶§
+    // ì•„ì´í…œì´ DepositBox ì˜ì—­ì— ë“¤ì–´ì™”ì„ ë•Œ
     UFUNCTION()
     void OnItemBeginOverlap(
         UPrimitiveComponent* OverlappedComponent,
@@ -63,7 +63,7 @@ protected:
         const FHitResult& SweepResult
     );
 
-    // ¾ÆÀÌÅÛÀÌ DepositBox ¿µ¿ª¿¡¼­ ³ª°¬À» ¶§
+    // ì•„ì´í…œì´ DepositBox ì˜ì—­ì—ì„œ ë‚˜ê°”ì„ ë•Œ
     UFUNCTION()
     void OnItemEndOverlap(
         UPrimitiveComponent* OverlappedComponent,
@@ -73,14 +73,14 @@ protected:
     );
 
 
-    // ÇöÀç DepositBox Á¡¼ö¿¡ ¹İ¿µµÈ ¾ÆÀÌÅÛ ¸ñ·Ï
-    TSet<TWeakObjectPtr<AYKBaseItem>> ScoredItems;
+    // í˜„ì¬ DepositBox ì ìˆ˜ì— ë°˜ì˜ëœ ì•„ì´í…œ ëª©ë¡
+    TMap<TWeakObjectPtr<AYKBaseItem>, int32> ScoredItems;
 
 public:	
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 
-    // ¾ÆÀÌÅÛÀÌ DepositPoint ¿µ¿ª ¾È¿¡ ÀÖ´ÂÁö È®ÀÎÇÏ°í Á¡¼ö¸¦ ¹İ¿µÇÔ
+    // ì•„ì´í…œì´ DepositPoint ì˜ì—­ ì•ˆì— ìˆëŠ”ì§€ í™•ì¸í•˜ê³  ì ìˆ˜ë¥¼ ë°˜ì˜í•¨
     void TryScoreItemIfOverlapping(AYKBaseItem* Item);
 
     

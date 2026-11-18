@@ -14,22 +14,10 @@ enum class EYKItemReleaseReason : uint8
 {
 	//플레이어가 직접 내려놓음. 놓을 바닥이 없으면 실패함
 	Place,
-	//조작 해제·파괴 시 정리함. 놓을 바닥이 없으면 현재 위치에 놓음
+	//조작 해제·파괴 시 정리하며 바닥 배치가 불가능하면 아이템이 재시도함
 	Cleanup,
-	//쓰러질 때 부착 위치에서 분리해 물리로 떨어뜨림
+	//쓰러질 때 모든 운반물을 바닥에 배치하며 공간이 없으면 재시도함
 	Ragdoll
-};
-
-//직접 내려놓을 때 무기가 아닌 아이템을 어떻게 놓을지 고름. 무기는 항상 물리로 떨어뜨림
-UENUM()
-enum class EYKItemPlaceMode : uint8
-{
-	//앞쪽 바닥에 바로 놓음
-	Place UMETA(DisplayName = "Place (Original)"),
-	//무기처럼 캐릭터 속도를 이어받아 물리로 떨어뜨림
-	DropLikeWeapon UMETA(DisplayName = "Drop Like Weapon"),
-	//캐릭터 속도에 앞쪽·위쪽 속도를 더해 던짐
-	Throw UMETA(DisplayName = "Throw")
 };
 
 //줍기 시간이 있는 아이템을 누르고 있는 동안의 진행 상태. 소유 클라이언트가 진행률을 그릴 수 있게 한 번에 복제함
@@ -69,11 +57,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Carry")
 	AYKBaseItem* GetCarriedItem() const;
 
-	//든 순서대로 모든 운반 아이템을 돌려줌. 0번이 머리, 1번이 왼쪽, 2번이 오른쪽 칸임
+	//든 순서대로 돌려줌. 일반 운반물은 머리 위에 아래부터 쌓임
 	const TArray<TObjectPtr<AYKBaseItem>>& GetCarriedItems() const { return CarriedItems; }
 
-	//한 번에 들 수 있는 최대 개수임. 운반 소켓 수와 같음
-	int32 GetMaxCarryCount() const { return CarrySocketNames.Num(); }
+	//일반 운반물의 최대 개수이며 무기는 단독으로 운반함
+	int32 GetMaxCarryCount() const { return MaxCarryCount; }
 
 	bool IsCarrying() const;
 	float GetGroundSpeedMultiplier() const;
@@ -149,7 +137,7 @@ private:
 	//아이템 하나를 이유에 맞게 놓고 운반 목록에서 뺌
 	bool ReleaseItem(AYKBaseItem* Item, EYKItemReleaseReason Reason);
 
-	//소켓에 붙임. 일반 운반물은 세운 방향을 유지하고 밑면 중앙을 소켓에 맞춤
+	//소켓 회전을 따르며 일반 운반물의 밑면을 이전 물건 위에 맞춤
 	bool AttachToCarrySocket(AYKBaseItem* Item, FName SocketName) const;
 
 	//중간 칸의 아이템이 빠지면 남은 아이템을 앞 칸부터 다시 붙임
@@ -165,15 +153,18 @@ private:
 	UFUNCTION()
 	void HandleStatusChanged(EYKStatusEffect NewStatus);
 
-	//아이템 밑면이 캐릭터 앞의 걸을 수 있는 바닥에 닿는 위치를 구함
-	bool FindDropTransform(AYKBaseItem* Item, FTransform& OutTransform) const;
+	//무기를 포함해 주변 바닥을 먼저 찾고, 공간이 없으면 기존 물건 위의 안전한 받침을 찾음.
+	bool FindCarriedItemPlacement(AYKBaseItem* Item, FTransform& OutTransform) const;
 
-	//분리한 아이템에 물리를 켜고 쓰러진 캐릭터의 속도로 떨어뜨림. 멈추면 다시 주울 수 있음
-	void LaunchDroppedItem(AYKBaseItem* Item, const FVector& Velocity);
+	void RetryPendingDrops();
+	UPROPERTY(Replicated)
+	TArray<TObjectPtr<AYKBaseItem>> PendingDrops;
+	FTimerHandle PendingDropTimer;
+	//서버의 재배치 기준점. 캐릭터가 움직여도 최초 드롭 위치를 유지함.
+	TMap<TWeakObjectPtr<AYKBaseItem>, FTransform> PendingDropOrigins;
 
-	//떨어뜨린 아이템이 바닥에 처음 닿으면 1초 뒤에 물리를 끄도록 예약함
-	UFUNCTION()
-	void HandleDroppedItemHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+	//충돌 설정은 자동 복제되지 않으므로 각 참가자가 기존 값을 보관하고 복구함
+	TMap<TWeakObjectPtr<AYKBaseItem>, ECollisionEnabled::Type> SavedCarryCollision;
 
 	ACharacter* GetOwnerCharacter() const;
 
@@ -203,9 +194,15 @@ private:
 	void FinishPickup(bool bComplete);
 	float GetServerTime() const;
 
-	//일반 아이템을 붙일 소켓을 드는 순서대로 둠. 머리, 왼쪽 옆구리, 오른쪽 옆구리 순이며 개수가 최대 운반 수임
+	//일반 운반물은 같은 머리 소켓에 높이를 달리해 직접 부착함
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
-	TArray<FName> CarrySocketNames = { TEXT("Carry_Head"), TEXT("Carry_Left"), TEXT("Carry_Right") };
+	FName CarrySocketName = TEXT("Carry_Head");
+
+	UPROPERTY(EditDefaultsOnly, Category = "Carry", meta = (ClampMin = "1", ClampMax = "3"))
+	int32 MaxCarryCount = 3;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Carry", meta = (ClampMin = "0.0"))
+	float CarryStackGap = 3.0f;
 
 	//든 일반 아이템 무게 합계 1당 줄어드는 지상 이동 속도 비율. 무기는 적용하지 않음
 	//배율 = max(CarryMinSpeedMultiplier, 1 - 무게 합계 × CarrySpeedLossPerWeight). 예: 0.01이면 무게 20인 금고 하나에 80%
@@ -222,21 +219,6 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Carry")
 	FName WeaponSocketName = TEXT("Weapon_R");
-
-	//[테스트] 놓는 방식을 비교하려고 둠. 정해지면 선택한 방식만 남김
-	UPROPERTY(EditDefaultsOnly, Category = "Test")
-	EYKItemPlaceMode PlaceMode = EYKItemPlaceMode::DropLikeWeapon;
-
-	//던질 때 캐릭터 속도에 더할 앞쪽·위쪽 속도이며 단위는 cm/s임
-	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "PlaceMode == EYKItemPlaceMode::Throw", ClampMin = "0.0"))
-	float ThrowForwardSpeed = 80.0f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (EditCondition = "PlaceMode == EYKItemPlaceMode::Throw", ClampMin = "0.0"))
-	float ThrowUpSpeed = 40.0f;
-
-	//[테스트] 직접 내려놓을 때 물려받는 캐릭터 속도의 비율. 방향은 유지하고 세기만 줄이며 쓰러질 때는 적용하지 않음
-	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))
-	float DropVelocityScale = 0.5f;
 
 	//[테스트] 0보다 크면 모든 일반 아이템의 줍기 시간을 이 값으로 덮어씀. 0이면 아이템 데이터 테이블의 줍는 시간을 씀. 단위는 초
 	UPROPERTY(EditDefaultsOnly, Category = "Test", meta = (ClampMin = "0.0"))

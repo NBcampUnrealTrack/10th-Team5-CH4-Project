@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
@@ -12,6 +12,7 @@ struct FInputActionValue;
 class UUserWidget;
 class UYKStealHUDWidget;
 class UYKDayPhaseWidget;
+class UYKLobbyWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -83,7 +84,17 @@ private:
 	TSoftObjectPtr<UInputAction> DashAction;
 
 	//미믹 설치 입력을 캐릭터의 서버 요청으로 넘김
-	void PlaceMimic();
+	void OpenTrapWheel();
+	void ConfirmTrapWheel();
+	void CloseTrapWheel();
+	UPROPERTY(EditDefaultsOnly, Category="Input")
+	TObjectPtr<UInputAction> TrapWheelAction;
+	UPROPERTY(EditDefaultsOnly, Category="Trap")
+	TSubclassOf<class UYKTrapWheelWidget> TrapWheelClass;
+	UPROPERTY(Transient)
+	TObjectPtr<class UYKTrapWheelWidget> TrapWheel;
+	TWeakObjectPtr<APawn> WheelPawn;
+
 
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugRagdoll();
@@ -94,6 +105,13 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugApplyStatus(EYKStatusEffect Status, bool bSimulateStunGun);
+
+	//[테스트] 콘솔에서 YKApplyTrap BearTrap 또는 YKApplyTrap StickyTrap. 앞 4m 안의 가장 가까운 플레이어(없으면 나)에게 덫 효과를 검
+	UFUNCTION(Exec)
+	void YKApplyTrap(const FString& TrapName);
+
+	UFUNCTION(Server, Reliable)
+	void CTS_DebugApplyTrap(bool bBearTrap);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Debug")
 	TSoftObjectPtr<UInputAction> DebugRagdollAction;
@@ -149,8 +167,16 @@ private:
 	UPROPERTY()
 	TObjectPtr<UYKDayPhaseWidget> DayPhaseWidget;
 
-	// HUD 생성 함수
+	// 클라이언트 HUD 생성 함수
 	void CreateStealHUD();
+
+	// 로비 UI 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKLobbyWidget> LobbyWidgetClass;
+
+	// 생성된 로비 UI
+	UPROPERTY()
+	TObjectPtr<UYKLobbyWidget> LobbyWidget;
 
 public:
 		

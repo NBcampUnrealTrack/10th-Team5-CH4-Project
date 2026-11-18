@@ -38,6 +38,8 @@ void AYKMeleeWeapon::OnConstruction(const FTransform& Transform)
         const FBox Bounds = Mesh->GetBoundingBox();
         HitCollision->SetRelativeLocation(Bounds.GetCenter());
         HitCollision->SetBoxExtent(Bounds.GetExtent());
+        //박스를 메시 크기에 맞췄으니 배율은 항상 1임. BP에 0이 저장돼 있으면 판정이 선이 돼서 거의 안 맞음
+        HitCollision->SetRelativeScale3D(FVector::OneVector);
     }
 }
 
@@ -60,6 +62,7 @@ void AYKMeleeWeapon::PerformAttack()
     //휘두르는 모션이 없으면 끌 시점을 몰라서 켜지 않음
     if (!AnimInstance || !AnimInstance->IsAnyMontagePlaying())
     {
+        UE_LOG(LogTemp, Log, TEXT("[MeleeHit] %s fail=NoSwingMontage"), *GetName());
         return;
     }
 
@@ -73,6 +76,8 @@ void AYKMeleeWeapon::PerformAttack()
     MC_PlaySwingSound();
 
     //켜는 순간 이미 칼날 안에 있는 대상도 바로 확인함
+    //확인용 로그임. 판정 박스 실제 크기가 0이면 거의 안 맞음
+    UE_LOG(LogTemp, Log, TEXT("[MeleeHit] %s begin extent=%s scale=%s"), *GetName(), *HitCollision->GetScaledBoxExtent().ToString(), *HitCollision->GetComponentScale().ToString());
     HitCollision->BeginHitTrace();
 }
 
@@ -92,6 +97,7 @@ void AYKMeleeWeapon::OnHitCollisionHit(AActor* OtherActor)
     if (ItemState != EYKItemState::Carried || !Wielder || Wielder->GetMesh()->GetAnimInstance() != WielderAnimInstance.Get() ||
         (WielderStatus && WielderStatus->GetCurrentStatus() != EYKStatusEffect::None))
     {
+        UE_LOG(LogTemp, Log, TEXT("[MeleeHit] %s fail=WielderChanged target=%s"), *GetName(), *GetNameSafe(OtherActor));
         FinishSwing();
         return;
     }
@@ -121,14 +127,17 @@ void AYKMeleeWeapon::OnHitCollisionHit(AActor* OtherActor)
     SightParams.AddIgnoredActors(AttachedActors);
     if (GetWorld()->LineTraceTestByChannel(Start, OtherActor->GetActorLocation(), ECC_Visibility, SightParams))
     {
+        UE_LOG(LogTemp, Log, TEXT("[MeleeHit] %s fail=SightBlocked target=%s"), *GetName(), *OtherActor->GetName());
         return;
     }
 
     //효과가 걸린 대상만 맞힌 것으로 셈. 이미 쓰러진 대상을 먼저 스쳐도 이번 휘두르기의 내구도 소모가 건너뛰어지지 않음
     if (!ApplyHitEffect(OtherActor, Wielder->GetActorForwardVector()))
     {
+        UE_LOG(LogTemp, Log, TEXT("[MeleeHit] %s fail=EffectNotApplied target=%s (무적 또는 이미 상태이상)"), *GetName(), *OtherActor->GetName());
         return;
     }
+    UE_LOG(LogTemp, Log, TEXT("[MeleeHit] %s hit=%s"), *GetName(), *OtherActor->GetName());
 
     //내구도는 공격 한 번당 깎는 값이라 한 번 휘두를 때 처음 맞힌 대상에서만 깎음
     const bool bFirstHit = HitActors.IsEmpty();

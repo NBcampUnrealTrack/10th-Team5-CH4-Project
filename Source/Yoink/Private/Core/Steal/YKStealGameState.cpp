@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+ï»¿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "Core/Steal/YKStealGameState.h"
@@ -12,14 +12,14 @@ AYKStealGameState::AYKStealGameState()
 
     PhaseEndServerTime = 0.0f;
 
-    // Team 0, Team 1 °¢ Á¡¼ö°¡ 0¿¡¼­ ¹è¿­À» »ý¼º ¹× ÃÊ±âÈ­
+    // Team 0, Team 1 ê° ì ìˆ˜ê°€ 0ì—ì„œ ë°°ì—´ì„ ìƒì„± ë° ì´ˆê¸°í™”
     PublicScores.Init(0, 2);
 
     RemainingHighValueItemCount = 0;
 
     MatchResult = EYKMatchResult::Undecided;
 
-    // °ÔÀÓ ÀÔ·Â Àá±Ý ÃÊ±âÈ­
+    // ê²Œìž„ ìž…ë ¥ ìž ê¸ˆ ì´ˆê¸°í™”
     bGameplayInputLocked = false;
     
     PhaseDuration = 0.0f;
@@ -99,7 +99,7 @@ void AYKStealGameState::SetPublicScores(
 
     PublicScores = NewScores;
 
-    // ¼­¹ö¿¡¼­µµ Á¡¼ö º¯°æ ÀÌº¥Æ® ¹ß»ý
+    // ì„œë²„ì—ì„œë„ ì ìˆ˜ ë³€ê²½ ì´ë²¤íŠ¸ ë°œìƒ
     OnPublicScoresChanged.Broadcast();
 }
 
@@ -136,7 +136,7 @@ void AYKStealGameState::OnRep_PhaseEndServerTime()
 
 void AYKStealGameState::OnRep_PublicScores()
 {
-    // Å¬¶óÀÌ¾ðÆ®ÀÇ Á¡¼ö º¯°æ ÀÌº¥Æ® ¹ß»ý
+    // í´ë¼ì´ì–¸íŠ¸ì˜ ì ìˆ˜ ë³€ê²½ ì´ë²¤íŠ¸ ë°œìƒ
     OnPublicScoresChanged.Broadcast();
 
     UE_LOG(
@@ -213,25 +213,25 @@ bool AYKStealGameState::IsGameplayInputLocked() const
 
 void AYKStealGameState::SetGameplayInputLocked(bool bLocked)
 {
-    // ¼­¹ö¿¡¼­¸¸ º¯°æ °¡´É
+    // ì„œë²„ì—ì„œë§Œ ë³€ê²½ ê°€ëŠ¥
     if (!HasAuthority())
     {
         return;
     }
 
-    // ±âÁ¸ »óÅÂ¿Í °°À¸¸é ½ÇÇàÇÏÁö ¾ÊÀ½
+    // ê¸°ì¡´ ìƒíƒœì™€ ê°™ìœ¼ë©´ ì‹¤í–‰í•˜ì§€ ì•ŠìŒ
     if (bGameplayInputLocked == bLocked)
     {
         return;
     }
 
-    // ÀÔ·Â Àá±Ý »óÅÂ º¯°æ
+    // ìž…ë ¥ ìž ê¸ˆ ìƒíƒœ ë³€ê²½
     bGameplayInputLocked = bLocked;
 
-    // ¼­¹ö¿¡¼­ ÀÌº¥Æ® ¹ß»ý
+    // ì„œë²„ì—ì„œ ì´ë²¤íŠ¸ ë°œìƒ
     OnGameplayInputLockChanged.Broadcast();
 
-    // ³×Æ®¿öÅ© °»½Å ¿äÃ»
+    // ë„¤íŠ¸ì›Œí¬ ê°±ì‹  ìš”ì²­
     ForceNetUpdate();
 }
 
@@ -246,7 +246,7 @@ float AYKStealGameState::GetPhaseDuration() const
 }
 
 // ---------------------------------------------------------------
-// °æ±â °á°ú °ü¸®
+// ê²½ê¸° ê²°ê³¼ ê´€ë¦¬
 // ---------------------------------------------------------------
 
 void AYKStealGameState::RecordPhaseResult(
@@ -314,7 +314,7 @@ void AYKStealGameState::AddPlayerStolenValue(
 }
 
 
-void AYKStealGameState::AddPlayerKnockdown(
+void AYKStealGameState::AddPlayerStatusEffect(
     APlayerState* Player)
 {
     if (!HasAuthority() || !IsValid(Player))
@@ -333,7 +333,7 @@ void AYKStealGameState::AddPlayerKnockdown(
 
     if (Statistics)
     {
-        Statistics->KnockdownCount++;
+        Statistics->StatusEffectCount++;
     }
     else
     {
@@ -341,7 +341,7 @@ void AYKStealGameState::AddPlayerKnockdown(
 
         NewStatistics.PlayerID = PlayerID;
         NewStatistics.PlayerName = Player->GetPlayerName();
-        NewStatistics.KnockdownCount = 1;
+        NewStatistics.StatusEffectCount = 1;
 
         PlayerStatistics.Add(NewStatistics);
     }

@@ -1,9 +1,13 @@
-#include "Characters/YKPlayerController.h"
+﻿#include "Characters/YKPlayerController.h"
 #include "Components/InputComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "Components/YKCarryComponent.h"
+#include "Components/YKTrapSkillComponent.h"
+#include "UI/YKTrapWheelWidget.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "GameFramework/InputSettings.h"
 #include "Item/YKBaseItem.h"
 #include "InputCoreTypes.h"
 #include "Core/YKLobbyGameMode.h"
@@ -25,6 +29,7 @@
 #include "Core/Steal/YKStealGameState.h"
 #include "UI/Steal/YKStealHUDWidget.h"
 #include "UI/Steal/YKDayPhaseWidget.h"
+#include "UI/YKLobbyWidget.h"
 
 namespace
 {
@@ -42,6 +47,10 @@ namespace
 
 AYKPlayerController::AYKPlayerController()
 {
+	static ConstructorHelpers::FObjectFinder<UInputAction> WheelAction(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_TrapWheel"));
+	TrapWheelAction = WheelAction.Object;
+	static ConstructorHelpers::FClassFinder<UYKTrapWheelWidget> Widget(TEXT("/Game/AYoink/Characters/UI/WBP_TrapWheel"));
+	TrapWheelClass = Widget.Class;
 	//기본 입력 에셋을 생성자에서 찾아 연결함. 에셋 이동·이름 변경 시 경로도 갱신해야 함
 	static ConstructorHelpers::FObjectFinder<UInputMappingContext> MappingContextAsset(
 		TEXT("/Game/AYoink/Characters/Inputs/IMC_Player.IMC_Player"));
@@ -134,6 +143,45 @@ void AYKPlayerController::BeginPlay()
 		// GameState 입력 잠금 이벤트 연결
 		BindStealGameState();
 	}
+	//lobby일때는 마우스포인터가 보이게
+	// 로비 맵인지 확인
+	const FString CurrentMapName = GetWorld()->GetMapName();
+
+	if (CurrentMapName.Contains(TEXT("L_Lobby")))
+	{
+		// 마우스 포인터 표시
+		bShowMouseCursor = true;
+
+		// 게임 입력과 UI 입력 동시 허용
+		FInputModeGameAndUI InputMode;
+		InputMode.SetHideCursorDuringCapture(false);
+
+		SetInputMode(InputMode);
+
+		// 로비에서는 캐릭터 이동 차단
+		SetIgnoreMoveInput(true);
+		SetIgnoreLookInput(false);
+
+		// 로컬 클라이언트에서만 로비 UI 생성
+		if (IsLocalController() && LobbyWidgetClass)
+		{
+			LobbyWidget = CreateWidget<UYKLobbyWidget>(
+				this,
+				LobbyWidgetClass
+			);
+
+			if (IsValid(LobbyWidget))
+			{
+				LobbyWidget->AddToViewport();
+
+				UE_LOG(
+					LogTemp,
+					Log,
+					TEXT("[LobbyUI] Lobby widget created successfully.")
+				);
+			}
+		}
+	}
 }
 
 
@@ -141,6 +189,7 @@ void AYKPlayerController::UpdateRotation(float InDeltaTime)
 {
 	//복제된 폰이 먼저 화면에 잡힐 수 있어 첫 회전 갱신에서 기본 각도를 적용함
 	APawn* ControlledPawn = GetPawn();
+	if (TrapWheel && (!WheelPawn.IsValid() || WheelPawn.Get() != ControlledPawn)) CloseTrapWheel();
 	if (!ControlledPawn)
 	{
 		CameraInitializedPawn.Reset();
@@ -184,6 +233,7 @@ void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		);
 	}
 
+	CloseTrapWheel();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -218,10 +268,13 @@ void AYKPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
 
 	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
-	InputComponent->BindKey(EKeys::G, IE_Pressed, this, &AYKPlayerController::PlaceMimic);
+
+
 
 	//누리 서버: 로비 준비 임시 키 (현재 R). IMC_Player에서 안 쓰는 키이고, 대기실 UI 버튼이 생기면 같은 함수를 부름
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AYKPlayerController::ToggleReady);
+	//ESC는 원판이 열려 있을 때만 닫음. 입력을 소비하지 않아 다른 ESC 동작은 그대로 받음
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AYKPlayerController::CloseTrapWheel).bConsumeInput = false;
 
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
 	if (!EnhancedInput)
@@ -264,6 +317,12 @@ void AYKPlayerController::SetupInputComponent()
 		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AYKPlayerController::Move);
 		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Completed, this, &AYKPlayerController::StopMove);
 		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Canceled, this, &AYKPlayerController::StopMove);
+	}
+	if (TrapWheelAction)
+	{
+		EnhancedInput->BindAction(TrapWheelAction, ETriggerEvent::Started, this, &ThisClass::OpenTrapWheel);
+		EnhancedInput->BindAction(TrapWheelAction, ETriggerEvent::Completed, this, &ThisClass::ConfirmTrapWheel);
+		EnhancedInput->BindAction(TrapWheelAction, ETriggerEvent::Canceled, this, &ThisClass::CloseTrapWheel);
 	}
 	if (LookAction)
 	{
@@ -350,6 +409,24 @@ void AYKPlayerController::Look(const FInputActionValue& Value)
 
 	//마우스 이동량을 사용하므로 DeltaTime을 추가로 곱하지 않음
 	const FVector2D LookInput = Value.Get<FVector2D>();
+	if (TrapWheel)
+	{
+		//IA_Look 감도 대신 실제 마우스 이동량을 화면 픽셀 기준으로 써서 평소 커서처럼 움직이게 함. 마우스 Y는 위가 +라 화면 좌표로 뒤집음
+		float MouseX = 0.f, MouseY = 0.f;
+		GetInputMouseDelta(MouseX, MouseY);
+		//DefaultInput.ini의 마우스 축 Sensitivity(0.07)가 이미 곱해져 있어 되돌려야 실제 픽셀 이동량이 됨
+		float MouseSensitivity = 1.f;
+		for (const FInputAxisConfigEntry& Entry : GetDefault<UInputSettings>()->AxisConfig)
+		{
+			if (Entry.AxisKeyName == EKeys::MouseX.GetFName() && Entry.AxisProperties.Sensitivity > KINDA_SMALL_NUMBER)
+			{
+				MouseSensitivity = Entry.AxisProperties.Sensitivity;
+			}
+		}
+		const float ViewportScale = FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.01f);
+		TrapWheel->AddDirection(FVector2D(MouseX, -MouseY) / (MouseSensitivity * ViewportScale));
+		return;
+	}
 	AddYawInput(LookInput.X);
 	AddPitchInput(LookInput.Y);
 }
@@ -378,6 +455,12 @@ void AYKPlayerController::StopSprint()
 
 void AYKPlayerController::Dash()
 {
+	//원판이 열려 있으면 우클릭은 대시 대신 원판 취소로만 씀
+	if (TrapWheel)
+	{
+		CloseTrapWheel();
+		return;
+	}
 	if (IsGameplayInputLocked())
 	{
 		return;
@@ -516,18 +599,42 @@ void AYKPlayerController::InteractReleased()
 	}
 }
 
-void AYKPlayerController::PlaceMimic()
+void AYKPlayerController::OpenTrapWheel()
 {
-	//페이즈입력잠금 희중
-	if (IsGameplayInputLocked())
+	if (!IsLocalController() || TrapWheel || IsGameplayInputLocked() || !GetPawn()) return;
+	auto* Skills = GetPawn()->FindComponentByClass<UYKTrapSkillComponent>();
+	if (!Skills) return;
+	if (!Skills->IsInOwnHideout())
 	{
+		ClientMessage(TEXT("우리 아지트 안에서만 설치할 수 있습니다."));
 		return;
 	}
+	if (!TrapWheelClass || Skills->GetStates().IsEmpty()) return;
+	TrapWheel = CreateWidget<UYKTrapWheelWidget>(this, TrapWheelClass);
+	if (!TrapWheel) return;
+	WheelPawn = GetPawn();
+	TrapWheel->AddToPlayerScreen(20);
+	TrapWheel->SetVisibility(ESlateVisibility::HitTestInvisible);
+	TrapWheel->Open(Skills);
+}
 
-	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
+void AYKPlayerController::ConfirmTrapWheel()
+{
+	if (TrapWheel && WheelPawn.IsValid() && WheelPawn.Get() == GetPawn() && !IsGameplayInputLocked())
 	{
-		PlayerCharacter->CTS_PlaceMimic();
+		auto* Skills = GetPawn()->FindComponentByClass<UYKTrapSkillComponent>();
+		const int32 Index = TrapWheel->GetSelection();
+		if (Skills && Skills->GetStates().IsValidIndex(Index) && Skills->GetStates()[Index].Charges > 0)
+			Skills->ServerUseTrapSkill(Index);
 	}
+	CloseTrapWheel();
+}
+
+void AYKPlayerController::CloseTrapWheel()
+{
+	if (TrapWheel) TrapWheel->RemoveFromParent();
+	TrapWheel = nullptr;
+	WheelPawn.Reset();
 }
 
 void AYKPlayerController::Attack()
@@ -768,6 +875,7 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 	}
 
 	// 이동과 시점 입력 제한
+	if (bLocked) CloseTrapWheel();
 	SetIgnoreMoveInput(bLocked);
 	SetIgnoreLookInput(bLocked);
 
@@ -929,4 +1037,51 @@ void AYKPlayerController::CTS_SendChatMessage_Implementation(const FString& Mess
 	if (LobbyGameState == nullptr) { return; }
 
 	LobbyGameState->BroadcastChatMessage(PlayerState, Message);
+}
+
+void AYKPlayerController::YKApplyTrap(const FString& TrapName)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	const bool bBear = TrapName.Equals(TEXT("BearTrap"), ESearchCase::IgnoreCase);
+	if (!bBear && !TrapName.Equals(TEXT("StickyTrap"), ESearchCase::IgnoreCase))
+	{
+		ClientMessage(TEXT("YKApplyTrap BearTrap 또는 YKApplyTrap StickyTrap"));
+		return;
+	}
+	CTS_DebugApplyTrap(bBear);
+#endif
+}
+
+void AYKPlayerController::CTS_DebugApplyTrap_Implementation(bool bBearTrap)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	APawn* MyPawn = GetPawn();
+	if (!MyPawn)
+	{
+		return;
+	}
+	//상태이상 테스트 명령과 같은 기준으로 앞쪽 4m 안의 가장 가까운 다른 플레이어를 고르고, 없으면 나에게 검
+	APawn* Target = MyPawn;
+	float BestDistanceSquared = FMath::Square(400.0f);
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APawn* Other = It->IsValid() ? (*It)->GetPawn() : nullptr;
+		if (!Other || Other == MyPawn)
+		{
+			continue;
+		}
+		const FVector ToOther = Other->GetActorLocation() - MyPawn->GetActorLocation();
+		const float DistanceSquared = ToOther.SizeSquared();
+		if (DistanceSquared < BestDistanceSquared && FVector::DotProduct(ToOther.GetSafeNormal2D(), MyPawn->GetActorForwardVector()) > 0.0f)
+		{
+			BestDistanceSquared = DistanceSquared;
+			Target = Other;
+		}
+	}
+	//기획 V2 기준: 곰덫 3초 이동 불가, 끈끈이 덫 3초 감속(감속 정도는 기획에 없어 50%로 둠)
+	if (AYKPlayerCharacter* TargetCharacter = Cast<AYKPlayerCharacter>(Target))
+	{
+		TargetCharacter->ApplyTrapEffect(bBearTrap ? EYKTrapEffect::Rooted : EYKTrapEffect::Slowed, 3.0f, 0.5f);
+	}
+#endif
 }
