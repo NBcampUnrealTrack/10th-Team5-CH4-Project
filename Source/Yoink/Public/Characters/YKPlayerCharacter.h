@@ -637,6 +637,10 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
 	TArray<TObjectPtr<UAnimSequence>> DanceAnimations;
 
+	//기절했을 때 한 번 트는 피격 모션임. 전신 슬롯에서 틂
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
+	TObjectPtr<UAnimSequence> HitReactAnimation;
+
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastPlayDance(int32 DanceIndex, float MusicStartFraction);
 
