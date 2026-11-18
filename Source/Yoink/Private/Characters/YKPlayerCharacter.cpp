@@ -13,6 +13,7 @@
 #include "TimerManager.h"
 #include "Templates/UnrealTemplate.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/HUD.h"
 #include "Engine/Canvas.h"
@@ -496,7 +497,8 @@ void AYKPlayerCharacter::CTS_InteractTap_Implementation()
 		return;
 	}
 
-	AYKBaseItem* Item = CarryComponent->GetCarriedItem();
+	//일반 사용에서 제외된 배치 대기 아이템도 내려놓기 로그에는 실제 대상을 표시함.
+	AYKBaseItem* Item = CarryComponent->GetCarriedItems().Last().Get();
 	const FName CarrySocket = CarryComponent->GetCarrySocketName(Item);
 	const bool bSuccess = CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place);
 	ReportInteractResult(FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s Drop=%s Socket=%s Result=%s"),
@@ -576,6 +578,18 @@ void AYKPlayerCharacter::UpdateInteractCandidate()
 	if (!CarryComponent->CanCarry(Candidate))
 	{
 		Candidate = nullptr;
+	}
+	//아이템 Overlap 이벤트가 별도로 켠 표시도 정리함. 부착/상태 복제 순서와 무관하게 실제 후보 하나만 남김.
+	for (TActorIterator<AYKBaseItem> It(GetWorld()); It; ++It)
+	{
+		if (IsValid(It->ItemMesh))
+		{
+			const bool bShow = *It == Candidate && It->CanBePickedUp() && !It->GetAttachParentActor();
+			if (It->ItemMesh->bRenderCustomDepth != bShow)
+			{
+				It->SetOutlineEnabled(bShow);
+			}
+		}
 	}
 	if (Candidate == LastRangeCandidate.Get())
 	{

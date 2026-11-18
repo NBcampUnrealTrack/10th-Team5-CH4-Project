@@ -195,8 +195,6 @@ private:
 	float DashRecoverySeconds = 3.0f;
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
 	float DashCarryDistanceScale = 0.5f;
-	UPROPERTY(VisibleAnywhere, Category = "DataTable|Dash")
-	int32 DashDropItemCount = 2;
 
 	UPROPERTY(VisibleInstanceOnly, Replicated, Category = "Sprint")
 	bool bIsSprinting = false;

@@ -207,7 +207,6 @@ void UYKCharacterMovementComponent::ApplyCharacterStats(const FYKCharacterStatsR
 	DashRecoveryMultiplier = Stats.DashRecoveryMultiplier;
 	DashRecoverySeconds = Stats.DashRecoverySeconds;
 	DashCarryDistanceScale = Stats.DashCarryDistanceScale;
-	DashDropItemCount = Stats.DashDropItemCount;
 }
 
 UYKCharacterMovementComponent::UYKCharacterMovementComponent()
@@ -383,11 +382,6 @@ bool UYKCharacterMovementComponent::TryStartDash()
 	{
 		StaminaComponent->TryConsumeStamina(Cost);
 		StaminaComponent->ApplyTimedRecoveryMultiplier(DashRecoveryMultiplier, DashRecoverySeconds);
-		if (CarryComponent && CarriedCount >= DashDropItemCount)
-		{
-			//바닥이 없어도 떨어뜨려야 해서 쓰러질 때처럼 물리로 놓음
-			CarryComponent->ReleaseLastCarriedItem(EYKItemReleaseReason::Ragdoll);
-		}
 	}
 	if (!bReplaying)
 	{
