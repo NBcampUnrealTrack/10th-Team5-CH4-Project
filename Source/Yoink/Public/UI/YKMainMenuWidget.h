@@ -8,6 +8,8 @@
 
 class UButton;
 class UWidget;
+class UFindRoomWidget;
+class UYKCreateRoomWidget;
 
 UCLASS()
 class YOINK_API UYKMainMenuWidget : public UUserWidget
@@ -26,8 +28,8 @@ protected:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> FindRoomButton;
 
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> TutorialButton;
+    /*UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> TutorialButton;*/
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> SettingsButton;
@@ -42,6 +44,8 @@ protected:
     //UPROPERTY(meta = (BindWidget))
     //TObjectPtr<UButton> BackButton;
 
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    TSubclassOf<UFindRoomWidget> FindRoomWidgetClass;
 
     // 버튼 이벤트
     UFUNCTION()
@@ -50,8 +54,8 @@ protected:
     UFUNCTION()
     void OnFindRoomClicked();
 
-    UFUNCTION()
-    void OnTutorialClicked();
+    /*UFUNCTION()
+    void OnTutorialClicked();*/
 
     /*UFUNCTION()
     void OnSettingsClicked();*/
@@ -61,4 +65,8 @@ protected:
 
    /* UFUNCTION()
     void OnBackClicked();*/
+
+    // 방 만들기 위젯 클래스
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    TSubclassOf<UYKCreateRoomWidget> CreateRoomWidgetClass;
 };

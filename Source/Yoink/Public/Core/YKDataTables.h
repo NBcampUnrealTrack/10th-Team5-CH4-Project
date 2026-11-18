@@ -237,7 +237,8 @@ struct FPlayerStatistics
 
 	// 기절시킨 플레이어 수
 	UPROPERTY(BlueprintReadOnly)
-	int32 KnockdownCount = 0;
+	int32 StatusEffectCount = 0;
+
 };
 
 // ---------------------------------------------------------------

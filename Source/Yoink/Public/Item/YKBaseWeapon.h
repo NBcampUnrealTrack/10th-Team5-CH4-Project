@@ -101,7 +101,8 @@ protected:
 
 public:
     //무기 없이도 같은 판정으로 효과를 검. 원거리 투사체처럼 무기가 이미 없어졌을 수 있는 경우에 씀
-    static bool ApplyHitEffectTo(AActor* HitActor, const FVector& HitDirection, EYKStatusEffect Status, float Damage);
+    //Attacker는 공격자 통계(결과 화면)에 쓰는 쏜 사람임
+    static bool ApplyHitEffectTo(AActor* HitActor, const FVector& HitDirection, EYKStatusEffect Status, float Damage, AActor* Attacker);
 
 protected:
 

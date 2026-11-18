@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -13,6 +13,7 @@ class AYKBaseItem;
 class AYKBaseWeapon;
 class AYKMeleeWeapon;
 class AYKMimicItem;
+class AYKBearTrap;
 class AYKRangedWeapon;
 enum class EYKTestSpeedGaugeStyle : uint8; //[테스트 UI] 제거 시 삭제
 class UCameraComponent;
@@ -174,6 +175,10 @@ public:
 
 	friend class UYKTrapSkillComponent;
 
+	//자기 팀 아지트 안에서 발밑에 곰덫을 놓음. 한 사람당 1개만 깔 수 있음
+	UFUNCTION(Server, Reliable)
+	void CTS_PlaceBearTrap();
+
 	//명중한 플레이어가 확인된 뒤 서버에서 호출할 피격 반응
 	bool ReceiveMeleeHit();
 
@@ -240,6 +245,10 @@ private:
 
 	//설치할 미믹 BP임
 
+
+	//설치할 곰덫 BP임
+	UPROPERTY(EditDefaultsOnly, Category = "Trap")
+	TSubclassOf<AYKBearTrap> BearTrapClass;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> SwordAttackAnimation;
@@ -460,6 +469,13 @@ private:
 
 	//박치기로 밀려난 뒤 기절을 거는 타이머임
 	FTimerHandle DashStunTimer;
+
+	//=========================================
+	// hud 관련 함수 희중
+	// 대시 공격을 가한 플레이어를 보관함
+	TWeakObjectPtr<AYKPlayerCharacter> DashStunInstigator;
+	//=========================================
+
 	void ApplyDashStun();
 
 	//이번 주먹에 이미 맞힌 대상임. 캡슐과 메시가 따로 겹쳐도 한 번만 맞힘

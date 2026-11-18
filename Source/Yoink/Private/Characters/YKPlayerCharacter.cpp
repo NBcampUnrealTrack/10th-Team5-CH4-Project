@@ -1,4 +1,4 @@
-#include "Characters/YKPlayerCharacter.h"
+﻿#include "Characters/YKPlayerCharacter.h"
 #include "Characters/YKPlayerController.h"
 
 #include "Camera/CameraComponent.h"
@@ -11,6 +11,7 @@
 #include "Item/YKMeleeWeapon.h"
 #include "Item/YKRangedWeapon.h"
 #include "Item/Steal/YKMimicItem.h"
+#include "Item/UseAble/YKBearTrap.h"
 #include "TimerManager.h"
 #include "Templates/UnrealTemplate.h"
 #include "Engine/World.h"
@@ -48,6 +49,8 @@
 #include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/YKTestStatusComponent.h" //[테스트 UI] 제거 시 삭제
+//희중
+#include "Core/Steal/YKStealGameState.h"
 
 namespace
 {
@@ -253,6 +256,9 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> FireClip(
 		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_GunShotComplete.Anim_Vexa_GunShotComplete"));
 	RangedFireAnimation = FireClip.Object;
+	//BP마다 넣지 않게 기본 곰덫 BP를 연결해 둠
+	static ConstructorHelpers::FClassFinder<AYKBearTrap> BearTrapBP(TEXT("/Game/AYoink/Items/Trap/BP_YKBearTrap"));
+	BearTrapClass = BearTrapBP.Class;
 
 	//캐릭터의 루트를 기준으로 스프링암이 따라가도록 연결함
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
@@ -532,6 +538,22 @@ void AYKPlayerCharacter::ReportInteractResult(const FString& Message, bool bSucc
 
 
 
+void AYKPlayerCharacter::CTS_PlaceBearTrap_Implementation()
+{
+	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
+	{
+		return;
+	}
+
+	FString FailReason;
+	const AYKBearTrap* Trap = AYKBearTrap::TryPlace(BearTrapClass, this, FailReason);
+	const FString Message = FString::Printf(TEXT("[BearTrap][Server] Placer=%s Result=%s"), *GetName(), Trap ? TEXT("OK") : *FailReason);
+	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	ClientShowInteractLog(Message, Trap ? FColor::Green : FColor::Yellow);
+#endif
+}
+
 void AYKPlayerCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
@@ -782,8 +804,18 @@ void AYKPlayerCharacter::CheckDashContact(const FVector& DashDirection)
 		{
 			Target->MC_PlayCombatAnimation(Target->PunchHitAnimation, 0.75f);
 		}
-		Target->GetWorldTimerManager().SetTimer(Target->DashStunTimer, Target, &AYKPlayerCharacter::ApplyDashStun,
-			FMath::Max(0.01f, CharacterStats.DashStunDelay), false);
+		//희중
+		// 기절 타이머가 끝났을 때 공격자를 확인할 수 있도록 저장
+		Target->DashStunInstigator = this;
+
+		// 밀려난 뒤 일정 시간이 지나면 기절 처리(희중 수정)
+		Target->GetWorldTimerManager().SetTimer(
+			Target->DashStunTimer,
+			Target,
+			&AYKPlayerCharacter::ApplyDashStun,
+			FMath::Max(0.01f, CharacterStats.DashStunDelay),
+			false
+		);
 		return;
 	}
 }
@@ -793,7 +825,28 @@ void AYKPlayerCharacter::ApplyDashStun()
 	if (HasAuthority() && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
 	{
 		StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+
+		//=============================
+		//희중 hud
+		// 실제 기절 적용 조건을 통과한 경우에만 공격자 통계 증가
+		if (AYKPlayerCharacter* Attacker = DashStunInstigator.Get())
+		{
+			if (AYKStealGameState* StealGameState =
+				GetWorld()->GetGameState<AYKStealGameState>())
+			{
+				StealGameState->AddPlayerStatusEffect(
+					Attacker->GetPlayerState<APlayerState>()
+				);
+			}
+		}
+		//=============================
 	}
+
+	
+	//=============================
+	//희중 hud
+	DashStunInstigator.Reset();
+	//=============================
 }
 
 void AYKPlayerCharacter::RequestAttack()
@@ -1104,6 +1157,20 @@ void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)
 		Target->CarryComponent->ReleaseLastCarriedItem(EYKItemReleaseReason::Ragdoll);
 	}
 	Target->StatusEffectComponent->ApplyStatus(PunchStatusEffect);
+	//=====================================
+	// 희중 HUD관련 코드(기절횟수추가)
+	// 실제로 기절시킨 경우에만 공격자 통계 증가
+	if (PunchStatusEffect == EYKStatusEffect::Stunned)
+	{
+		if (AYKStealGameState* StealGameState =
+			GetWorld()->GetGameState<AYKStealGameState>())
+		{
+			StealGameState->AddPlayerStatusEffect(
+				GetPlayerState<APlayerState>()
+			);
+		}
+	}
+	//=====================================
 	Target->StartHitInvincibility();
 	//맞은 자리(때린 손 위치)에 피격 이펙트를 모든 화면에 재생함
 	const FVector HitLocation = PunchHitCollision->GetComponentLocation();

@@ -11,6 +11,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Item/YKBaseItem.h"
+#include "Item/YKItemPhysics.h"
 #include "Item/UseAble/YKDrinkItem.h"
 #include "Item/UseAble/YKSnackItem.h"
 #include "Characters/YKPlayerCharacter.h"

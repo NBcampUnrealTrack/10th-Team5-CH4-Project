@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "Item/YKBaseWeapon.h"
@@ -14,6 +14,9 @@
 #include "TimerManager.h"
 #include "Sound/SoundAttenuation.h"
 #include "UObject/ConstructorHelpers.h"
+//hud희중
+#include "Core/Steal/YKStealGameState.h"
+#include "GameFramework/PlayerState.h"
 
 //판정 범위를 그릴지 정함. 평소에는 꺼 두고 확인할 때 콘솔에서 yk.Weapon.Debug 1로 켬
 static TAutoConsoleVariable<int32> CVarYKWeaponDebug(TEXT("yk.Weapon.Debug"), 0,TEXT("1이면 무기 판정 범위를 화면에 그림"));
@@ -151,10 +154,10 @@ bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
 
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
 {
-    return ApplyHitEffectTo(HitActor, HitDirection, HitStatusEffect, WeaponDamage);
+    return ApplyHitEffectTo(HitActor, HitDirection, HitStatusEffect, WeaponDamage, GetWielder());
 }
 
-bool AYKBaseWeapon::ApplyHitEffectTo(AActor* HitActor, const FVector& HitDirection, EYKStatusEffect Status, float Damage)
+bool AYKBaseWeapon::ApplyHitEffectTo(AActor* HitActor, const FVector& HitDirection, EYKStatusEffect Status, float Damage, AActor* Attacker)
 {
     //플레이어가 피격 무적 중이면 효과와 내구도 소모를 건너뜀
     AYKPlayerCharacter* HitPlayer = Cast<AYKPlayerCharacter>(HitActor);
@@ -190,6 +193,26 @@ bool AYKBaseWeapon::ApplyHitEffectTo(AActor* HitActor, const FVector& HitDirecti
     {
         HitPlayer->StartHitInvincibility();
     }
+
+    //==================================
+    // 희중 hud 관련 코드
+    // 플레이어에게 상태이상을 적용한 경우 공격자 통계 증가
+    if (HitPlayer)
+    {
+        if (AYKPlayerCharacter* AttackerPlayer =
+            Cast<AYKPlayerCharacter>(Attacker))
+        {
+            if (AYKStealGameState* StealGameState =
+                AttackerPlayer->GetWorld()->GetGameState<AYKStealGameState>())
+            {
+                StealGameState->AddPlayerStatusEffect(
+                    AttackerPlayer->GetPlayerState<APlayerState>()
+                );
+            }
+        }
+
+    }
+    //==================================
     return true;
 }
 

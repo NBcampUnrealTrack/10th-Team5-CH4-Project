@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+ï»¿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -8,13 +8,13 @@
 #include "Core/YKDataTables.h"
 #include "YKStealGameState.generated.h"
 
-// Á¡¼ö º¯°æ ÀÌº¥Æ®
+// ì ìˆ˜ ë³€ê²½ ì´ë²¤íŠ¸
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPublicScoresChanged);
 
-// ÆäÀÌÁî º¯°æ ÀÌº¥Æ®
+// í˜ì´ì¦ˆ ë³€ê²½ ì´ë²¤íŠ¸
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPhaseChanged);
 
-// °ÔÀÓ ÀÔ·Â Àá±İ º¯°æ ÀÌº¥Æ®
+// ê²Œì„ ì…ë ¥ ì ê¸ˆ ë³€ê²½ ì´ë²¤íŠ¸
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnGameplayInputLockChanged);
 
 class APlayerState;
@@ -28,23 +28,23 @@ public:
 
     AYKStealGameState();
 
-    // ÇöÀç °ÔÀÓ ´Ü°è ¹İÈ¯
+    // í˜„ì¬ ê²Œì„ ë‹¨ê³„ ë°˜í™˜
     UFUNCTION(BlueprintPure, Category = "Steal|Phase")
     EYKPhase GetCurrentPhase() const;
 
-    // ÇöÀç ´Ü°è Á¾·á ¼­¹ö ½Ã°£ ¹İÈ¯
+    // í˜„ì¬ ë‹¨ê³„ ì¢…ë£Œ ì„œë²„ ì‹œê°„ ë°˜í™˜
     UFUNCTION(BlueprintPure, Category = "Steal|Phase")
     float GetPhaseEndServerTime() const;
 
-    // °ø°³ Á¡¼ö ¹İÈ¯
+    // ê³µê°œ ì ìˆ˜ ë°˜í™˜
     UFUNCTION(BlueprintPure, Category = "Steal|Score")
     const TArray<int32>& GetPublicScores() const;
 
-    // ³²Àº °í°¡Ä¡ ¾ÆÀÌÅÛ °³¼ö ¹İÈ¯
+    // ë‚¨ì€ ê³ ê°€ì¹˜ ì•„ì´í…œ ê°œìˆ˜ ë°˜í™˜
     UFUNCTION(BlueprintPure, Category = "Steal|Item")
     int32 GetRemainingHighValueItemCount() const;
 
-    // ¼­¹ö¿¡¼­¸¸ È£ÃâÇÏ´Â »óÅÂ º¯°æ ÇÔ¼ö
+    // ì„œë²„ì—ì„œë§Œ í˜¸ì¶œí•˜ëŠ” ìƒíƒœ ë³€ê²½ í•¨ìˆ˜
     void SetPhaseState(
         EYKPhase NewPhase,
         float EndServerTime,
@@ -55,112 +55,112 @@ public:
 
     void SetRemainingHighValueItemCount(int32 NewCount);
 
-    //³²Àº ÆäÀÌÁî ½Ã°£ ¹İÈ¯
+    //ë‚¨ì€ í˜ì´ì¦ˆ ì‹œê°„ ë°˜í™˜
     UFUNCTION(BlueprintPure, Category = "Steal|Phase")
     float GetRemainingPhaseTime() const;
 
-    // °æ±â °á°ú ¹İÈ¯
+    // ê²½ê¸° ê²°ê³¼ ë°˜í™˜
     UFUNCTION(BlueprintPure, Category = "Steal|Result")
     EYKMatchResult GetMatchResult() const;
 
-    // °ÔÀÓ ÇÃ·¹ÀÌ ÀÔ·Â Àá±İ »óÅÂ
+    // ê²Œì„ í”Œë ˆì´ ì…ë ¥ ì ê¸ˆ ìƒíƒœ
     UPROPERTY(ReplicatedUsing = OnRep_GameplayInputLocked, BlueprintReadOnly, Category = "Steal|Control")
     bool bGameplayInputLocked = false;
 
-    // °æ±â °á°ú ¼³Á¤
+    // ê²½ê¸° ê²°ê³¼ ì„¤ì •
     void SetMatchResult(EYKMatchResult NewResult);
 
-    // °ÔÀÓ ÀÔ·Â Àá±İ »óÅÂ ¹İÈ¯
+    // ê²Œì„ ì…ë ¥ ì ê¸ˆ ìƒíƒœ ë°˜í™˜
     UFUNCTION(BlueprintPure, Category = "Steal|Control")
     bool IsGameplayInputLocked() const;
 
-    // ¼­¹ö¿¡¼­ °ÔÀÓ ÀÔ·Â Àá±İ ¼³Á¤
+    // ì„œë²„ì—ì„œ ê²Œì„ ì…ë ¥ ì ê¸ˆ ì„¤ì •
     void SetGameplayInputLocked(bool bLocked);
 
-    // Á¡¼ö º¯°æ ÀÌº¥Æ®
+    // ì ìˆ˜ ë³€ê²½ ì´ë²¤íŠ¸
     UPROPERTY(BlueprintAssignable, Category = "Steal|Score")
     FOnPublicScoresChanged OnPublicScoresChanged;
 
-    // ÆäÀÌÁî º¯°æ ÀÌº¥Æ®
+    // í˜ì´ì¦ˆ ë³€ê²½ ì´ë²¤íŠ¸
     UPROPERTY(BlueprintAssignable, Category = "Steal|Phase")
     FOnPhaseChanged OnPhaseChanged;
 
-    // ÀÔ·Â Àá±İ º¯°æ ÀÌº¥Æ®
+    // ì…ë ¥ ì ê¸ˆ ë³€ê²½ ì´ë²¤íŠ¸
     UPROPERTY(BlueprintAssignable, Category = "Steal|Input")
     FOnGameplayInputLockChanged OnGameplayInputLockChanged;
 
-    //ÀüÃ¼ Áö¼Ó ½Ã°£ Getter
+    //ì „ì²´ ì§€ì† ì‹œê°„ Getter
     UFUNCTION(BlueprintPure, Category = "Steal|Phase")
     float GetPhaseDuration() const;
 
 // ---------------------------------------------------------------
-// °æ±â °á°ú °ü¸®
+// ê²½ê¸° ê²°ê³¼ ê´€ë¦¬
 // ---------------------------------------------------------------
 
-// ÆäÀÌÁî °á°ú ±â·Ï
+// í˜ì´ì¦ˆ ê²°ê³¼ ê¸°ë¡
     void RecordPhaseResult(EYKPhase Phase, EYKTeam WinnerTeam);
 
-    // ÇÃ·¹ÀÌ¾î°¡ ÈÉÄ£ °¡Ä¡ ´©Àû
+    // í”Œë ˆì´ì–´ê°€ í›”ì¹œ ê°€ì¹˜ ëˆ„ì 
     void AddPlayerStolenValue(APlayerState* Player, int32 Value);
 
-    // ÇÃ·¹ÀÌ¾î ±âÀı È½¼ö Áõ°¡
-    void AddPlayerKnockdown(APlayerState* Player);
+    // í”Œë ˆì´ì–´ ìƒíƒœì´ìƒ ì ìš© íšŸìˆ˜ ì¦ê°€
+    void AddPlayerStatusEffect(APlayerState* Player);
 
-    // °á°ú ¹è¿­ ¹İÈ¯
+    // ê²°ê³¼ ë°°ì—´ ë°˜í™˜
     const TArray<FPhaseResult>& GetPhaseResults() const;
     const TArray<FPlayerStatistics>& GetPlayerStatistics() const;
 
 protected:
 
-    // ÇöÀç °ÔÀÓ ´Ü°è
+    // í˜„ì¬ ê²Œì„ ë‹¨ê³„
     UPROPERTY(ReplicatedUsing = OnRep_CurrentPhase, BlueprintReadOnly, Category = "Steal|Phase")
     EYKPhase CurrentPhase;
 
-    // ÇöÀç ´Ü°è Á¾·á ¼­¹ö ½Ã°£
+    // í˜„ì¬ ë‹¨ê³„ ì¢…ë£Œ ì„œë²„ ì‹œê°„
     UPROPERTY(ReplicatedUsing = OnRep_PhaseEndServerTime, BlueprintReadOnly, Category = "Steal|Phase")
     float PhaseEndServerTime;
 
-    // ÇöÀç ÆäÀÌÁî ÀüÃ¼ Áö¼Ó ½Ã°£
+    // í˜„ì¬ í˜ì´ì¦ˆ ì „ì²´ ì§€ì† ì‹œê°„
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Phase")
     float PhaseDuration;
 
-    // °ø°³ Á¡¼ö
+    // ê³µê°œ ì ìˆ˜
     UPROPERTY(ReplicatedUsing = OnRep_PublicScores, BlueprintReadOnly, Category = "Steal|Score")
     TArray<int32> PublicScores;
 
-    // ³²Àº °í°¡Ä¡ ¾ÆÀÌÅÛ °³¼ö
+    // ë‚¨ì€ ê³ ê°€ì¹˜ ì•„ì´í…œ ê°œìˆ˜
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Item")
     int32 RemainingHighValueItemCount;
 
-    // ÇöÀç °æ±â °á°ú
+    // í˜„ì¬ ê²½ê¸° ê²°ê³¼
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Result")
     EYKMatchResult MatchResult;
 
-    // º¹Á¦ µî·Ï
+    // ë³µì œ ë“±ë¡
     virtual void GetLifetimeReplicatedProps(
         TArray<FLifetimeProperty>& OutLifetimeProps
     ) const override;
 
-    // ÆäÀÌÁî º¯°æ ½Ã È£Ãâ
+    // í˜ì´ì¦ˆ ë³€ê²½ ì‹œ í˜¸ì¶œ
     UFUNCTION()
     void OnRep_CurrentPhase();
 
     UFUNCTION()
     void OnRep_PhaseEndServerTime();
 
-    // Á¡¼ö º¯°æ ½Ã È£Ãâ
+    // ì ìˆ˜ ë³€ê²½ ì‹œ í˜¸ì¶œ
     UFUNCTION()
     void OnRep_PublicScores();
 
-    // ÀÔ·Â Àá±İ »óÅÂ º¯°æ ½Ã È£Ãâ
+    // ì…ë ¥ ì ê¸ˆ ìƒíƒœ ë³€ê²½ ì‹œ í˜¸ì¶œ
     UFUNCTION()
     void OnRep_GameplayInputLocked();
 
-    // ÆäÀÌÁîº° °æ±â °á°ú
+    // í˜ì´ì¦ˆë³„ ê²½ê¸° ê²°ê³¼
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Result")
     TArray<FPhaseResult> PhaseResults;
 
-    // ÇÃ·¹ÀÌ¾îº° °æ±â Åë°è
+    // í”Œë ˆì´ì–´ë³„ ê²½ê¸° í†µê³„
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Result")
     TArray<FPlayerStatistics> PlayerStatistics;
 };

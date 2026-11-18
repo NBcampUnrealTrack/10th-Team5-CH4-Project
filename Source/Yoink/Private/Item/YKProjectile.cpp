@@ -184,7 +184,7 @@ void AYKProjectile::HandleHit(UPrimitiveComponent* HitComponent, AActor* OtherAc
 	{
 		const FVector Direction = Movement->Velocity.GetSafeNormal();
 		//감전은 맞은 캐릭터가 상태를 보고 물건 떨어뜨리기·옮기기를 스스로 처리함
-		const bool bApplied = AYKBaseWeapon::ApplyHitEffectTo(OtherActor, Direction, Status, Damage);
+		const bool bApplied = AYKBaseWeapon::ApplyHitEffectTo(OtherActor, Direction, Status, Damage, Shooter.Get());
 		if (bApplied)
 		{
 			MC_PlayHitEffect(Hit.ImpactPoint);

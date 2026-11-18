@@ -1,4 +1,4 @@
-#include "Characters/YKPlayerController.h"
+﻿#include "Characters/YKPlayerController.h"
 #include "Components/InputComponent.h"
 #include "Components/YKCharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -28,6 +28,7 @@
 #include "Core/Steal/YKStealGameState.h"
 #include "UI/Steal/YKStealHUDWidget.h"
 #include "UI/Steal/YKDayPhaseWidget.h"
+#include "UI/YKLobbyWidget.h"
 
 namespace
 {
@@ -141,6 +142,45 @@ void AYKPlayerController::BeginPlay()
 		// GameState 입력 잠금 이벤트 연결
 		BindStealGameState();
 	}
+	//lobby일때는 마우스포인터가 보이게
+	// 로비 맵인지 확인
+	const FString CurrentMapName = GetWorld()->GetMapName();
+
+	if (CurrentMapName.Contains(TEXT("L_Lobby")))
+	{
+		// 마우스 포인터 표시
+		bShowMouseCursor = true;
+
+		// 게임 입력과 UI 입력 동시 허용
+		FInputModeGameAndUI InputMode;
+		InputMode.SetHideCursorDuringCapture(false);
+
+		SetInputMode(InputMode);
+
+		// 로비에서는 캐릭터 이동 차단
+		SetIgnoreMoveInput(true);
+		SetIgnoreLookInput(false);
+
+		// 로컬 클라이언트에서만 로비 UI 생성
+		if (IsLocalController() && LobbyWidgetClass)
+		{
+			LobbyWidget = CreateWidget<UYKLobbyWidget>(
+				this,
+				LobbyWidgetClass
+			);
+
+			if (IsValid(LobbyWidget))
+			{
+				LobbyWidget->AddToViewport();
+
+				UE_LOG(
+					LogTemp,
+					Log,
+					TEXT("[LobbyUI] Lobby widget created successfully.")
+				);
+			}
+		}
+	}
 }
 
 
@@ -228,6 +268,9 @@ void AYKPlayerController::SetupInputComponent()
 
 	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
 
+
+	//곰덫 설치 임시 키 (현재 Z). IMC_Player에서 안 쓰는 키임
+	InputComponent->BindKey(EKeys::Z, IE_Pressed, this, &AYKPlayerController::PlaceBearTrap);
 
 	//누리 서버: 로비 준비 임시 키 (현재 R). IMC_Player에서 안 쓰는 키이고, 대기실 UI 버튼이 생기면 같은 함수를 부름
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AYKPlayerController::ToggleReady);
@@ -593,6 +636,19 @@ void AYKPlayerController::CloseTrapWheel()
 	if (TrapWheel) TrapWheel->RemoveFromParent();
 	TrapWheel = nullptr;
 	WheelPawn.Reset();
+}
+
+void AYKPlayerController::PlaceBearTrap()
+{
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
+	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
+	{
+		PlayerCharacter->CTS_PlaceBearTrap();
+	}
 }
 
 void AYKPlayerController::Attack()
