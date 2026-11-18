@@ -13,7 +13,6 @@ class AYKBaseItem;
 class AYKBaseWeapon;
 class AYKMeleeWeapon;
 class AYKMimicItem;
-class AYKBearTrap;
 class AYKRangedWeapon;
 enum class EYKTestSpeedGaugeStyle : uint8; //[테스트 UI] 제거 시 삭제
 class UCameraComponent;
@@ -175,9 +174,6 @@ public:
 
 	friend class UYKTrapSkillComponent;
 
-	//자기 팀 아지트 안에서 발밑에 곰덫을 놓음. 한 사람당 1개만 깔 수 있음
-	UFUNCTION(Server, Reliable)
-	void CTS_PlaceBearTrap();
 
 	//명중한 플레이어가 확인된 뒤 서버에서 호출할 피격 반응
 	bool ReceiveMeleeHit();
@@ -246,9 +242,6 @@ private:
 	//설치할 미믹 BP임
 
 
-	//설치할 곰덫 BP임
-	UPROPERTY(EditDefaultsOnly, Category = "Trap")
-	TSubclassOf<AYKBearTrap> BearTrapClass;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> SwordAttackAnimation;

@@ -269,8 +269,6 @@ void AYKPlayerController::SetupInputComponent()
 	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
 
 
-	//곰덫 설치 임시 키 (현재 Z). IMC_Player에서 안 쓰는 키임
-	InputComponent->BindKey(EKeys::Z, IE_Pressed, this, &AYKPlayerController::PlaceBearTrap);
 
 	//누리 서버: 로비 준비 임시 키 (현재 R). IMC_Player에서 안 쓰는 키이고, 대기실 UI 버튼이 생기면 같은 함수를 부름
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AYKPlayerController::ToggleReady);
@@ -636,19 +634,6 @@ void AYKPlayerController::CloseTrapWheel()
 	if (TrapWheel) TrapWheel->RemoveFromParent();
 	TrapWheel = nullptr;
 	WheelPawn.Reset();
-}
-
-void AYKPlayerController::PlaceBearTrap()
-{
-	if (IsGameplayInputLocked())
-	{
-		return;
-	}
-
-	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
-	{
-		PlayerCharacter->CTS_PlaceBearTrap();
-	}
 }
 
 void AYKPlayerController::Attack()

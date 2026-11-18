@@ -335,6 +335,12 @@ void UYKCharacterMovementComponent::RequestWallJump()
 
 void UYKCharacterMovementComponent::RequestDash()
 {
+	//기절·빙결처럼 이동이 꺼진 동안 누른 대시는 버림
+	//남겨 두면 이동이 꺼진 동안은 대시 처리가 돌지 않아 요청이 쌓여 있다가, 상태가 풀리는 순간 늦게 나감
+	if (MovementMode == MOVE_None)
+	{
+		return;
+	}
 	bWantsToDash = true;
 }
 
@@ -478,6 +484,17 @@ struct UYKCharacterMovementComponent::FLedgeMove
 	FHitResult Top;
 	FName GrabReason;
 };
+
+void UYKCharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
+	//이동이 꺼진 동안은 대시 처리가 돌지 않아, 남은 대시가 상태가 풀린 뒤 이어서 나가던 문제를 막음
+	if (MovementMode == MOVE_None)
+	{
+		DashTimeRemaining = 0.0f;
+		bWantsToDash = false;
+	}
+}
 
 void UYKCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {

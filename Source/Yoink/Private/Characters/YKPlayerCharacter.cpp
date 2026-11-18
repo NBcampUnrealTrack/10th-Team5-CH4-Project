@@ -11,7 +11,6 @@
 #include "Item/YKMeleeWeapon.h"
 #include "Item/YKRangedWeapon.h"
 #include "Item/Steal/YKMimicItem.h"
-#include "Item/UseAble/YKBearTrap.h"
 #include "TimerManager.h"
 #include "Templates/UnrealTemplate.h"
 #include "Engine/World.h"
@@ -256,9 +255,6 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> FireClip(
 		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_GunShotComplete.Anim_Vexa_GunShotComplete"));
 	RangedFireAnimation = FireClip.Object;
-	//BP마다 넣지 않게 기본 곰덫 BP를 연결해 둠
-	static ConstructorHelpers::FClassFinder<AYKBearTrap> BearTrapBP(TEXT("/Game/AYoink/Items/Trap/BP_YKBearTrap"));
-	BearTrapClass = BearTrapBP.Class;
 
 	//캐릭터의 루트를 기준으로 스프링암이 따라가도록 연결함
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
@@ -537,22 +533,6 @@ void AYKPlayerCharacter::ReportInteractResult(const FString& Message, bool bSucc
 }
 
 
-
-void AYKPlayerCharacter::CTS_PlaceBearTrap_Implementation()
-{
-	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
-	{
-		return;
-	}
-
-	FString FailReason;
-	const AYKBearTrap* Trap = AYKBearTrap::TryPlace(BearTrapClass, this, FailReason);
-	const FString Message = FString::Printf(TEXT("[BearTrap][Server] Placer=%s Result=%s"), *GetName(), Trap ? TEXT("OK") : *FailReason);
-	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	ClientShowInteractLog(Message, Trap ? FColor::Green : FColor::Yellow);
-#endif
-}
 
 void AYKPlayerCharacter::PawnClientRestart()
 {

@@ -4,6 +4,7 @@
 #include "Core/YKPlayerState.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Item/Steal/YKMimicItem.h"
+#include "Item/UseAble/YKBearTrap.h"
 #include "Item/Steal/YKStealDepositPoint.h"
 #include "Components/BoxComponent.h"
 #include "EngineUtils.h"
@@ -64,7 +65,17 @@ void UYKTrapSkillComponent::ServerUseTrapSkill_Implementation(int32 SlotIndex)
     if (!Player->GetController() || Player->StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None) return;
     FString Failure;
     UClass* Class = Row->PlaceClass.LoadSynchronous();
-    if (!Class || !Class->IsChildOf(AYKMimicItem::StaticClass()) || !AYKMimicItem::TryPlace(Class, Player, Failure))
+    //칸에 지정된 클래스 종류에 맞는 설치 함수를 부름. 설치 제한(아지트 안, 개수)은 각 함수가 검사함
+    bool bPlaced = false;
+    if (Class && Class->IsChildOf(AYKBearTrap::StaticClass()))
+    {
+        bPlaced = AYKBearTrap::TryPlace(Class, Player, Failure) != nullptr;
+    }
+    else if (Class && Class->IsChildOf(AYKMimicItem::StaticClass()))
+    {
+        bPlaced = AYKMimicItem::TryPlace(Class, Player, Failure) != nullptr;
+    }
+    if (!bPlaced)
     {
         Player->ClientShowInteractLog(Failure.IsEmpty() ? FString(TEXT("Trap placement failed")) : Failure, FColor::Yellow);
         return;

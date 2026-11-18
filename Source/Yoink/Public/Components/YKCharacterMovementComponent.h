@@ -151,6 +151,8 @@ private:
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
+	//이동이 꺼지면(기절·빙결 등) 진행 중인 대시와 대기 중인 대시 요청을 지움
+	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 	virtual float GetMaxSpeed() const override;
 	//밟고 있는 아이템이 움직이거나 돌아도 위치·회전·시점을 따라가지 않음
 	virtual void UpdateBasedMovement(float DeltaSeconds) override;
