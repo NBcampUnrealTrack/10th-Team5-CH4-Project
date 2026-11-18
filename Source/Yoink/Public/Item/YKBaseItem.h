@@ -12,6 +12,7 @@ class USphereComponent;
 class UDataTable;
 class AYKPlayerCharacter;
 class UPrimitiveComponent;
+class APlayerState;
 
 UCLASS(BlueprintType, Blueprintable)
 class YOINK_API AYKBaseItem : public AActor
@@ -22,13 +23,15 @@ public:
 	// Sets default values for this actor's properties
 	AYKBaseItem();
 
+    virtual void PostRegisterAllComponents() override;
+
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item")
     TObjectPtr<UStaticMeshComponent> ItemMesh;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item")
     TObjectPtr<USphereComponent> InteractionCollision;
 
-    // ¾ÆÀÌÅÛ ±âº» Á¤º¸
+    // ì•„ì´í…œ ê¸°ë³¸ ì •ë³´
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
     FName ItemID = NAME_None;
 
@@ -38,47 +41,54 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
     int32 ItemValue = 0;
 
-    // ¾ÆÀÌÅÛ ¹«°Ô
+    // ì•„ì´í…œ ë¬´ê²Œ
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
     int32 ItemWeight = 0;
 
-    // ¾ÆÀÌÅÛ Áİ´Â½Ã°£
+    // ì•„ì´í…œ ì¤ëŠ”ì‹œê°„
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
     float ItemTime = 0.0f;
 
-    // ¾ÆÀÌÅÛ ÇöÀç »óÅÂ
+    // ì•„ì´í…œ í˜„ì¬ ìƒíƒœ
     UPROPERTY(ReplicatedUsing = OnRep_ItemState, VisibleInstanceOnly, BlueprintReadOnly, Category = "Item")
     EYKItemState ItemState = EYKItemState::World;
 
-    // ¹İ³³µÈ ÆÀ ID
+    // ë°˜ë‚©ëœ íŒ€ ID
     UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Item")
     int32 DepositedTeamID = INDEX_NONE;
 
-    // ¾ÆÀÌÅÛ È¹µæ °¡´É ¿©ºÎ
+    // ì•„ì´í…œ íšë“ ê°€ëŠ¥ ì—¬ë¶€
     UFUNCTION(BlueprintPure, Category = "Item")
     bool CanBePickedUp() const;
 
-    // ¾ÆÀÌÅÛ »óÅÂ º¯°æ
+    // ì•„ì´í…œ ìƒíƒœ ë³€ê²½
     bool PickupItem();
     bool DropItem();
     bool DepositItem(int32 TeamID);
 
 
-    // ÇöÀç ¾ÆÀÌÅÛ °¡Ä¡ ¹İÈ¯
+    // í˜„ì¬ ì•„ì´í…œ ê°€ì¹˜ ë°˜í™˜
     UFUNCTION(BlueprintPure, Category = "Item")
     virtual int32 GetCurrentItemValue() const;
 
-    // ÇöÀç ¾ÆÀÌÅÛ ½Ã°£ ¹İÈ¯
+    // í˜„ì¬ ì•„ì´í…œ ì‹œê°„ ë°˜í™˜
     UFUNCTION(BlueprintPure, Category = "Item")
     float GetPickupSeconds() const;
 
-    // ¾ÆÀÌÅÛ ¿Ü°û¼± È°¼ºÈ­/ºñÈ°¼ºÈ­
+    // ì•„ì´í…œ ì™¸ê³½ì„  í™œì„±í™”/ë¹„í™œì„±í™”
     UFUNCTION(BlueprintCallable, Category = "Item|Outline")
     void SetOutlineEnabled(bool bEnabled);
 
-    //¾ÆÀÌÅÛ È¹µæ À§Á¬Ãß°¡
+    //ì•„ì´í…œ íšë“ ìœ„ì ¯ì¶”ê°€
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item|UI")
     TObjectPtr<UWidgetComponent> PickupProgressWidget;
+
+
+    // ë§ˆì§€ë§‰ìœ¼ë¡œ ì•„ì´í…œì„ ìš´ë°˜í•œ í”Œë ˆì´ì–´ ê¸°ë¡
+    void SetLastCarrierPlayerState(APlayerState* Player);
+
+    // ë§ˆì§€ë§‰ ìš´ë°˜ì ë°˜í™˜
+    APlayerState* GetLastCarrierPlayerState() const;
 
 protected:
 	// Called when the game starts or when spawned
@@ -87,14 +97,14 @@ protected:
     UFUNCTION()
     void OnRep_ItemState();
 
-    // ¾ÆÀÌÅÛ Á¤º¸¸¦ ÀĞ¾î¿Ã µ¥ÀÌÅÍÅ×ÀÌºí
+    // ì•„ì´í…œ ì •ë³´ë¥¼ ì½ì–´ì˜¬ ë°ì´í„°í…Œì´ë¸”
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Data")
     TObjectPtr<UDataTable> ItemDataTable;
 
-    // DataTable¿¡¼­ ¾ÆÀÌÅÛ Á¤º¸ ÃÊ±âÈ­
+    // DataTableì—ì„œ ì•„ì´í…œ ì •ë³´ ì´ˆê¸°í™”
     virtual void InitializeItemData();
 
-    // ¾ÆÀÌÅÛ Áİ±â ¹üÀ§ ÁøÀÔ
+    // ì•„ì´í…œ ì¤ê¸° ë²”ìœ„ ì§„ì…
     UFUNCTION()
     void OnInteractionBeginOverlap(
         UPrimitiveComponent* OverlappedComponent,
@@ -105,7 +115,7 @@ protected:
         const FHitResult& SweepResult
     );
 
-    // ¾ÆÀÌÅÛ Áİ±â ¹üÀ§ ÀÌÅ»
+    // ì•„ì´í…œ ì¤ê¸° ë²”ìœ„ ì´íƒˆ
     UFUNCTION()
     void OnInteractionEndOverlap(
         UPrimitiveComponent* OverlappedComponent,
@@ -114,8 +124,14 @@ protected:
         int32 OtherBodyIndex
     );
 
+    //ì™¸ê³½ì„ ê´€ë ¨
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item|Outline")
     int32 OutlineStencilValue = 1;
+
+    // ë§ˆì§€ë§‰ ìš´ë°˜ì. ì„œë²„ì˜ ê°œì¸ í†µê³„ ê³„ì‚°ì— ì‚¬ìš©
+    UPROPERTY(Transient)
+    TObjectPtr<APlayerState> LastCarrierPlayerState = nullptr;
+
 public:	
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
@@ -124,6 +140,6 @@ public:
         TArray<FLifetimeProperty>& OutLifetimeProps
     ) const override;
 
-    // ¾ÆÀÌÅÛ »ç¿ë. ÀÚ½Ä Å¬·¡½º¿¡¼­ È¿°ú¸¦ ÀçÁ¤ÀÇÇÔ
+    // ì•„ì´í…œ ì‚¬ìš©. ìì‹ í´ë˜ìŠ¤ì—ì„œ íš¨ê³¼ë¥¼ ì¬ì •ì˜í•¨
     virtual bool UseItem(AYKPlayerCharacter* Player);
 };

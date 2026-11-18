@@ -10,6 +10,8 @@ class UInputMappingContext;
 struct FInputActionValue;
 //HUD희중
 class UUserWidget;
+class UYKStealHUDWidget;
+class UYKDayPhaseWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -20,9 +22,6 @@ class YOINK_API AYKPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
- 
-	UFUNCTION(Server, Reliable)
-	void CTS_StartMatch();
 
 	//입력 에셋의 기본 참조를 연결해 BP 수동 지정을 생략할 수 있게 함
 	AYKPlayerController();
@@ -126,16 +125,38 @@ private:
 
 //HUD희중
 private:
-	// HUD 위젯 클래스
+	// HUD 위젯 클래스(아이템전용)
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
-	TSubclassOf<UUserWidget> StealHUDClass;
+	TSubclassOf<UUserWidget> StealItemHUDClass;
 
-	// 생성된 HUD 인스턴스
+	// 생성된 HUD 인스턴스(아이템전용)
 	UPROPERTY()
-	TObjectPtr<UUserWidget> StealHUD;
+	TObjectPtr<UUserWidget> StealItemHUD;
+
+	// HUD 위젯 클래스(클라이언트)
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKStealHUDWidget> StealHUDClass;
+
+	// 생성된 HUD 인스턴스(클라이언트)
+	UPROPERTY()
+	TObjectPtr<UYKStealHUDWidget> StealHUD;
+
+	// 낮 페이즈 UI 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKDayPhaseWidget> DayPhaseWidgetClass;
+
+	// 생성된 낮 페이즈 UI
+	UPROPERTY()
+	TObjectPtr<UYKDayPhaseWidget> DayPhaseWidget;
 
 	// HUD 생성 함수
 	void CreateStealHUD();
+
+public:
+		
+	// 낮 페이즈 작전 선택 요청
+	UFUNCTION(Server, Reliable, BlueprintCallable)
+	void CTS_SelectStrategy(EYKStrategy NewStrategy);
 
 //페이즈입력잠금 희중
 private:
@@ -157,6 +178,10 @@ private:
 		//로비에서 준비 상태를 서버에 요청
 		UFUNCTION(Server, Reliable)
 		void CTS_ChangeReady(bool bNewReady);
+
+		//방장이 게임 시작을 서버에 요청함. 인원과 준비를 확인한 뒤 경기 맵으로 이동
+		UFUNCTION(Server, Reliable)
+		void CTS_StartMatch();
 
 	private:
 		//준비 임시 키 입력 

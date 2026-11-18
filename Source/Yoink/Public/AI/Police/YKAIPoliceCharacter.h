@@ -6,6 +6,7 @@
 #include "YKAIPoliceCharacter.generated.h"
 
 class UAnimMontage;
+class AYKBaseItem;
 class UAudioComponent;
 class UDecalComponent;
 class UMaterialInterface;
@@ -36,7 +37,38 @@ public:
 	//공격 모션이 아직 끝나지 않았는지임. BT 공격 Task가 끝낼 시점을 알 때 씀
 	bool IsAttacking() const;
 
+	//이동 경로를 막는 바닥 아이템을 빈 옆자리로 밀어냄
+	bool TryPushBlockingItem(const FVector& MoveDestination);
+	bool IsPushingItem() const { return ItemPushTimer.IsValid(); }
+
 private:
+	void AdvanceItemPush();
+	void FinishItemPush();
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MC_PlayItemPush(UAnimMontage* Montage, float Duration);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MC_StopItemPush();
+
+	//미는 방향에 맞춰 해당 팔의 모션을 사용함
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Item Push")
+	TObjectPtr<UAnimMontage> ItemPushLeftMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Item Push")
+	TObjectPtr<UAnimMontage> ItemPushRightMontage;
+
+	//물건이 사라지거나 중간에 주워졌으면 다음 갱신에서 밀기를 멈춤
+	TWeakObjectPtr<AYKBaseItem> PushedItem;
+	FVector ItemPushStart = FVector::ZeroVector;
+	FVector ItemPushTarget = FVector::ZeroVector;
+	float ItemPushStartTime = 0.0f;
+	float ItemPushDuration = 0.0f;
+	FTimerHandle ItemPushTimer;
+
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void UnPossessed() override;
+
 	void SetAttackAudioActive(bool bActive);
 
 	UFUNCTION()
