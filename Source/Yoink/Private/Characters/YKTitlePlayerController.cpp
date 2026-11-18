@@ -24,6 +24,7 @@ void AYKTitlePlayerController::SetupInputComponent()
 //타이틀 UI 작업 희중
 void AYKTitlePlayerController::BeginPlay()
 {
+
     Super::BeginPlay();
 
     // 로컬 플레이어만 UI 생성
@@ -31,6 +32,10 @@ void AYKTitlePlayerController::BeginPlay()
     {
         return;
     }
+
+    // 캐릭터 이동 및 시점 입력 차단
+    SetIgnoreMoveInput(true);
+    SetIgnoreLookInput(true);
 
     // 메인 메뉴 생성
     if (MainMenuWidgetClass)
@@ -43,20 +48,27 @@ void AYKTitlePlayerController::BeginPlay()
         if (IsValid(MainMenuWidget))
         {
             MainMenuWidget->AddToViewport();
+
+            // 마우스 커서 표시
+            bShowMouseCursor = true;
+
+            // UI 전용 입력 모드
+            FInputModeUIOnly InputMode;
+            SetInputMode(InputMode);
+
+            UE_LOG(
+                LogTemp,
+                Log,
+                TEXT("[Title] Main Menu Initialized - Game Input Disabled")
+            );
         }
     }
     else
     {
-        UE_LOG(LogTemp, Warning,
-            TEXT("MainMenuWidgetClass is not assigned."));
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("MainMenuWidgetClass is not assigned.")
+        );
     }
-
-    // 마우스 커서 표시
-    bShowMouseCursor = true;
-
-    // UI와 게임 입력 함께 허용
-    FInputModeGameAndUI InputMode;
-    InputMode.SetHideCursorDuringCapture(false);
-
-    SetInputMode(InputMode);
 }

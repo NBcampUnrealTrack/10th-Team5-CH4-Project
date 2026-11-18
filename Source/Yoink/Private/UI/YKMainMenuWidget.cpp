@@ -9,6 +9,7 @@
 #include "Components/Widget.h"
 #include "UI/FindRoomWidget.h"
 #include "UI/YKCreateRoomWidget.h"
+#include "UI/YKSettingsWidget.h"
 
 void UYKMainMenuWidget::NativeOnInitialized()
 {
@@ -23,30 +24,17 @@ void UYKMainMenuWidget::NativeOnInitialized()
         FindRoomButton->OnClicked.AddDynamic(
             this, &UYKMainMenuWidget::OnFindRoomClicked);
 
-    /*if (TutorialButton)
-        TutorialButton->OnClicked.AddDynamic(
-            this, &UYKMainMenuWidget::OnTutorialClicked);*/
-
-    /*if (SettingsButton)
+    if (SettingsButton)
+    {
         SettingsButton->OnClicked.AddDynamic(
-            this, &UYKMainMenuWidget::OnSettingsClicked);*/
+            this, &UYKMainMenuWidget::OnSettingsClicked);
+    }
 
     if (ExitButton)
         ExitButton->OnClicked.AddDynamic(
             this, &UYKMainMenuWidget::OnExitClicked);
 
-   /* if (BackButton)
-        BackButton->OnClicked.AddDynamic(
-            this, &UYKMainMenuWidget::OnBackClicked);*/
 
-
-    // 설정 패널 초기화
-   /* if (SettingsPanel)
-    {
-        SettingsPanel->SetVisibility(
-            ESlateVisibility::Collapsed
-        );
-    }*/
 }
 
 // 방 만들기
@@ -112,28 +100,46 @@ void UYKMainMenuWidget::OnFindRoomClicked()
 }
 
 
-// 튜토리얼
-//void UYKMainMenuWidget::OnTutorialClicked()
-//{
-//    UE_LOG(LogTemp, Log, TEXT("Tutorial Map Loading"));
-//
-//    UGameplayStatics::OpenLevel(
-//        this,
-//        FName(TEXT("/Game/AYoink/Maps/L_Lobby"))
-//    );
-//}
+void UYKMainMenuWidget::OnSettingsClicked()
+{
+    // 설정 위젯 클래스 확인
+    if (!SettingsWidgetClass)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("SettingsWidgetClass가 설정되지 않았습니다."));
+        return;
+    }
 
+    // 설정 위젯이 없으면 생성
+    if (!SettingsWidgetInstance)
+    {
+        SettingsWidgetInstance = CreateWidget<UYKSettingsWidget>(
+            GetOwningPlayer(),
+            SettingsWidgetClass
+        );
 
-// 설정
-//void UYKMainMenuWidget::OnSettingsClicked()
-//{
-//    if (SettingsPanel)
-//    {
-//        SettingsPanel->SetVisibility(
-//            ESlateVisibility::Visible
-//        );
-//    }
-//}
+        if (!SettingsWidgetInstance)
+        {
+            UE_LOG(LogTemp, Error,
+                TEXT("SettingsWidget 생성에 실패했습니다."));
+            return;
+        }
+
+        // 부모 메뉴 전달
+        SettingsWidgetInstance->SetParentWidget(this);
+
+        // 최초 생성 시 Viewport 등록
+        SettingsWidgetInstance->AddToViewport();
+    }
+
+    // 메인 메뉴 숨기기
+    SetVisibility(ESlateVisibility::Collapsed);
+
+    // 설정창 다시 표시
+    SettingsWidgetInstance->SetVisibility(
+        ESlateVisibility::Visible
+    );
+}
 
 
 // 게임 종료

@@ -10,6 +10,7 @@ class UButton;
 class UWidget;
 class UFindRoomWidget;
 class UYKCreateRoomWidget;
+class UYKSettingsWidget;
 
 UCLASS()
 class YOINK_API UYKMainMenuWidget : public UUserWidget
@@ -28,21 +29,12 @@ protected:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> FindRoomButton;
 
-    /*UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> TutorialButton;*/
-
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> SettingsButton;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> ExitButton;
 
-    // 설정 패널
-    //UPROPERTY(meta = (BindWidget))
-    //TObjectPtr<UWidget> SettingsPanel;
-
-    //UPROPERTY(meta = (BindWidget))
-    //TObjectPtr<UButton> BackButton;
 
     UPROPERTY(EditDefaultsOnly, Category = "UI")
     TSubclassOf<UFindRoomWidget> FindRoomWidgetClass;
@@ -54,19 +46,23 @@ protected:
     UFUNCTION()
     void OnFindRoomClicked();
 
-    /*UFUNCTION()
-    void OnTutorialClicked();*/
-
-    /*UFUNCTION()
-    void OnSettingsClicked();*/
-
     UFUNCTION()
     void OnExitClicked();
 
-   /* UFUNCTION()
-    void OnBackClicked();*/
 
     // 방 만들기 위젯 클래스
     UPROPERTY(EditDefaultsOnly, Category = "UI")
     TSubclassOf<UYKCreateRoomWidget> CreateRoomWidgetClass;
+
+    // 설정 위젯 클래스
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    TSubclassOf<UYKSettingsWidget> SettingsWidgetClass;
+
+    // 생성된 설정 위젯
+    UPROPERTY()
+    TObjectPtr<UYKSettingsWidget> SettingsWidgetInstance;
+
+    // 설정 버튼 이벤트
+    UFUNCTION()
+    void OnSettingsClicked();
 };

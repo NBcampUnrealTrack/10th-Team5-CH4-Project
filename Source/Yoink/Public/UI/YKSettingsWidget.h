@@ -1,0 +1,150 @@
+﻿// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "YKSettingsWidget.generated.h"
+
+class UButton;
+class USlider;
+class UComboBoxString;
+
+UCLASS()
+class YOINK_API UYKSettingsWidget : public UUserWidget
+{
+	GENERATED_BODY()
+	
+protected:
+
+    virtual void NativeOnInitialized() override;
+
+    // 화면 설정
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UComboBoxString> WindowModeComboBox;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UComboBoxString> ResolutionComboBox;
+
+
+    // 그래픽 품질
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> LowQualityButton;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> MediumQualityButton;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> HighQualityButton;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> EpicQualityButton;
+
+
+    // 조작 설정
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<USlider> MouseSensitivitySlider;
+
+
+    // 사운드 설정
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<USlider> MasterVolumeSlider;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<USlider> SFXVolumeSlider;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<USlider> BGMVolumeSlider;
+
+
+    // 보이스 설정
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> PushToTalkButton;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> AlwaysOnButton;
+
+
+    // 하단 버튼
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> DefaultButton;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> CancelButton;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> ApplyButton;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> CloseButton;
+
+    // 버튼 이벤트
+    UFUNCTION()
+    void OnLowQualityClicked();
+
+    UFUNCTION()
+    void OnMediumQualityClicked();
+
+    UFUNCTION()
+    void OnHighQualityClicked();
+
+    UFUNCTION()
+    void OnEpicQualityClicked();
+
+    UFUNCTION()
+    void OnPushToTalkClicked();
+
+    UFUNCTION()
+    void OnAlwaysOnClicked();
+
+    UFUNCTION()
+    void OnDefaultClicked();
+
+    UFUNCTION()
+    void OnCancelClicked();
+
+    UFUNCTION()
+    void OnApplyClicked();
+
+    UFUNCTION()
+    void OnCloseClicked();
+
+
+    // 슬라이더 이벤트
+    UFUNCTION()
+    void OnMouseSensitivityChanged(float Value);
+
+    UFUNCTION()
+    void OnMasterVolumeChanged(float Value);
+
+    UFUNCTION()
+    void OnSFXVolumeChanged(float Value);
+
+    UFUNCTION()
+    void OnBGMVolumeChanged(float Value);
+
+
+    // 콤보박스 이벤트
+    UFUNCTION()
+    void OnWindowModeChanged(
+        FString SelectedItem,
+        ESelectInfo::Type SelectionType
+    );
+
+    UFUNCTION()
+    void OnResolutionChanged(
+        FString SelectedItem,
+        ESelectInfo::Type SelectionType
+    );
+
+public:
+
+    // 부모 위젯 설정
+    void SetParentWidget(UUserWidget* InParentWidget);
+
+protected:
+
+    // 부모 위젯
+    UPROPERTY()
+    TObjectPtr<UUserWidget> ParentWidget;
+};
