@@ -70,6 +70,13 @@ void AYKAIPoliceController::Tick(float DeltaSeconds)
 	}
 
 	const FVector Location = PoliceCharacter->GetActorLocation();
+	if (UpdateNavigationRecovery(DeltaSeconds))
+	{
+		ItemPushMoveRequestId = FAIRequestID::InvalidRequest;
+		MoveSampleElapsed = 0.0f;
+		LastMoveSampleLocation = Location;
+		return;
+	}
 	if (PoliceCharacter->IsPushingItem())
 	{
 		//아이템을 치우는 동안 새 추격 요청이 생겨도 경찰은 그 자리에 멈춤
@@ -198,6 +205,10 @@ bool AYKAIPoliceController::IsTargetedByOtherPolice(const AActor* Actor) const
 
 void AYKAIPoliceController::FindPathForMoveRequest(const FAIMoveRequest& MoveRequest, FPathFindingQuery& Query, FNavPathSharedPtr& OutPath) const
 {
+	if (Query.NavData.IsValid())
+	{
+		Query.QueryFilter = GetPoliceNavigationFilter(*Query.NavData.Get());
+	}
 	Super::FindPathForMoveRequest(MoveRequest, Query, OutPath);
 	if (OutPath.IsValid())
 	{
@@ -237,6 +248,9 @@ void AYKAIPoliceController::FindPathForMoveRequest(const FAIMoveRequest& MoveReq
 
 void AYKAIPoliceController::OnPossess(APawn* InPawn)
 {
+	FinishNavigationRecovery(false);
+	LastValidNavigationLocation = FAISystem::InvalidLocation;
+	NavigationCheckElapsed = 0.0f;
 	Super::OnPossess(InPawn);
 
 	if (!HasAuthority() || !IsValid(InPawn))

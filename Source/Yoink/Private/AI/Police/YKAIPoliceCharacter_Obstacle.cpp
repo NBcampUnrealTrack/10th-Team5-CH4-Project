@@ -12,6 +12,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Item/Steal/YKStealDepositPoint.h"
 #include "Item/YKBaseItem.h"
+#include "Item/YKItemPhysics.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationData.h"
 #include "TimerManager.h"
@@ -28,7 +29,7 @@ namespace
 	{
 		return IsValid(Item) && Item->HasAuthority() && IsValid(Item->ItemMesh)
 			&& Item->GetRootComponent() == Item->ItemMesh.Get() && !Item->GetAttachParentActor()
-			&& Item->ItemMesh->Mobility == EComponentMobility::Movable && !Item->ItemMesh->IsSimulatingPhysics()
+			&& Item->ItemMesh->Mobility == EComponentMobility::Movable
 			&& (Item->ItemState == EYKItemState::World || Item->ItemState == EYKItemState::Dropped);
 	}
 
@@ -54,21 +55,56 @@ namespace
 		return false;
 	}
 
-	bool IsItemPushPathClear(AYKBaseItem* Item, const FVector& Target, const AActor* Police)
+	float GetItemPushSpace(AYKBaseItem* Item, const FVector& Direction, float ProbeDistance,
+		const AYKAIPoliceCharacter* Police)
 	{
 		FComponentQueryParams Params(SCENE_QUERY_STAT(PoliceItemPush), Item);
 		Params.AddIgnoredActor(Police);
 		TArray<FHitResult> Hits;
-		Item->GetWorld()->ComponentSweepMulti(Hits, Item->ItemMesh, Item->GetActorLocation(), Target,
+		Item->GetWorld()->ComponentSweepMulti(Hits, Item->ItemMesh, Item->GetActorLocation(),
+			Item->GetActorLocation() + Direction * ProbeDistance,
 			Item->GetActorQuat(), Params);
+		const UCharacterMovementComponent* Movement = Police->GetCharacterMovement();
+		float Space = ProbeDistance;
 		for (const FHitResult& Hit : Hits)
 		{
-			if (Hit.bBlockingHit)
+			if (!Hit.bBlockingHit)
 			{
-				return false;
+				continue;
+			}
+			const FVector Normal = Hit.bStartPenetrating ? Hit.Normal : Hit.ImpactNormal;
+			//바닥 접촉과 겹친 벽에서 빠져나오는 방향은 옆 공간을 막지 않음
+			if (Normal.Z >= Movement->GetWalkableFloorZ()
+				|| (Hit.bStartPenetrating && FVector::DotProduct(Direction, Normal) >= -KINDA_SMALL_NUMBER))
+			{
+				continue;
+			}
+			Space = FMath::Min(Space, Hit.bStartPenetrating ? 0.0f : Hit.Time * ProbeDistance);
+		}
+		const FBox Bounds = Item->ItemMesh->Bounds.GetBox();
+		const float FloorZ = Police->GetActorLocation().Z - Police->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(PolicePushFloor), false, Item);
+		FloorParams.AddIgnoredActor(Police);
+		const float SampleDistance = Space / 3.0f;
+		for (int32 Sample = 1; Sample <= 3 && Space > KINDA_SMALL_NUMBER; ++Sample)
+		{
+			FVector Probe = Bounds.GetCenter() + Direction * SampleDistance * Sample;
+			Probe.Z = FloorZ;
+			FHitResult Floor;
+			//낭떠러지나 계단으로 밀어 떨어뜨리지 않고 같은 높이의 바닥만 사용함
+			//짧은 탐색 범위만 보므로 튕긴 뒤의 전체 궤적까지 보장하지 않음
+			if (!Item->GetWorld()->LineTraceSingleByObjectType(Floor,
+				Probe + FVector::UpVector * (Movement->MaxStepHeight + 5.0f),
+				Probe - FVector::UpVector * (Movement->MaxStepHeight + 5.0f),
+				FCollisionObjectQueryParams(ECC_WorldStatic), FloorParams)
+				|| !Movement->IsWalkable(Floor) || Cast<AYKBaseItem>(Floor.GetActor()) || Cast<APawn>(Floor.GetActor())
+				|| FMath::Abs(Floor.ImpactPoint.Z - FloorZ) > FMath::Min(10.0f, Movement->MaxStepHeight))
+			{
+				Space = SampleDistance * (Sample - 1);
+				break;
 			}
 		}
-		return !PushTouchesDeposit(Item, Target - Item->GetActorLocation(), Police);
+		return PushTouchesDeposit(Item, Direction * Space, Police) ? -1.0f : Space;
 	}
 }
 
@@ -95,15 +131,50 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 		return false;
 	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(PolicePushObstacle), false, this);
-	FHitResult Obstacle;
-	if (!GetWorld()->SweepSingleByChannel(Obstacle, GetActorLocation(), GetActorLocation() + Direction * (Radius * 0.5f + Margin),
+	Params.bFindInitialOverlaps = true;
+	TArray<FHitResult> Obstacles;
+	GetWorld()->SweepMultiByChannel(Obstacles, GetActorLocation(), GetActorLocation() + Direction * (Radius * 0.5f + Margin),
 		Capsule->GetComponentQuat(), Capsule->GetCollisionObjectType(), FCollisionShape::MakeCapsule(Radius, HalfHeight), Params,
-		FCollisionResponseParams(Capsule->GetCollisionResponseToChannels())) || !Obstacle.bBlockingHit || Obstacle.bStartPenetrating)
+		FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()));
+	AYKBaseItem* Item = nullptr;
+	for (const FHitResult& Obstacle : Obstacles)
 	{
-		return false;
+		const FVector Normal = Obstacle.bStartPenetrating ? Obstacle.Normal : Obstacle.ImpactNormal;
+		if (!Obstacle.bBlockingHit || Normal.Z >= Movement->GetWalkableFloorZ() || Movement->IsWalkable(Obstacle))
+		{
+			continue;
+		}
+		AYKBaseItem* Candidate = Cast<AYKBaseItem>(Obstacle.GetActor());
+		if (!CanPushItem(Candidate) || Obstacle.GetComponent() != Candidate->ItemMesh.Get())
+		{
+			if (Obstacle.bStartPenetrating && FVector::DotProduct(Direction, Normal) >= -KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+			return false;
+		}
+		const FBox Bounds = Candidate->ItemMesh->Bounds.GetBox();
+		const FVector Extent = Bounds.GetExtent();
+		const float ForwardExtent = FMath::Abs(Direction.X) * Extent.X + FMath::Abs(Direction.Y) * Extent.Y;
+		const float ForwardCenter = FVector::DotProduct(Bounds.GetCenter() - GetActorLocation(), Direction);
+		if (ForwardCenter + ForwardExtent < Radius * 0.25f
+			|| ForwardCenter - ForwardExtent > Radius * 1.5f + Margin)
+		{
+			continue;
+		}
+		FCollisionQueryParams SightParams = Params;
+		SightParams.AddIgnoredActor(Candidate);
+		FHitResult SightBlocker;
+		if (GetWorld()->LineTraceSingleByChannel(SightBlocker, GetActorLocation(), Bounds.GetCenter(),
+			Capsule->GetCollisionObjectType(), SightParams,
+			FCollisionResponseParams(Capsule->GetCollisionResponseToChannels())))
+		{
+			continue;
+		}
+		Item = Candidate;
+		break;
 	}
-	AYKBaseItem* Item = Cast<AYKBaseItem>(Obstacle.GetActor());
-	if (!CanPushItem(Item) || Obstacle.GetComponent() != Item->ItemMesh.Get())
+	if (!Item || Item->ItemMesh->IsSimulatingPhysics())
 	{
 		return false;
 	}
@@ -116,68 +187,31 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 		}
 	}
 
-	const FBox Bounds = Item->ItemMesh->Bounds.GetBox();
-	const FVector Extent = Bounds.GetExtent();
-	if (Bounds.GetSize().Z > HalfHeight * 2.0f || FMath::Max(Extent.X, Extent.Y) * 2.0f > HalfHeight * 3.0f)
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Direction);
+	const float ProbeDistance = FMath::Max(100.0f, Radius * 4.0f);
+	const float PositiveSpace = GetItemPushSpace(Item, Side, ProbeDistance, this);
+	const float NegativeSpace = GetItemPushSpace(Item, -Side, ProbeDistance, this);
+	if (FMath::Max(PositiveSpace, NegativeSpace) <= KINDA_SMALL_NUMBER)
 	{
 		return false;
 	}
-	const FVector Side = FVector::CrossProduct(FVector::UpVector, Direction);
-	const float SideCenter = FVector::DotProduct(Bounds.GetCenter() - GetActorLocation(), Side);
-	const float SideExtent = FMath::Abs(Side.X) * Extent.X + FMath::Abs(Side.Y) * Extent.Y;
-	const float Offsets[] = {Radius + Margin + SideExtent - SideCenter, -Radius - Margin - SideExtent - SideCenter};
-	const int32 FirstSide = FMath::Abs(Offsets[0]) <= FMath::Abs(Offsets[1]) ? 0 : 1;
-	Params.AddIgnoredActor(Item);
-	for (int32 Candidate = 0; Candidate < 2; ++Candidate)
+	const FVector PushDirection = PositiveSpace >= NegativeSpace ? Side : -Side;
+	//실제 이동할 방향을 경찰의 오른쪽 축과 비교함
+	UAnimMontage* Montage = FVector::DotProduct(PushDirection, GetActorRightVector()) >= 0.0f
+		? ItemPushRightMontage.Get() : ItemPushLeftMontage.Get();
+	if (!CanPlayItemPushMontage(Montage))
 	{
-		const float Offset = Offsets[Candidate == 0 ? FirstSide : 1 - FirstSide];
-		if (FMath::Abs(Offset) > Radius * 6.0f)
-		{
-			continue;
-		}
-		FVector Target = Item->GetActorLocation() + Side * Offset;
-		const int32 FloorSamples = FMath::Max(1, FMath::CeilToInt(FMath::Abs(Offset) / FMath::Max(10.0f, Radius * 0.5f)));
-		bool bFloorSupported = true;
-		for (int32 Sample = 1; Sample <= FloorSamples; ++Sample)
-		{
-			const FVector Probe = Bounds.GetCenter() + Side * Offset * (static_cast<float>(Sample) / FloorSamples);
-			FHitResult Floor;
-			//낭떠러지나 계단으로 밀어 떨어뜨리지 않고 같은 높이의 바닥만 사용함
-			if (!GetWorld()->LineTraceSingleByChannel(Floor, Probe + FVector::UpVector * (Movement->MaxStepHeight + Margin),
-				Probe - FVector::UpVector * (Extent.Z + Movement->MaxStepHeight + Margin), ECC_Visibility, Params)
-				|| !Movement->IsWalkable(Floor) || Cast<AYKBaseItem>(Floor.GetActor()) || Cast<APawn>(Floor.GetActor())
-				|| FMath::Abs(Floor.ImpactPoint.Z - Bounds.Min.Z) > FMath::Min(10.0f, Movement->MaxStepHeight))
-			{
-				bFloorSupported = false;
-				break;
-			}
-			if (Sample == FloorSamples)
-			{
-				Target.Z += Floor.ImpactPoint.Z - Bounds.Min.Z + 2.0f;
-			}
-		}
-		if (!bFloorSupported || !IsItemPushPathClear(Item, Target, this))
-		{
-			continue;
-		}
-		//실제 이동할 방향을 경찰의 오른쪽 축과 비교함
-		UAnimMontage* Montage = FVector::DotProduct(Target - Item->GetActorLocation(), GetActorRightVector()) >= 0.0f
-			? ItemPushRightMontage.Get() : ItemPushLeftMontage.Get();
-		if (!CanPlayItemPushMontage(Montage))
-		{
-			continue;
-		}
-		PushedItem = Item;
-		ItemPushStart = Item->GetActorLocation();
-		ItemPushTarget = Target;
-		ItemPushStartTime = GetWorld()->GetTimeSeconds();
-		ItemPushDuration = FMath::Max(0.3f, Montage->GetPlayLength() / Montage->RateScale);
-		SetLookingAround(false);
-		GetWorldTimerManager().SetTimer(ItemPushTimer, this, &AYKAIPoliceCharacter::AdvanceItemPush, 0.02f, true);
-		MC_PlayItemPush(Montage, ItemPushDuration);
-		return true;
+		return false;
 	}
-	return false;
+	PushedItem = Item;
+	ItemPushDirection = PushDirection;
+	bItemPushImpulseApplied = false;
+	ItemPushStartTime = GetWorld()->GetTimeSeconds();
+	ItemPushDuration = FMath::Max(0.3f, Montage->GetPlayLength() / Montage->RateScale);
+	SetLookingAround(false);
+	GetWorldTimerManager().SetTimer(ItemPushTimer, this, &AYKAIPoliceCharacter::AdvanceItemPush, 0.02f, true);
+	MC_PlayItemPush(Montage, ItemPushDuration);
+	return true;
 }
 
 void AYKAIPoliceCharacter::AdvanceItemPush()
@@ -190,30 +224,18 @@ void AYKAIPoliceCharacter::AdvanceItemPush()
 		return;
 	}
 	const float Alpha = FMath::Clamp((GetWorld()->GetTimeSeconds() - ItemPushStartTime) / ItemPushDuration, 0.0f, 1.0f);
-	const FVector Target = FMath::Lerp(ItemPushStart, ItemPushTarget, Alpha);
-	if (!IsItemPushPathClear(Item, Target, this))
+	if (!bItemPushImpulseApplied && Alpha >= 0.5f)
 	{
-		FinishItemPush();
-		return;
-	}
-	UStaticMeshComponent* ItemMesh = Item->ItemMesh;
-	const bool bWasIgnoringPolice = ItemMesh->GetMoveIgnoreActors().Contains(this);
-	if (!bWasIgnoringPolice)
-	{
-		ItemMesh->IgnoreActorWhenMoving(this, true);
-	}
-	FHitResult Hit;
-	Item->SetActorLocation(Target, true, &Hit);
-	if (!bWasIgnoringPolice && IsValid(ItemMesh))
-	{
-		ItemMesh->IgnoreActorWhenMoving(this, false);
-	}
-	if (IsValid(Item))
-	{
-		Item->ForceNetUpdate();
+		bItemPushImpulseApplied = true;
+		//질량 대신 속도 변화를 한 번 주고 이후 이동과 충돌은 물리에 맡김
+		if (!YKItemPhysics::ApplyImpulse(Item, ItemPushDirection * 450.0f))
+		{
+			FinishItemPush();
+			return;
+		}
 	}
 	//중간에 막힌 위치는 유지하고 물건을 처음 자리로 되돌리지 않음
-	if (Hit.bBlockingHit || Alpha >= 1.0f || !CanPushItem(Item))
+	if (Alpha >= 1.0f)
 	{
 		FinishItemPush();
 	}
@@ -224,6 +246,8 @@ void AYKAIPoliceCharacter::FinishItemPush()
 	const bool bWasPushing = IsPushingItem();
 	GetWorldTimerManager().ClearTimer(ItemPushTimer);
 	PushedItem.Reset();
+	ItemPushDirection = FVector::ZeroVector;
+	bItemPushImpulseApplied = false;
 	if (bWasPushing && HasAuthority())
 	{
 		MC_StopItemPush();

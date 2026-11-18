@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Item/YKBaseItem.h"
+#include "Item/YKItemPhysics.h"
 #include "Item/UseAble/YKDrinkItem.h"
 #include "Item/UseAble/YKSnackItem.h"
 #include "Characters/YKPlayerCharacter.h"
@@ -37,11 +38,8 @@ namespace
 	//공중에서 내려놓을 때 캡슐 아래로 바닥을 찾는 거리임. 단위는 cm
 	constexpr float AirDropTraceDepth = 2000.0f;
 
-	//물리를 끈 아이템을 붙일 바닥을 찾는 최대 거리임. 단위는 cm
-	constexpr float SettleSnapTraceDepth = 3000.0f;
-
-	//내려놓은 아이템이 바닥과 겹치지 않도록 띄우는 높이임. 단위는 cm
-	constexpr float DropFloorClearance = 2.0f;
+	using YKItemPhysics::DropFloorClearance;
+	using YKItemPhysics::FloorNormalMinZ;
 
 	//래그돌 낙하 속도를 읽을 골반 역할의 뼈 이름임
 	const FName PelvisBoneName(TEXT("spine"));
@@ -53,115 +51,6 @@ namespace
 			&& Item->ItemMesh->Mobility == EComponentMobility::Movable && !Item->ItemMesh->IsSimulatingPhysics();
 	}
 
-	//바닥에 닿은 뒤 물리를 끌 때까지 기다리는 시간임. 단위는 초임. 구르거나 밀려서 잠들지 않는 아이템도 이 시간 뒤에는 멈춤
-	constexpr float DroppedItemStopDelay = 1.5f;
-
-	//부딪힌 면이 이보다 위를 향해야 바닥으로 봄. 약 45도 경사까지임. 벽에 맞은 것은 세지 않음
-	constexpr float FloorNormalMinZ = 0.7f;
-
-	//이보다 빠르게 내려가는 중이면 아직 떨어지는 것으로 봄. 단위는 cm/s임
-	constexpr float FallingSpeed = 100.0f;
-
-	//떨어진 아이템을 다시 확인하는 간격임. 단위는 초임
-	constexpr float RestCheckInterval = 0.25f;
-
-	//물리로 떨어지는 중인 아이템인지 확인함. 그사이 주웠거나 반납했으면 아님
-	bool IsDroppedItemFalling(const AYKBaseItem* Item)
-	{
-		return IsValid(Item) && Item->HasAuthority() && Item->ItemState == EYKItemState::Dropped
-			&& IsValid(Item->ItemMesh) && Item->ItemMesh->IsSimulatingPhysics();
-	}
-
-	//떨어진 아이템의 물리를 끄고 그 자리에서 다시 주울 수 있게 함
-	void StopDroppedItemPhysics(AYKBaseItem* Item);
-
-	//낙하한 아이템만 검사하며, 떨어뜨린 캐릭터가 사라져도 아이템이 멈출 때까지 확인함
-	void CheckDroppedItemRest(AYKBaseItem* Item)
-	{
-		if (!IsDroppedItemFalling(Item))
-		{
-			return;
-		}
-
-		if (Item->ItemMesh->IsAnyRigidBodyAwake())
-		{
-			//움직이고 있으면 물리를 유지하고 다시 확인함. 아이템이 삭제되면 예약도 끝남
-			FTimerHandle NextCheck;
-			Item->GetWorldTimerManager().SetTimer(NextCheck, FTimerDelegate::CreateWeakLambda(Item, [Item]()
-			{
-				CheckDroppedItemRest(Item);
-			}), RestCheckInterval, false);
-			return;
-		}
-
-		StopDroppedItemPhysics(Item);
-	}
-
-	void StopDroppedItemPhysics(AYKBaseItem* Item)
-	{
-		Item->ItemMesh->SetNotifyRigidBodyCollision(false);
-		Item->ItemMesh->SetSimulatePhysics(false);
-
-		//튀어 오른 순간이나 다른 물체 위에서 멈춰도 공중에 남지 않게 바로 아래 고정 바닥에 붙임
-		const FBoxSphereBounds Bounds = Item->ItemMesh->Bounds;
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(ItemSettleSnap), false, Item);
-		FHitResult Hit;
-		if (Item->GetWorld()->LineTraceSingleByObjectType(Hit, Bounds.Origin, Bounds.Origin - FVector::UpVector * SettleSnapTraceDepth,
-			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
-		{
-			const float Gap = Hit.Distance - Bounds.BoxExtent.Z - DropFloorClearance;
-			if (Gap > 0.0f)
-			{
-				Item->AddActorWorldOffset(-FVector::UpVector * Gap, false, nullptr, ETeleportType::TeleportPhysics);
-			}
-		}
-
-		//바닥에 멈춘 무기는 일반 아이템처럼 캐릭터를 막음
-		if (AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item))
-		{
-			Weapon->RefreshPawnCollision();
-		}
-		Item->ForceNetUpdate();
-		// 아이템을 내려놓은 직후 Overlap 정보를 갱신
-		if (IsValid(Item->InteractionCollision))
-		{
-			Item->InteractionCollision->UpdateOverlaps();
-		}
-
-		// 현재 월드에 존재하는 DepositPoint 검사
-		for (TActorIterator<AYKStealDepositPoint> It(Item->GetWorld()); It; ++It)
-		{
-			AYKStealDepositPoint* DepositPoint = *It;
-
-			if (IsValid(DepositPoint))
-			{
-				DepositPoint->TryScoreItemIfOverlapping(Item);
-			}
-		}
-		UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] Settled=%s Location=%s"), *Item->GetName(), *Item->GetActorLocation().ToCompactString());
-	}
-
-	//바닥에 닿고 기다린 뒤에 불림. 구르는 중이어도 물리를 끔
-	void StopDroppedItemAfterLanding(AYKBaseItem* Item)
-	{
-		if (!IsDroppedItemFalling(Item))
-		{
-			return;
-		}
-
-		//턱에서 굴러떨어져 아직 내려가는 중이면 공중에서 멈추지 않게 조금 뒤에 다시 확인함
-		if (Item->ItemMesh->GetPhysicsLinearVelocity().Z < -FallingSpeed)
-		{
-			FTimerHandle NextCheck;
-			Item->GetWorldTimerManager().SetTimer(NextCheck, FTimerDelegate::CreateWeakLambda(Item, [Item]()
-			{
-				StopDroppedItemAfterLanding(Item);
-			}), RestCheckInterval, false);
-			return;
-		}
-
-		StopDroppedItemPhysics(Item);
-	}
 }
 
 void UYKCarryComponent::ApplyCharacterStats(const FYKCharacterStatsRow& Stats)
@@ -1095,24 +984,12 @@ void UYKCarryComponent::HandleDroppedItemHit(UPrimitiveComponent* HitComponent, 
 	HitComponent->OnComponentHit.RemoveDynamic(this, &UYKCarryComponent::HandleDroppedItemHit);
 	HitComponent->SetNotifyRigidBodyCollision(false);
 
-	FTimerHandle StopTimer;
-	Item->GetWorldTimerManager().SetTimer(StopTimer, FTimerDelegate::CreateWeakLambda(Item, [Item]()
-	{
-		StopDroppedItemAfterLanding(Item);
-	}), DroppedItemStopDelay, false);
+	YKItemPhysics::StopAfterLanding(Item);
 }
 
 void UYKCarryComponent::LaunchDroppedItem(AYKBaseItem* Item, const FVector& Velocity)
 {
-	if (!Item->ItemMesh->IsPhysicsCollisionEnabled())
-	{
-		Item->ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	}
-	Item->ItemMesh->SetEnableGravity(true);
-
-	Item->ItemMesh->SetSimulatePhysics(true);
-
-	if (Item->ItemMesh->IsSimulatingPhysics())
+	if (YKItemPhysics::StartSimulation(Item))
 	{
 		Item->ItemMesh->SetPhysicsLinearVelocity(Velocity);
 		Item->ItemMesh->WakeAllRigidBodies();
@@ -1121,7 +998,7 @@ void UYKCarryComponent::LaunchDroppedItem(AYKBaseItem* Item, const FVector& Velo
 		Item->ItemMesh->OnComponentHit.AddUniqueDynamic(this, &UYKCarryComponent::HandleDroppedItemHit);
 		UE_LOG(LogTemp, Log, TEXT("[ItemCarry][Server] RagdollDrop=%s Velocity=%s"), *Item->GetName(), *Velocity.ToCompactString());
 
-		CheckDroppedItemRest(Item);
+		YKItemPhysics::CheckForRest(Item);
 		return;
 	}
 

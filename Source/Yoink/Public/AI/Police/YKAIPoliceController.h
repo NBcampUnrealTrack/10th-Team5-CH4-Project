@@ -26,9 +26,28 @@ public:
 
 	float GetDetectionRadius() const { return DetectionRadius; }
 
+	bool IsReturningToNavigation() const { return bReturningToNavigation; }
+	bool IsNavigationLocationAllowed(const FVector& FeetLocation) const;
+	bool IsNavigationSegmentAllowed(const FVector& FeetStart, const FVector& FeetEnd) const;
+
 private:
 	virtual void OnPossess(APawn* InPawn) override;
+	virtual void OnUnPossess() override;
 	virtual void Tick(float DeltaSeconds) override;
+
+	//금지 구역 안에서는 추격보다 NavMesh 복귀를 먼저 처리함
+	bool UpdateNavigationRecovery(float DeltaSeconds);
+	bool FindNavigationReturnTarget(FVector& OutTarget) const;
+	bool CanWalkBackToNavigation(const FVector& FeetTarget) const;
+	bool ProjectAllowedNavigation(const FVector& Location, const FVector& Extent, FNavLocation& OutLocation) const;
+	FSharedConstNavQueryFilter GetPoliceNavigationFilter(const ANavigationData& NavData) const;
+	void FinishNavigationRecovery(bool bStopMovement = true);
+
+	bool bReturningToNavigation = false;
+	bool bPausedNavigationLogic = false;
+	float NavigationCheckElapsed = 0.0f;
+	FVector NavigationReturnTarget = FAISystem::InvalidLocation;
+	FVector LastValidNavigationLocation = FAISystem::InvalidLocation;
 
 	//이동 요청은 유지된 채 실제 위치가 멈췄는지 비교함
 	float MoveSampleElapsed = 0.0f;
