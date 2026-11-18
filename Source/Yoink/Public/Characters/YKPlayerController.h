@@ -209,6 +209,10 @@ private:
 		UFUNCTION(Server, Reliable)
 		void CTS_StartMatch();
 
+		//로비 채팅 한 줄을 서버에 보냄. 서버가 로비 GameState로 모두에게 뿌림 (경기 중엔 무시)
+		UFUNCTION(Server, Reliable)
+		void CTS_SendChatMessage(const FString& Message);
+
 	private:
 		//준비 임시 키 입력 
 		void ToggleReady();

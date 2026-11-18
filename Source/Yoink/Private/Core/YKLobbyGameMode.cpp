@@ -1,7 +1,7 @@
 #include "Core/YKLobbyGameMode.h"
 #include "Characters/YKPlayerController.h"
 #include "Core/YKPlayerState.h"
-#include "GameFramework/GameStateBase.h"
+#include "Core/YKLobbyGameState.h"
 #include "Core/YKSessionSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
@@ -12,6 +12,9 @@ AYKLobbyGameMode::AYKLobbyGameMode()
 	PlayerControllerClass = AYKPlayerController::StaticClass();
 
 	PlayerStateClass = AYKPlayerState::StaticClass();
+
+	//방 이름처럼 로비 화면에 보여 줄 정보를 클라에 복제
+	GameStateClass = AYKLobbyGameState::StaticClass();
 
 	//PlayerState 값(팀)을 CopyProperties로 넘길 수 있음
 	bUseSeamlessTravel = true;
@@ -82,19 +85,31 @@ void AYKLobbyGameMode::PostLogin(APlayerController* NewPlayer)
 		UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 님이 %s 팀에 배정되었습니다."), *JoinedPlayerState->GetPlayerName(), *UEnum::GetValueAsString(JoinedPlayerState->GetTeamId()));
 	}
 	
-	//방장이 없으면 방금 들어온 사람이 방장 (첫 입장자)
-	bool bHasLeader = false;
+	AssignLeaderIfMissing(NewPlayer);
+}
+
+void AYKLobbyGameMode::HandleSeamlessTravelPlayer(AController*& TravelingController)
+{
+	Super::HandleSeamlessTravelPlayer(TravelingController);
+
+	//경기 끝나고 돌아온 사람은 PostLogin을 안 거침 (GameModeBase.cpp 598~633). 팀은 CopyProperties로 이미 있음
+	//방장/준비는 안 넘어와서 인원 알림과 방장 지정만 여기서 다시 함
+	UYKSessionSubsystem* SessionSubsystem = GetSessionSubsystem();
+	if (SessionSubsystem != nullptr) { SessionSubsystem->NotifyPlayerCountChanged(GetNumPlayers()); }
+
+	AssignLeaderIfMissing(Cast<APlayerController>(TravelingController));
+}
+
+void AYKLobbyGameMode::AssignLeaderIfMissing(APlayerController* NewPlayer)
+{
+	if (NewPlayer == nullptr) { return; }
+
+	//방장이 없으면 방금 들어온 사람이 방장 (첫 입장자, 경기 후엔 먼저 돌아온 사람)
 	for (APlayerState* PlayerState : GameState->PlayerArray)
 	{
 		const AYKPlayerState* YoinkPlayerState = Cast<AYKPlayerState>(PlayerState);
-		if (YoinkPlayerState != nullptr && YoinkPlayerState->IsLeader())
-		{
-			bHasLeader = true;
-			break;
-		}
+		if (YoinkPlayerState != nullptr && YoinkPlayerState->IsLeader()) { return; }
 	}
-
-	if (bHasLeader) { return; }
 
 	AYKPlayerState* NewPlayerState = NewPlayer->GetPlayerState<AYKPlayerState>();
 	if (NewPlayerState == nullptr) { return; }
@@ -151,6 +166,9 @@ void AYKLobbyGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 
+	//경기 끝나고 돌아오면 GameState가 새로 생겨서 방 정보가 비어 있음. 서브시스템에 남은 정보를 다시 넣음
+	ShareRoomInfo();
+
 	//데디 서버만 스팀 방 목록에 등록 (PIE, 리슨 서버는 등록 안 함)
 	if (!IsRunningDedicatedServer()) { return; }
 
@@ -162,14 +180,26 @@ FString AYKLobbyGameMode::InitNewPlayer(APlayerController* NewPlayerController, 
 {
 	const FString ErrorMessage = Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
 
-	//"방 만들기"로 들어온 사람은 접속 주소에 ?RoomName=이 붙어 있음
+	//"방 만들기"로 들어온 사람은 접속 주소에 ?RoomName=이 붙어 있고, 비공개면 ?Private도 붙음
 	UYKSessionSubsystem* SessionSubsystem = GetSessionSubsystem();
 	if (SessionSubsystem != nullptr)
 	{
-		SessionSubsystem->ClaimRoomName(UGameplayStatics::ParseOption(Options, TEXT("RoomName")));
+		SessionSubsystem->ClaimRoom(UGameplayStatics::ParseOption(Options, TEXT("RoomName")), UGameplayStatics::HasOption(Options, TEXT("Private")));
 	}
 
+	//새 방이면 새 정보, 다 나갔다 다시 찬 방이면 빈 정보로 갱신
+	ShareRoomInfo();
+
 	return ErrorMessage;
+}
+
+void AYKLobbyGameMode::ShareRoomInfo()
+{
+	AYKLobbyGameState* LobbyGameState = GetGameState<AYKLobbyGameState>();
+	UYKSessionSubsystem* SessionSubsystem = GetSessionSubsystem();
+	if (LobbyGameState == nullptr || SessionSubsystem == nullptr) { return; }
+
+	LobbyGameState->ChangeRoomInfo(SessionSubsystem->GetCurrentRoomName(), SessionSubsystem->GetCurrentRoomCode(), SessionSubsystem->IsPrivateRoom());
 }
 
 UYKSessionSubsystem* AYKLobbyGameMode::GetSessionSubsystem() const
@@ -178,5 +208,22 @@ UYKSessionSubsystem* AYKLobbyGameMode::GetSessionSubsystem() const
 	if (GameInstance == nullptr) { return nullptr; }
 
 	return GameInstance->GetSubsystem<UYKSessionSubsystem>();
+}
+
+void AYKLobbyGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+
+	//엔진 기본 검사에서 이미 거절됐으면 그대로 둠
+	if (!ErrorMessage.IsEmpty()) { return; }
+
+	//인원, 게임 중, 방 이름은 서브시스템이 알고 있어서 판정을 맡김
+	UYKSessionSubsystem* SessionSubsystem = GetSessionSubsystem();
+	if (SessionSubsystem != nullptr) { ErrorMessage = SessionSubsystem->CheckJoinAllowed(Options); }
+
+	if (!ErrorMessage.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Lobby] 입장 거절: %s"), *ErrorMessage);
+	}
 }
 
