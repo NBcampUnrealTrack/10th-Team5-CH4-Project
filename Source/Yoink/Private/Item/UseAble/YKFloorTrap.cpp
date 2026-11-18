@@ -61,7 +61,7 @@ AYKFloorTrap* AYKFloorTrap::TryPlace(TSubclassOf<AYKFloorTrap> TrapClass, AChara
 	APlayerState* PlacerPlayerState = Placer->GetPlayerState();
 	for (TActorIterator<AYKFloorTrap> It(World); It; ++It)
 	{
-		if (It->GetClass() == TrapClass && It->PlacerState.Get() == PlacerPlayerState && !It->IsActorBeingDestroyed())
+		if (It->GetClass() == TrapClass && It->PlacerState.Get() == PlacerPlayerState && !It->bSprung && !It->IsActorBeingDestroyed())
 		{
 			OutFailReason = TEXT("AlreadyPlaced");
 			return nullptr;
@@ -108,6 +108,7 @@ void AYKFloorTrap::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AYKFloorTrap, OwnerTeamId);
+	DOREPLIFETIME(AYKFloorTrap, bSprung);
 }
 
 void AYKFloorTrap::OnTriggerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,
@@ -123,7 +124,12 @@ void AYKFloorTrap::OnTriggerBeginOverlap(UPrimitiveComponent* OverlappedComponen
 
 	//덫 효과는 상태이상과 따로 돌아서 기절 중이어도 걸림
 	Victim->ApplyTrapEffect(TrapEffect, EffectDuration, SlowMultiplier);
-	Destroy();
+
+	//닫힌 덫을 효과가 끝날 때까지 보여 주고 없앰. 그동안 다시 밟히지 않게 판정을 끔
+	bSprung = true;
+	TriggerBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	OnRep_Sprung();
+	SetLifeSpan(EffectDuration);
 }
 
 void AYKFloorTrap::OnRep_OwnerTeamId()
@@ -131,5 +137,14 @@ void AYKFloorTrap::OnRep_OwnerTeamId()
 	//데디 서버는 화면이 없어 숨겨도 겹침 판정은 그대로 됨
 	const APlayerController* LocalController = GetWorld()->GetFirstPlayerController();
 	const int32 LocalTeamId = AYKMimicItem::GetCharacterTeamId(LocalController ? Cast<ACharacter>(LocalController->GetPawn()) : nullptr);
-	SetActorHiddenInGame(LocalTeamId == INDEX_NONE || LocalTeamId != OwnerTeamId);
+	SetActorHiddenInGame(!bSprung && (LocalTeamId == INDEX_NONE || LocalTeamId != OwnerTeamId));
+}
+
+void AYKFloorTrap::OnRep_Sprung()
+{
+	if (bSprung)
+	{
+		SetActorHiddenInGame(false);
+		PlaySprungVisual();
+	}
 }

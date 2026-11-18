@@ -47,6 +47,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Trap")
 	float SlowMultiplier = 0.5f;
 
+	//밟혀서 닫혔을 때 모든 화면에서 부름. 곰덫은 여기서 턱을 닫음
+	virtual void PlaySprungVisual() {}
+
 private:
 	UFUNCTION()
 	void OnTriggerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,
@@ -56,9 +59,17 @@ private:
 	UFUNCTION()
 	void OnRep_OwnerTeamId();
 
+	//밟히면 모두에게 보이고 닫히는 모습을 틂
+	UFUNCTION()
+	void OnRep_Sprung();
+
 	//놓은 팀임. 이 팀만 덫을 보고, 이 팀은 밟아도 걸리지 않음
 	UPROPERTY(ReplicatedUsing = OnRep_OwnerTeamId)
 	int32 OwnerTeamId = INDEX_NONE;
+
+	//밟혔는지임. 밟힌 덫은 잠깐 남았다 사라지고 설치 개수에 세지 않음
+	UPROPERTY(ReplicatedUsing = OnRep_Sprung)
+	bool bSprung = false;
 
 	//깐 사람임. 서버에서만 씀. 이 사람의 덫이 사라져야 다시 깔 수 있음
 	TWeakObjectPtr<APlayerState> PlacerState;
