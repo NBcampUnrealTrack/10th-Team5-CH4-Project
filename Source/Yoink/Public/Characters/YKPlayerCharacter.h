@@ -81,6 +81,17 @@ struct FYKMeleeAttackClip
 	int32 HitStartFrame = -1;
 };
 
+//덫이 캐릭터에 거는 효과. 상태이상 시스템과 따로 플레이어 이동 쪽에서 처리함
+UENUM(BlueprintType)
+enum class EYKTrapEffect : uint8
+{
+	None,
+	//곰덫: 제자리에 묶여 걷기·점프·대시를 못 함
+	Rooted,
+	//끈끈이 덫: 이동 속도가 줄어듦
+	Slowed
+};
+
 UCLASS(meta = (PrioritizeCategories = "Test"))
 class YOINK_API AYKPlayerCharacter : public ACharacter
 {
@@ -105,6 +116,15 @@ public:
 
 	//전신 공격 모션 중이라 이동을 느리게 해야 하면 참임. 이동 컴포넌트가 최고 속도에 배율을 곱함
 	bool IsAttackMoveLocked() const;
+
+	//덫 액터가 밟혔을 때 서버에서 부름. 묶임이 감속보다 우선이고, 같은 효과는 더 늦게 끝나는 쪽을 씀. 기절과 겹쳐도 덫 시간은 그대로 흐름
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Trap")
+	void ApplyTrapEffect(EYKTrapEffect Effect, float Duration, float SlowMultiplier = 0.5f);
+	//지금 걸려 있는 덫 효과. 끝났으면 None
+	EYKTrapEffect GetActiveTrapEffect() const;
+	//이동 속도에 곱하는 값. 묶임 0, 감속 SlowMultiplier, 없으면 1
+	float GetTrapSpeedMultiplier() const;
+	bool IsTrapRooted() const { return GetActiveTrapEffect() == EYKTrapEffect::Rooted; }
 	float GetFullBodyAttackMoveSpeedMultiplier() const { return FullBodyAttackMoveSpeedMultiplier; }
 
 	//발소리 노티파이가 부름. 물건을 들고 있으면 운반용 발소리를 냄. 각 화면에서 따로 재생함
@@ -149,9 +169,7 @@ public:
 	UFUNCTION(Server, Reliable)
 	void CTS_InteractReleased();
 
-	//자기 팀 아지트 안에서 발밑에 미믹을 놓음. 팀당 1개만 놓을 수 있음
-	UFUNCTION(Server, Reliable)
-	void CTS_PlaceMimic();
+	friend class UYKTrapSkillComponent;
 
 	//명중한 플레이어가 확인된 뒤 서버에서 호출할 피격 반응
 	bool ReceiveMeleeHit();
@@ -218,8 +236,7 @@ private:
 	void CTS_Attack();
 
 	//설치할 미믹 BP임
-	UPROPERTY(EditDefaultsOnly, Category = "Mimic")
-	TSubclassOf<AYKMimicItem> MimicClass;
+
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> SwordAttackAnimation;
@@ -475,6 +492,8 @@ private:
 	void PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> ExpectedWeapon);
 	virtual void BeginPlay() override;
 	virtual void PostInitializeComponents() override;
+	//덫에 묶여 있으면 점프하지 않음
+	virtual bool CanJumpInternal_Implementation() const override;
 
 	//캐릭터 수치를 읽을 DT 행임. 수치는 DT_CharacterStats에서 고침
 	UPROPERTY(EditDefaultsOnly, Category = "DataTable")
@@ -537,6 +556,15 @@ private:
 
 	UPROPERTY(Replicated)
 	double StunEndsAt = 0.0;
+
+	//덫 효과는 서버 시각 기준 끝 시각으로 복제해, 소유 클라이언트의 이동 예측도 같은 속도를 씀
+	UPROPERTY(Replicated)
+	EYKTrapEffect TrapEffect = EYKTrapEffect::None;
+	UPROPERTY(Replicated)
+	double TrapEffectEndsAt = 0.0;
+	UPROPERTY(Replicated)
+	float TrapSlowMultiplier = 1.f;
+	double GetServerTimeSeconds() const;
 	float StunOverlayPeak = 0.f;
 	float StunOverlayAmount = 0.f;
 

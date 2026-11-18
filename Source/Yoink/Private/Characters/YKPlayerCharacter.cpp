@@ -5,6 +5,7 @@
 #include "Core/YKPlayerState.h"
 #include "Net/UnrealNetwork.h"
 #include "Components/YKCarryComponent.h"
+#include "Components/YKTrapSkillComponent.h"
 #include "Item/YKBaseItem.h"
 #include "Item/YKBaseWeapon.h"
 #include "Item/YKMeleeWeapon.h"
@@ -84,6 +85,7 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
 
 	//아이템 들기·내려놓기와 쓰러질 때 떨어뜨리기를 처리함
+	CreateDefaultSubobject<UYKTrapSkillComponent>(TEXT("TrapSkills"));
 	CarryComponent = CreateDefaultSubobject<UYKCarryComponent>(TEXT("CarryComponent"));
 
 	SoundComponent = CreateDefaultSubobject<UYKSoundComponent>(TEXT("SoundComponent"));
@@ -293,6 +295,9 @@ void AYKPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AYKPlayerCharacter, PunchReadyServerTime);
 	DOREPLIFETIME(AYKPlayerCharacter, bStunGunEffectActive);
 	DOREPLIFETIME(AYKPlayerCharacter, StunEndsAt);
+	DOREPLIFETIME(AYKPlayerCharacter, TrapEffect);
+	DOREPLIFETIME(AYKPlayerCharacter, TrapEffectEndsAt);
+	DOREPLIFETIME(AYKPlayerCharacter, TrapSlowMultiplier);
 }
 
 void AYKPlayerCharacter::OnRep_PunchReadyServerTime()
@@ -530,21 +535,7 @@ void AYKPlayerCharacter::ReportInteractResult(const FString& Message, bool bSucc
 #endif
 }
 
-void AYKPlayerCharacter::CTS_PlaceMimic_Implementation()
-{
-	if (!Controller || StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
-	{
-		return;
-	}
 
-	FString FailReason;
-	const AYKMimicItem* Mimic = AYKMimicItem::TryPlace(MimicClass, this, FailReason);
-	const FString Message = FString::Printf(TEXT("[Mimic][Server] Placer=%s Result=%s"), *GetName(), Mimic ? TEXT("OK") : *FailReason);
-	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	ClientShowInteractLog(Message, Mimic ? FColor::Green : FColor::Yellow);
-#endif
-}
 
 void AYKPlayerCharacter::PawnClientRestart()
 {
@@ -1410,6 +1401,69 @@ void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* An
 bool AYKPlayerCharacter::IsAttackMoveLocked() const
 {
 	return GetWorld() && GetWorld()->GetTimeSeconds() < AttackMoveLockEndTime;
+}
+
+double AYKPlayerCharacter::GetServerTimeSeconds() const
+{
+	const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	return GameState ? GameState->GetServerWorldTimeSeconds() : (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0);
+}
+
+void AYKPlayerCharacter::ApplyTrapEffect(EYKTrapEffect Effect, float Duration, float SlowMultiplier)
+{
+	if (!HasAuthority() || Effect == EYKTrapEffect::None || Duration <= 0.f)
+	{
+		return;
+	}
+	const double EndsAt = GetServerTimeSeconds() + Duration;
+	const EYKTrapEffect Current = GetActiveTrapEffect();
+	//묶여 있는 동안 감속은 무시하고, 같은 효과면 더 늦게 끝나는 쪽만 남김
+	if (Current == EYKTrapEffect::Rooted && Effect == EYKTrapEffect::Slowed)
+	{
+		return;
+	}
+	if (Current == Effect && EndsAt <= TrapEffectEndsAt)
+	{
+		return;
+	}
+	TrapEffect = Effect;
+	TrapEffectEndsAt = EndsAt;
+	TrapSlowMultiplier = FMath::Clamp(SlowMultiplier, 0.f, 1.f);
+	if (Effect == EYKTrapEffect::Rooted)
+	{
+		//밟는 순간 미끄러지지 않게 수평 속도와 진행 중인 대시를 멈춤
+		if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
+		{
+			Movement->StopDash();
+			Movement->Velocity.X = 0.0;
+			Movement->Velocity.Y = 0.0;
+		}
+	}
+	ForceNetUpdate();
+	UE_LOG(LogTemp, Log, TEXT("[Trap][Server] %s Effect=%s Duration=%.2f Slow=%.2f"), *GetName(), *UEnum::GetValueAsString(Effect), Duration, TrapSlowMultiplier);
+}
+
+EYKTrapEffect AYKPlayerCharacter::GetActiveTrapEffect() const
+{
+	return TrapEffect != EYKTrapEffect::None && GetServerTimeSeconds() < TrapEffectEndsAt ? TrapEffect : EYKTrapEffect::None;
+}
+
+float AYKPlayerCharacter::GetTrapSpeedMultiplier() const
+{
+	switch (GetActiveTrapEffect())
+	{
+	case EYKTrapEffect::Rooted:
+		return 0.f;
+	case EYKTrapEffect::Slowed:
+		return TrapSlowMultiplier;
+	default:
+		return 1.f;
+	}
+}
+
+bool AYKPlayerCharacter::CanJumpInternal_Implementation() const
+{
+	return !IsTrapRooted() && Super::CanJumpInternal_Implementation();
 }
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
@@ -448,4 +448,19 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	//밀려난 뒤 기절이 걸리기까지의 시간임. 기절하면 이동이 멈춰서 밀려나는 동안은 기다림. 단위는 초임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dash", meta = (ClampMin = "0.0"))
 	float DashStunDelay = 0.25f;
+};
+USTRUCT(BlueprintType)
+struct FYKTrapSkillRow : public FTableRowBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap")
+    FText DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap")
+    TSoftObjectPtr<UTexture2D> Icon;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap")
+    TSoftClassPtr<AActor> PlaceClass;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap", meta=(ClampMin="1"))
+    int32 MaxCharges = 1;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trap", meta=(ClampMin="0.1"))
+    float RechargeSeconds = 15.f;
 };

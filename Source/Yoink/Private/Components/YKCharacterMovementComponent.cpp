@@ -356,6 +356,11 @@ bool UYKCharacterMovementComponent::TryStartDash()
 	{
 		return false;
 	}
+	//곰덫에 묶여 있으면 대시로 빠져나가지 못함
+	if (const AYKPlayerCharacter* TrapCharacter = Cast<AYKPlayerCharacter>(CharacterOwner); TrapCharacter && TrapCharacter->IsTrapRooted())
+	{
+		return false;
+	}
 
 	//클라이언트가 지난 이동을 다시 실행할 때는 이미 서버가 스태미나를 깎은 뒤라, 처음 실행 때 통과한 대시를 그대로 다시 함
 	const bool bReplaying = CharacterOwner->bClientUpdating;
@@ -655,9 +660,12 @@ float UYKCharacterMovementComponent::GetMaxSpeed() const
 	{
 		return DashSpeed;
 	}
+	//덫 효과는 땅·공중 모두에 적용함. 곰덫이면 0이라 제자리에 묶임
+	const AYKPlayerCharacter* TrapCharacter = Cast<AYKPlayerCharacter>(CharacterOwner);
+	const float TrapMultiplier = TrapCharacter ? TrapCharacter->GetTrapSpeedMultiplier() : 1.0f;
 	if (!IsMovingOnGround())
 	{
-		return BaseSpeed;
+		return BaseSpeed * TrapMultiplier;
 	}
 
 	// 달리기 속도
@@ -680,7 +688,7 @@ float UYKCharacterMovementComponent::GetMaxSpeed() const
 	const float AttackMultiplier = PlayerCharacter && PlayerCharacter->IsAttackMoveLocked()
 		? PlayerCharacter->GetFullBodyAttackMoveSpeedMultiplier() : 1.0f;
 
-	return BaseSpeed * SprintMultiplier * CarryMultiplier * BuffMultiplier * AttackMultiplier;
+	return BaseSpeed * SprintMultiplier * CarryMultiplier * BuffMultiplier * AttackMultiplier * TrapMultiplier;
 }
 
 void UYKCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
