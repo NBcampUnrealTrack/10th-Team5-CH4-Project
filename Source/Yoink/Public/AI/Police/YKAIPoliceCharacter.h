@@ -43,7 +43,8 @@ public:
 
 private:
 	void AdvanceItemPush();
-	void FinishItemPush();
+	//bStopMontage가 false면 밀기 모션은 끝까지 두고 이동만 다시 시작함
+	void FinishItemPush(bool bStopMontage = true);
 
 	UFUNCTION(NetMulticast, Reliable)
 	void MC_PlayItemPush(UAnimMontage* Montage, float Duration);

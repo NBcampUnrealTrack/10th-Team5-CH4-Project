@@ -9,6 +9,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/YKMeleeHitBoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Components/DecalComponent.h"
@@ -138,6 +139,17 @@ void AYKAIPoliceCharacter::MC_PlayAttackHitSound_Implementation(FVector_NetQuant
 void AYKAIPoliceCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	//소켓에 붙은 소품이 다른 캐릭터를 막거나 NavMesh를 깎지 않게 함
+	TInlineComponentArray<UStaticMeshComponent*> PropMeshes;
+	GetComponents(PropMeshes);
+	for (UStaticMeshComponent* PropMesh : PropMeshes)
+	{
+		if (PropMesh->IsAttachedTo(GetMesh()))
+		{
+			PropMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			PropMesh->SetCanEverAffectNavigation(false);
+		}
+	}
 	OnRep_AttackAudioActive();
 
 	if (HasAuthority())
@@ -295,9 +307,7 @@ void AYKAIPoliceCharacter::MC_PlayAttackMontage_Implementation(int32 SwingSoundI
 bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
 {
 	const float AttackLength = GetAttackLength();
-	const AYKAIPoliceController* PoliceController = GetController<AYKAIPoliceController>();
-	if ((PoliceController && PoliceController->IsReturningToNavigation()) || IsPushingItem()
-		|| !GetCharacterMovement()->IsMovingOnGround() || IsAttacking() || AttackLength <= 0.0f)
+	if (IsPushingItem() || !GetCharacterMovement()->IsMovingOnGround() || IsAttacking() || AttackLength <= 0.0f)
 	{
 		return false;
 	}
@@ -333,16 +343,6 @@ void AYKAIPoliceCharacter::LungeToTarget(const AActor* Target)
 	{
 		return;
 	}
-	const FVector LungeTarget = GetActorLocation() + ToTarget.GetSafeNormal() * LungeDistance;
-	if (AYKAIPoliceController* PoliceController = GetController<AYKAIPoliceController>())
-	{
-		const FVector FeetOffset = FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-		//돌진은 경로 탐색을 거치지 않아서 금지 구역을 가로지르는지 따로 검사함
-		if (!PoliceController->IsNavigationSegmentAllowed(GetActorLocation() - FeetOffset, LungeTarget - FeetOffset))
-		{
-			return;
-		}
-	}
 
 	//루트 모션 소스는 캐릭터 무브먼트가 서버에서 움직이고 위치 복제로 클라이언트에 보여 줌
 	const TSharedPtr<FRootMotionSource_MoveToForce> Lunge = MakeShared<FRootMotionSource_MoveToForce>();
@@ -350,7 +350,7 @@ void AYKAIPoliceCharacter::LungeToTarget(const AActor* Target)
 	Lunge->AccumulateMode = ERootMotionAccumulateMode::Override;
 	Lunge->Duration = AttackLungeDuration;
 	Lunge->StartLocation = GetActorLocation();
-	Lunge->TargetLocation = LungeTarget;
+	Lunge->TargetLocation = GetActorLocation() + ToTarget.GetSafeNormal() * LungeDistance;
 	//돌진이 끝나면 미끄러지지 않고 그 자리에 섬
 	Lunge->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
 	Lunge->FinishVelocityParams.SetVelocity = FVector::ZeroVector;

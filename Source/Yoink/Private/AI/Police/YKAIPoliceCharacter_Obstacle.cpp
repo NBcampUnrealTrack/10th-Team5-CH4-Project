@@ -19,6 +19,14 @@
 
 namespace
 {
+	//확인용 로그임. 막혔는데 밀지 못한 이유를 남김
+	bool LogPushFail(const AActor* Police, const TCHAR* Reason, const AActor* Target = nullptr)
+	{
+		//이동 중 자주 불려서 평소엔 안 보이게 Verbose로 둠. 볼 때는 콘솔에 log LogTemp Verbose
+		UE_LOG(LogTemp, Verbose, TEXT("[PolicePush] %s fail=%s target=%s"), *GetNameSafe(Police), Reason, *GetNameSafe(Target));
+		return false;
+	}
+
 	bool CanPlayItemPushMontage(const UAnimMontage* Montage)
 	{
 		return IsValid(Montage) && !Montage->HasRootMotion()
@@ -91,14 +99,14 @@ namespace
 			FVector Probe = Bounds.GetCenter() + Direction * SampleDistance * Sample;
 			Probe.Z = FloorZ;
 			FHitResult Floor;
-			//낭떠러지나 계단으로 밀어 떨어뜨리지 않고 같은 높이의 바닥만 사용함
+			//낭떠러지로 밀어 떨어뜨리지 않고 한 계단 높이 안쪽의 바닥만 사용함. 계단 위에서도 밀 수 있게 MaxStepHeight까지 허용함
 			//짧은 탐색 범위만 보므로 튕긴 뒤의 전체 궤적까지 보장하지 않음
 			if (!Item->GetWorld()->LineTraceSingleByObjectType(Floor,
 				Probe + FVector::UpVector * (Movement->MaxStepHeight + 5.0f),
 				Probe - FVector::UpVector * (Movement->MaxStepHeight + 5.0f),
 				FCollisionObjectQueryParams(ECC_WorldStatic), FloorParams)
 				|| !Movement->IsWalkable(Floor) || Cast<AYKBaseItem>(Floor.GetActor()) || Cast<APawn>(Floor.GetActor())
-				|| FMath::Abs(Floor.ImpactPoint.Z - FloorZ) > FMath::Min(10.0f, Movement->MaxStepHeight))
+				|| FMath::Abs(Floor.ImpactPoint.Z - FloorZ) > Movement->MaxStepHeight)
 			{
 				Space = SampleDistance * (Sample - 1);
 				break;
@@ -118,7 +126,7 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 		|| StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None
 		|| !Path.IsValid() || !Path->IsValid() || !Path->IsUpToDate() || PathFollowing->HasStartedNavLinkMove())
 	{
-		return false;
+		return LogPushFail(this, TEXT("PoliceState"));
 	}
 
 	const UCapsuleComponent* Capsule = GetCapsuleComponent();
@@ -126,9 +134,10 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
 	const float Margin = FMath::Max(5.0f, Radius * 0.1f);
 	const FVector Direction = (MoveDestination - GetActorLocation()).GetSafeNormal2D();
+	const float FeetZ = GetActorLocation().Z - HalfHeight;
 	if (Direction.IsNearlyZero())
 	{
-		return false;
+		return LogPushFail(this, TEXT("NoDirection"));
 	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(PolicePushObstacle), false, this);
 	Params.bFindInitialOverlaps = true;
@@ -147,11 +156,13 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 		AYKBaseItem* Candidate = Cast<AYKBaseItem>(Obstacle.GetActor());
 		if (!CanPushItem(Candidate) || Obstacle.GetComponent() != Candidate->ItemMesh.Get())
 		{
-			if (Obstacle.bStartPenetrating && FVector::DotProduct(Direction, Normal) >= -KINDA_SMALL_NUMBER)
+			//계단 턱처럼 올라설 수 있는 낮은 물체는 건너뛰고 그 뒤의 아이템을 찾음
+			if ((Obstacle.bStartPenetrating && FVector::DotProduct(Direction, Normal) >= -KINDA_SMALL_NUMBER)
+				|| (!Candidate && Obstacle.ImpactPoint.Z - FeetZ <= Movement->MaxStepHeight))
 			{
 				continue;
 			}
-			return false;
+			return LogPushFail(this, Candidate ? TEXT("ItemNotPushable") : TEXT("BlockedByNonItem"), Obstacle.GetActor());
 		}
 		const FBox Bounds = Candidate->ItemMesh->Bounds.GetBox();
 		const FVector Extent = Bounds.GetExtent();
@@ -176,14 +187,14 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 	}
 	if (!Item || Item->ItemMesh->IsSimulatingPhysics())
 	{
-		return false;
+		return LogPushFail(this, Item ? TEXT("ItemSimulating") : TEXT("NoItemInFront"), Item);
 	}
 	for (TActorIterator<AYKAIPoliceCharacter> It(GetWorld()); It; ++It)
 	{
 		//같은 물건을 경찰 둘이 서로 다른 방향으로 끌지 않게 함
 		if (*It != this && It->IsPushingItem() && It->PushedItem.Get() == Item)
 		{
-			return false;
+			return LogPushFail(this, TEXT("OtherPolicePushing"), Item);
 		}
 	}
 
@@ -193,7 +204,7 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 	const float NegativeSpace = GetItemPushSpace(Item, -Side, ProbeDistance, this);
 	if (FMath::Max(PositiveSpace, NegativeSpace) <= KINDA_SMALL_NUMBER)
 	{
-		return false;
+		return LogPushFail(this, TEXT("NoSideSpace"), Item);
 	}
 	const FVector PushDirection = PositiveSpace >= NegativeSpace ? Side : -Side;
 	//실제 이동할 방향을 경찰의 오른쪽 축과 비교함
@@ -201,14 +212,16 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 		? ItemPushRightMontage.Get() : ItemPushLeftMontage.Get();
 	if (!CanPlayItemPushMontage(Montage))
 	{
-		return false;
+		return LogPushFail(this, TEXT("NoPushMontage"), Item);
 	}
 	PushedItem = Item;
 	ItemPushDirection = PushDirection;
 	bItemPushImpulseApplied = false;
 	ItemPushStartTime = GetWorld()->GetTimeSeconds();
-	ItemPushDuration = FMath::Max(0.3f, Montage->GetPlayLength() / Montage->RateScale);
+	//쫓는 속도에 맞게 팔 모션을 짧게 빨리 틂. 경찰은 그동안에도 계속 걸음
+	ItemPushDuration = 0.4f;
 	SetLookingAround(false);
+	UE_LOG(LogTemp, Log, TEXT("[PolicePush] %s push=%s"), *GetName(), *Item->GetName());
 	GetWorldTimerManager().SetTimer(ItemPushTimer, this, &AYKAIPoliceCharacter::AdvanceItemPush, 0.02f, true);
 	MC_PlayItemPush(Montage, ItemPushDuration);
 	return true;
@@ -224,15 +237,20 @@ void AYKAIPoliceCharacter::AdvanceItemPush()
 		return;
 	}
 	const float Alpha = FMath::Clamp((GetWorld()->GetTimeSeconds() - ItemPushStartTime) / ItemPushDuration, 0.0f, 1.0f);
-	if (!bItemPushImpulseApplied && Alpha >= 0.5f)
+	//팔이 뻗어 닿는 순간에 맞춰 침
+	if (!bItemPushImpulseApplied && Alpha >= 0.6f)
 	{
 		bItemPushImpulseApplied = true;
 		//질량 대신 속도 변화를 한 번 주고 이후 이동과 충돌은 물리에 맡김
-		if (!YKItemPhysics::ApplyImpulse(Item, ItemPushDirection * 450.0f))
+		//덩치에 맞게 세게 쳐냄. 단위는 cm/s 속도 변화임
+		if (!YKItemPhysics::ApplyImpulse(Item, ItemPushDirection * 1500.0f))
 		{
 			FinishItemPush();
 			return;
 		}
+		//친 뒤에는 모션이 끝나길 기다리지 않고 바로 다시 걸음
+		FinishItemPush(false);
+		return;
 	}
 	//중간에 막힌 위치는 유지하고 물건을 처음 자리로 되돌리지 않음
 	if (Alpha >= 1.0f)
@@ -241,14 +259,14 @@ void AYKAIPoliceCharacter::AdvanceItemPush()
 	}
 }
 
-void AYKAIPoliceCharacter::FinishItemPush()
+void AYKAIPoliceCharacter::FinishItemPush(bool bStopMontage)
 {
 	const bool bWasPushing = IsPushingItem();
 	GetWorldTimerManager().ClearTimer(ItemPushTimer);
 	PushedItem.Reset();
 	ItemPushDirection = FVector::ZeroVector;
 	bItemPushImpulseApplied = false;
-	if (bWasPushing && HasAuthority())
+	if (bWasPushing && HasAuthority() && bStopMontage)
 	{
 		MC_StopItemPush();
 	}

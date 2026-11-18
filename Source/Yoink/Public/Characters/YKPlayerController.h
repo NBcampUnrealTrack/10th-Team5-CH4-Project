@@ -85,6 +85,9 @@ private:
 	//미믹 설치 입력을 캐릭터의 서버 요청으로 넘김
 	void PlaceMimic();
 
+	//곰덫 설치 입력을 캐릭터의 서버 요청으로 넘김
+	void PlaceBearTrap();
+
 	UFUNCTION(Server, Reliable)
 	void CTS_DebugRagdoll();
 

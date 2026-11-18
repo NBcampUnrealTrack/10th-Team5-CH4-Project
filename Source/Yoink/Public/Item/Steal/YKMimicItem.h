@@ -27,6 +27,12 @@ public:
 	//가짜라서 아지트에 있어도 점수에 들어가지 않음
 	virtual int32 GetCurrentItemValue() const override;
 
+	//위치가 그 아지트 박스 안인지 확인함. 박스가 회전돼 있어도 박스 기준으로 봄. 곰덫도 씀
+	static bool IsInsideDeposit(const AYKStealDepositPoint* DepositPoint, const FVector& Location);
+
+	//캐릭터의 팀 번호임. 팀이 없으면 INDEX_NONE. 곰덫도 씀
+	static int32 GetCharacterTeamId(const ACharacter* Character);
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -40,12 +46,6 @@ protected:
 private:
 	//들고 있던 사람에게서 떨어지고 스턴을 건 뒤 춤추는 미믹으로 바뀜
 	void Reveal(ACharacter* Carrier);
-
-	//위치가 그 아지트 박스 안인지 확인함. 박스가 회전돼 있어도 박스 기준으로 봄
-	static bool IsInsideDeposit(const AYKStealDepositPoint* DepositPoint, const FVector& Location);
-
-	//캐릭터의 팀 번호임. 팀이 없으면 INDEX_NONE
-	static int32 GetCharacterTeamId(const ACharacter* Character);
 
 	//놓은 사람의 팀임. 이 팀이 들면 발동하지 않음
 	int32 OwnerTeamId = INDEX_NONE;
