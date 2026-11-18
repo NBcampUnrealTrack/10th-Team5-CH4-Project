@@ -24,6 +24,9 @@ public:
 	//서버에서 호출함. 이미 상태이상이면 무시함. 지속시간은 DT_YKStatusEffect에서 읽음. 래그돌은 ApplyRagdoll을 씀
 	void ApplyStatus(EYKStatusEffect NewStatus);
 
+	//서버에서 호출함. 표 대신 지속시간을 직접 줌. 표에 행이 없는 상태(감전)도 걸 수 있음. 이미 상태이상이면 무시함
+	void ApplyStatusFor(EYKStatusEffect NewStatus, float Duration);
+
 	//서버에서 호출함. Damage가 클수록 멀리 날아감. bCanBeLaunched가 꺼져 있으면 그 자리에서 쓰러짐
 	void ApplyRagdoll(const FVector& HitDirection, float Damage);
 

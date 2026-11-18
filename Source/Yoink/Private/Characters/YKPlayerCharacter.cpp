@@ -51,8 +51,6 @@
 
 namespace
 {
-	//즉시 판정하는 전기총의 서버 Attack 호출 동안만 유효한 발사 출처
-	thread_local const UWorld* ActiveStunGunWorld = nullptr;
 	constexpr float StunFadeSeconds = 0.3f;
 	constexpr float StunOverlayLeadIn = 0.2f;
 	constexpr float StunOverlayRiseSeconds = 0.2f;
@@ -166,9 +164,6 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StunMaterial(
 		TEXT("/Game/AYoink/Characters/Materials/M_Cat_StunOverlay.M_Cat_StunOverlay"));
 	StunOverlayMaterial = StunMaterial.Object;
-	static ConstructorHelpers::FObjectFinder<UDataTable> StatusTable(
-		TEXT("/Game/AYoink/Core/Data/DT_YKStatusEffect.DT_YKStatusEffect"));
-	StunDurationTable = StatusTable.Object;
 	static ConstructorHelpers::FObjectFinder<UDataTable> StatsTable(
 		TEXT("/Game/AYoink/Core/Data/DT_CharacterStats.DT_CharacterStats"));
 	CharacterStatsRow.DataTable = StatsTable.Object;
@@ -1237,29 +1232,21 @@ void AYKPlayerCharacter::EndPunch()
 
 void AYKPlayerCharacter::HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus)
 {
-	const bool bStunGunHit = NewStatus == EYKStatusEffect::Stunned && ActiveStunGunWorld == GetWorld();
+	//전기총 감전은 상태 종류(Shocked)로 바로 구분함
+	const bool bStunGunHit = NewStatus == EYKStatusEffect::Shocked;
 	if (bStunGunEffectActive != bStunGunHit)
 	{
 		if (bStunGunHit)
 		{
-			SavedStatusDurationMultiplier = StatusEffectComponent->StatusDurationMultiplier;
-			const double Now = GetWorld()->GetTimeSeconds();
-			const FYKStatusEffectRow* Row = StunDurationTable
-				? StunDurationTable->FindRow<FYKStatusEffectRow>(TEXT("Stunned"), TEXT("Stun contact")) : nullptr;
-			if (Row && Row->Duration > 0.f)
+			//맞닿아 옮은 감전은 옮긴 쪽이 끝 시각을 먼저 넣어 둠. 직격이면 내 감전 시간으로 정함
+			if (StunEndsAt == 0.0)
 			{
-				// Contact seeds the source's server deadline before ApplyStatus broadcasts this event.
-				if (StunEndsAt == 0.0)
-				{
-					StunEndsAt = Now + Row->Duration * SavedStatusDurationMultiplier;
-				}
-				StatusEffectComponent->StatusDurationMultiplier = (StunEndsAt - Now) / Row->Duration;
+				StunEndsAt = GetWorld()->GetTimeSeconds() + CharacterStats.ShockDurationSeconds;
 			}
 			GetWorldTimerManager().SetTimer(StunContactTimer, this, &AYKPlayerCharacter::SpreadStunOnContact, 0.04f, true);
 		}
 		else
 		{
-			StatusEffectComponent->StatusDurationMultiplier = SavedStatusDurationMultiplier;
 			StunEndsAt = 0.0;
 			GetWorldTimerManager().ClearTimer(StunContactTimer);
 			StunContacts.Reset();
@@ -1342,8 +1329,6 @@ void AYKPlayerCharacter::PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> Exp
 	UE_LOG(LogTemp, Log, TEXT("[RangedFire][Server] Pawn=%s Weapon=%s Pitch=%.2f Yaw=%.2f DirectionZ=%.3f"),
 		*GetName(), *Gun->GetName(), Aim.Pitch, Aim.Yaw, Aim.Vector().Z);
 #endif
-	static const FName StunGunId(TEXT("전기총"));
-	const TGuardValue<const UWorld*> ShotScope(ActiveStunGunWorld, Gun->ItemID == StunGunId ? GetWorld() : nullptr);
 	Gun->Attack();
 }
 
@@ -1401,6 +1386,12 @@ void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* An
 bool AYKPlayerCharacter::IsAttackMoveLocked() const
 {
 	return GetWorld() && GetWorld()->GetTimeSeconds() < AttackMoveLockEndTime;
+}
+
+FRotator AYKPlayerCharacter::GetBaseAimRotation() const
+{
+	//3인칭 카메라 각도(아래로 30~40도)를 쓰면 총알이 바닥으로 꺾여 나가서, 몸이 바라보는 수평 방향만 씀
+	return FRotator(0.0, GetActorRotation().Yaw, 0.0);
 }
 
 double AYKPlayerCharacter::GetServerTimeSeconds() const
@@ -1472,8 +1463,7 @@ void AYKPlayerCharacter::DebugApplyStunGun()
 	//실제 전기총 직격처럼 무적이면 건너뛰고, 감전되면 무적을 줌
 	if (HasAuthority() && !IsHitInvincible())
 	{
-		const TGuardValue<const UWorld*> ShotScope(ActiveStunGunWorld, GetWorld());
-		StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+		StatusEffectComponent->ApplyStatusFor(EYKStatusEffect::Shocked, CharacterStats.ShockDurationSeconds);
 		if (bStunGunEffectActive)
 		{
 			StartHitInvincibility();
@@ -1507,9 +1497,9 @@ void AYKPlayerCharacter::SpreadStunOnContact()
 		if (!StunContacts.Contains(Other) && !Other->IsHitInvincible()
 			&& Other->StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
 		{
-			const TGuardValue<const UWorld*> ContactScope(ActiveStunGunWorld, GetWorld());
+			//옮은 감전은 처음 감전된 사람과 같은 시각에 풀리게 남은 시간만큼 검
 			Other->StunEndsAt = StunEndsAt;
-			Other->StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+			Other->StatusEffectComponent->ApplyStatusFor(EYKStatusEffect::Shocked, static_cast<float>(StunEndsAt - GetWorld()->GetTimeSeconds()));
 			if (Other->bStunGunEffectActive)
 			{
 				Other->StunContacts.Add(this);

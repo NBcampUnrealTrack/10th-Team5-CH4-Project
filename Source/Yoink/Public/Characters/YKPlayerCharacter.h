@@ -117,6 +117,9 @@ public:
 	//전신 공격 모션 중이라 이동을 느리게 해야 하면 참임. 이동 컴포넌트가 최고 속도에 배율을 곱함
 	bool IsAttackMoveLocked() const;
 
+	//원거리 무기가 이 방향으로 쏨. 카메라가 내려다보는 각도 대신 캐릭터 정면(수평)을 조준 방향으로 씀
+	virtual FRotator GetBaseAimRotation() const override;
+
 	//덫 액터가 밟혔을 때 서버에서 부름. 묶임이 감속보다 우선이고, 같은 효과는 더 늦게 끝나는 쪽을 씀. 기절과 겹쳐도 덫 시간은 그대로 흐름
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Trap")
 	void ApplyTrapEffect(EYKTrapEffect Effect, float Duration, float SlowMultiplier = 0.5f);
@@ -257,9 +260,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
 	TObjectPtr<UMaterialInterface> PunchFlashMaterial;
 
-	//맞은 순간부터 다시 맞지 않는 시간. 기획 기준 기절 1.5초 + 일어난 뒤 7초. 깜빡임도 이 시간 동안 이어짐. 단위는 초
+	//맞은 순간부터 다시 맞지 않는 시간. 2026-11-18 2초로 줄임(캐릭터 수치는 준석 재량). 깜빡임도 이 시간 동안 이어짐. 단위는 초
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat", meta = (ClampMin = "0.01", Units = "s"))
-	float HitInvincibleSeconds = 8.5f;
+	float HitInvincibleSeconds = 2.0f;
 
 	//서버에서만 씀. 이 시각까지 무적임
 	double HitInvincibleEndTime = -1.0;
@@ -320,7 +323,7 @@ private:
 
 	//주먹을 다시 쓸 수 있을 때까지의 시간임. 목업 Q 공격처럼 길게 둬서 자주 못 쓰게 함
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", Units = "s"))
-	float PunchCooldownSeconds = 8.5f;
+	float PunchCooldownSeconds = 4.0f;
 
 	//주먹 모션에서 판정이 켜지는 프레임 구간. 왼손·오른손 모션이 같이 씀
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0"))
@@ -551,8 +554,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> StunOverlayMaterial;
 
-	UPROPERTY()
-	TObjectPtr<UDataTable> StunDurationTable;
 
 	UPROPERTY(Replicated)
 	double StunEndsAt = 0.0;
@@ -572,7 +573,6 @@ private:
 	FTimerHandle StunFadeTimer;
 	TSet<TWeakObjectPtr<AYKPlayerCharacter>> StunContacts;
 	double StunFadeStartedAt = 0.0;
-	float SavedStatusDurationMultiplier = 1.f;
 	void SpreadStunOnContact();
 	void UpdateStunFade();
 

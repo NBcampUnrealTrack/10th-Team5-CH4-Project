@@ -151,6 +151,11 @@ bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
 
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
 {
+    return ApplyHitEffectTo(HitActor, HitDirection, HitStatusEffect, WeaponDamage);
+}
+
+bool AYKBaseWeapon::ApplyHitEffectTo(AActor* HitActor, const FVector& HitDirection, EYKStatusEffect Status, float Damage)
+{
     //플레이어가 피격 무적 중이면 효과와 내구도 소모를 건너뜀
     AYKPlayerCharacter* HitPlayer = Cast<AYKPlayerCharacter>(HitActor);
     if (HitPlayer && HitPlayer->IsHitInvincible())
@@ -166,13 +171,19 @@ bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection
     }
 
     //래그돌은 날아갈 방향과 세기가 필요해서 따로 부름
-    if (HitStatusEffect == EYKStatusEffect::Ragdoll)
+    if (Status == EYKStatusEffect::Ragdoll)
     {
-        StatusEffectComponent->ApplyRagdoll(HitDirection, WeaponDamage);
+        StatusEffectComponent->ApplyRagdoll(HitDirection, Damage);
+    }
+    else if (Status == EYKStatusEffect::Shocked)
+    {
+        //감전 시간은 상태이상 표가 아니라 캐릭터 수치에 있음. 플레이어가 아니면 기본값을 씀
+        const float ShockSeconds = HitPlayer ? HitPlayer->GetCharacterStats().ShockDurationSeconds : FYKCharacterStatsRow().ShockDurationSeconds;
+        StatusEffectComponent->ApplyStatusFor(Status, ShockSeconds);
     }
     else
     {
-        StatusEffectComponent->ApplyStatus(HitStatusEffect);
+        StatusEffectComponent->ApplyStatus(Status);
     }
 
     if (HitPlayer)
