@@ -159,6 +159,12 @@ bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection
 
 bool AYKBaseWeapon::ApplyHitEffectTo(AActor* HitActor, const FVector& HitDirection, EYKStatusEffect Status, float Damage, AActor* Attacker)
 {
+    //효과 없는 무기(뿅망치)는 맞힌 것으로만 셈. 상태이상·무적 없이 명중음만 남. 쓰러진 대상도 맞음
+    if (Status == EYKStatusEffect::None)
+    {
+        return HitActor != nullptr;
+    }
+
     //플레이어가 피격 무적 중이면 효과와 내구도 소모를 건너뜀
     AYKPlayerCharacter* HitPlayer = Cast<AYKPlayerCharacter>(HitActor);
     if (HitPlayer && HitPlayer->IsHitInvincible())
