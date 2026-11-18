@@ -21,9 +21,9 @@ void UYKMainMenuWidget::NativeOnInitialized()
         FindRoomButton->OnClicked.AddDynamic(
             this, &UYKMainMenuWidget::OnFindRoomClicked);
 
-    if (TutorialButton)
+    /*if (TutorialButton)
         TutorialButton->OnClicked.AddDynamic(
-            this, &UYKMainMenuWidget::OnTutorialClicked);
+            this, &UYKMainMenuWidget::OnTutorialClicked);*/
 
     /*if (SettingsButton)
         SettingsButton->OnClicked.AddDynamic(
@@ -62,15 +62,15 @@ void UYKMainMenuWidget::OnFindRoomClicked()
 
 
 // 튜토리얼
-void UYKMainMenuWidget::OnTutorialClicked()
-{
-    UE_LOG(LogTemp, Log, TEXT("Tutorial Map Loading"));
-
-    UGameplayStatics::OpenLevel(
-        this,
-        FName(TEXT("/Game/AYoink/Maps/L_Lobby"))
-    );
-}
+//void UYKMainMenuWidget::OnTutorialClicked()
+//{
+//    UE_LOG(LogTemp, Log, TEXT("Tutorial Map Loading"));
+//
+//    UGameplayStatics::OpenLevel(
+//        this,
+//        FName(TEXT("/Game/AYoink/Maps/L_Lobby"))
+//    );
+//}
 
 
 // 설정

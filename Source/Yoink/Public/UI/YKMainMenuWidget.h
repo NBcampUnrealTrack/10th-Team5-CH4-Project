@@ -26,8 +26,8 @@ protected:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> FindRoomButton;
 
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> TutorialButton;
+    /*UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> TutorialButton;*/
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> SettingsButton;
@@ -50,8 +50,8 @@ protected:
     UFUNCTION()
     void OnFindRoomClicked();
 
-    UFUNCTION()
-    void OnTutorialClicked();
+    /*UFUNCTION()
+    void OnTutorialClicked();*/
 
     /*UFUNCTION()
     void OnSettingsClicked();*/
