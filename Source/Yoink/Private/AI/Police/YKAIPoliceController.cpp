@@ -62,62 +62,26 @@ void AYKAIPoliceController::Tick(float DeltaSeconds)
 	AYKAIPoliceCharacter* PoliceCharacter = GetPawn<AYKAIPoliceCharacter>();
 	UPathFollowingComponent* PathFollowing = GetPathFollowingComponent();
 	UCharacterMovementComponent* Movement = PoliceCharacter ? PoliceCharacter->GetCharacterMovement() : nullptr;
-	if (!Movement || !PathFollowing)
-	{
-		ItemPushMoveRequestId = FAIRequestID::InvalidRequest;
-		MoveSampleElapsed = 0.0f;
-		return;
-	}
-
-	const FVector Location = PoliceCharacter->GetActorLocation();
-	if (PoliceCharacter->IsPushingItem())
-	{
-		//아이템을 치우는 동안 새 추격 요청이 생겨도 경찰은 그 자리에 멈춤
-		if (PathFollowing->GetStatus() == EPathFollowingStatus::Moving)
-		{
-			ItemPushMoveRequestId = PathFollowing->GetCurrentRequestId();
-			PathFollowing->PauseMove(ItemPushMoveRequestId, EPathFollowingVelocityMode::Reset);
-		}
-		MoveSampleElapsed = 0.0f;
-		LastMoveSampleLocation = Location;
-		return;
-	}
-
-	if (ItemPushMoveRequestId.IsValid())
-	{
-		//스턴·대상 변경 등으로 취소된 요청을 되살리지 않음
-		if (Movement->IsMovingOnGround() && PathFollowing->GetStatus() == EPathFollowingStatus::Paused
-			&& PathFollowing->GetCurrentRequestId() == ItemPushMoveRequestId)
-		{
-			PathFollowing->ResumeMove(ItemPushMoveRequestId);
-		}
-		ItemPushMoveRequestId = FAIRequestID::InvalidRequest;
-	}
-
-	if (PathFollowing->GetStatus() != EPathFollowingStatus::Moving || !Movement->IsMovingOnGround()
+	if (!Movement || !PathFollowing || PoliceCharacter->IsPushingItem()
+		|| PathFollowing->GetStatus() != EPathFollowingStatus::Moving || !Movement->IsMovingOnGround()
 		|| PoliceCharacter->IsAttacking())
 	{
 		MoveSampleElapsed = 0.0f;
-		LastMoveSampleLocation = Location;
 		return;
 	}
 
-	//이동 중 0.15초 동안 5cm도 전진하지 못한 경우만 앞의 장애물을 검사함
+	//쫓는 걸 멈추지 않게 막히기 전부터 바로 앞을 자주 확인하고, 밀어도 이동은 멈추지 않음
 	MoveSampleElapsed += DeltaSeconds;
-	if (MoveSampleElapsed < 0.15f)
+	if (MoveSampleElapsed < 0.05f)
 	{
 		return;
 	}
 	MoveSampleElapsed = 0.0f;
-	const bool bBlocked = FVector::DistSquared2D(Location, LastMoveSampleLocation) < FMath::Square(5.0f);
-	LastMoveSampleLocation = Location;
 
 	const FNavPathSharedPtr Path = PathFollowing->GetPath();
-	if (bBlocked && Path.IsValid() && Path->IsValid() && Path->GetPathPoints().Num() >= 2
-		&& PoliceCharacter->TryPushBlockingItem(GetImmediateMoveDestination()))
+	if (Path.IsValid() && Path->IsValid() && Path->GetPathPoints().Num() >= 2)
 	{
-		ItemPushMoveRequestId = PathFollowing->GetCurrentRequestId();
-		PathFollowing->PauseMove(ItemPushMoveRequestId, EPathFollowingVelocityMode::Reset);
+		PoliceCharacter->TryPushBlockingItem(GetImmediateMoveDestination());
 	}
 }
 

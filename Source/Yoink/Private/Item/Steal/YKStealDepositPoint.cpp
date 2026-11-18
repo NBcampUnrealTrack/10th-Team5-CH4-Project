@@ -18,45 +18,45 @@ AYKStealDepositPoint::AYKStealDepositPoint()
  	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
     PrimaryActorTick.bCanEverTick = false;
 
-    // ³×Æ®¿öÅ© º¹Á¦ ¼³Á¤
+    // ë„¤íŠ¸ì›Œí¬ ë³µì œ ì„¤ì •
     bReplicates = true;
 
-    // Ãæµ¹ ÄÄÆ÷³ÍÆ® »ı¼º
+    // ì¶©ëŒ ì»´í¬ë„ŒíŠ¸ ìƒì„±
     DepositCollision =
         CreateDefaultSubobject<UBoxComponent>(TEXT("DepositCollision"));
 
     RootComponent = DepositCollision;
 
-    // Ãæµ¹ Å©±â ¼³Á¤
+    // ì¶©ëŒ í¬ê¸° ì„¤ì •
     DepositCollision->SetBoxExtent(FVector(150.0f, 150.0f, 100.0f));
 
-    // Ãæµ¹ ¼³Á¤
+    // ì¶©ëŒ ì„¤ì •
     DepositCollision->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     DepositCollision->SetCollisionObjectType(ECC_WorldDynamic);
     DepositCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
 
-    // ¿ùµå ¾ÆÀÌÅÛ°ú Overlap
+    // ì›”ë“œ ì•„ì´í…œê³¼ Overlap
     DepositCollision->SetCollisionResponseToChannel(
         ECC_WorldDynamic,
         ECR_Overlap
     );
 
-    // Overlap ÀÌº¥Æ® È°¼ºÈ­
+    // Overlap ì´ë²¤íŠ¸ í™œì„±í™”
     DepositCollision->SetGenerateOverlapEvents(true);
 
-    // Overlap ÀÌº¥Æ® µî·Ï
+    // Overlap ì´ë²¤íŠ¸ ë“±ë¡
     /*DepositCollision->OnComponentBeginOverlap.AddDynamic(
         this,
         &AYKStealDepositPoint::OnDepositOverlap
     );*/
 
-    // ¾ÆÀÌÅÛ ÁøÀÔ ÀÌº¥Æ®
+    // ì•„ì´í…œ ì§„ì… ì´ë²¤íŠ¸
     DepositCollision->OnComponentBeginOverlap.AddDynamic(
         this,
         &AYKStealDepositPoint::OnItemBeginOverlap
     );
 
-    // ¾ÆÀÌÅÛ ÀÌÅ» ÀÌº¥Æ®
+    // ì•„ì´í…œ ì´íƒˆ ì´ë²¤íŠ¸
     DepositCollision->OnComponentEndOverlap.AddDynamic(
         this,
         &AYKStealDepositPoint::OnItemEndOverlap
@@ -79,40 +79,40 @@ void AYKStealDepositPoint::Tick(float DeltaTime)
 }
 
 void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
-{ // ¼­¹ö¿¡¼­¸¸ Á¡¼ö ÆÇÁ¤
+{ // ì„œë²„ì—ì„œë§Œ ì ìˆ˜ íŒì •
     if (!HasAuthority() || !bCanDeposit || !IsValid(Item))
     {
         return;
     }
 
-    // Ãæµ¹ ÄÄÆ÷³ÍÆ® À¯È¿¼º °Ë»ç
+    // ì¶©ëŒ ì»´í¬ë„ŒíŠ¸ ìœ íš¨ì„± ê²€ì‚¬
     if (!IsValid(DepositCollision.Get()) ||
         !IsValid(Item->InteractionCollision.Get()))
     {
         return;
     }
 
-    // ½ÇÁ¦·Î µÎ Ãæµ¹ ¿µ¿ªÀÌ °ãÃÄ ÀÖ´ÂÁö È®ÀÎ
+    // ì‹¤ì œë¡œ ë‘ ì¶©ëŒ ì˜ì—­ì´ ê²¹ì³ ìˆëŠ”ì§€ í™•ì¸
     if (!DepositCollision->IsOverlappingComponent(
         Item->InteractionCollision.Get()))
     {
         return;
     }
 
-    // ¿î¹İ ÁßÀÎ ¾ÆÀÌÅÛÀº Á¡¼ö¿¡ ¹İ¿µÇÏÁö ¾ÊÀ½
+    // ìš´ë°˜ ì¤‘ì¸ ì•„ì´í…œì€ ì ìˆ˜ì— ë°˜ì˜í•˜ì§€ ì•ŠìŒ
     if (Item->ItemState != EYKItemState::Dropped &&
         Item->ItemState != EYKItemState::Deposited)
     {
         return;
     }
 
-    // ÀÌ¹Ì Á¡¼ö¿¡ ¹İ¿µµÈ ¾ÆÀÌÅÛÀÌ¸é Áßº¹ Ã³¸®ÇÏÁö ¾ÊÀ½
+    // ì´ë¯¸ ì ìˆ˜ì— ë°˜ì˜ëœ ì•„ì´í…œì´ë©´ ì¤‘ë³µ ì²˜ë¦¬í•˜ì§€ ì•ŠìŒ
     if (ScoredItems.Contains(Item))
     {
         return;
     }
 
-    // °ÔÀÓ ¸ğµå È®ÀÎ
+    // ê²Œì„ ëª¨ë“œ í™•ì¸
     AYKStealGameMode* StealGameMode =
         Cast<AYKStealGameMode>(GetWorld()->GetAuthGameMode());
 
@@ -130,7 +130,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
         return;
     }
 
-    // Á¡¼ö ¹İ¿µ Àü¿¡ ¾ÆÀÌÅÛ »óÅÂ º¯°æ
+    // ì ìˆ˜ ë°˜ì˜ ì „ì— ì•„ì´í…œ ìƒíƒœ ë³€ê²½
     if (Item->ItemState == EYKItemState::Dropped)
     {
         if (!Item->DepositItem(DepositTeamID))
@@ -142,12 +142,13 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
     const EYKTeam DepositTeam =
         static_cast<EYKTeam>(DepositTeamID);
 
-    // Á¡¼ö Ãß°¡
+    // ì¤‘ë³µ ì ìˆ˜ ë°©ì§€
+    //ì…ê¸ˆ ë•Œ ë”í•œ ê°’ì„ ê¸°ë¡í•´ ì¶œê¸ˆ ë•Œ ê°™ì€ ê¸ˆì•¡ì„ ëºŒ
+    ScoredItems.Add(Item, ItemValue);
+
+    // ì ìˆ˜ ì¶”ê°€
     StealGameMode->AddTeamScore(DepositTeam, ItemValue);
     StealGameMode->PublishScores();
-
-    // Áßº¹ Á¡¼ö ¹æÁö
-    ScoredItems.Add(Item);
 
     UE_LOG(
         LogTemp,
@@ -158,7 +159,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
         ItemValue
     );
 
-    // °³ÀÎ Åë°è ±â·Ï
+    // ê°œì¸ í†µê³„ ê¸°ë¡
     AYKStealGameState* StealGameState =
         GetWorld()->GetGameState<AYKStealGameState>();
 
@@ -180,7 +181,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 //    const FHitResult& SweepResult
 //)
 //{
-//    // ¼­¹ö¿¡¼­¸¸ Ã³¸®
+//    // ì„œë²„ì—ì„œë§Œ ì²˜ë¦¬
 //    if (!HasAuthority())
 //    {
 //        return;
@@ -191,7 +192,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 //        return;
 //    }
 //
-//    // ÆÀ ID È®ÀÎ
+//    // íŒ€ ID í™•ì¸
 //    if (DepositTeamID < 0 || DepositTeamID > 1)
 //    {
 //        UE_LOG(LogTemp, Warning,
@@ -199,7 +200,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 //        return;
 //    }
 //
-//    // ÁøÀÔÇÑ ¾×ÅÍ°¡ ÇÃ·¹ÀÌ¾î Ä³¸¯ÅÍÀÎÁö È®ÀÎ
+//    // ì§„ì…í•œ ì•¡í„°ê°€ í”Œë ˆì´ì–´ ìºë¦­í„°ì¸ì§€ í™•ì¸
 //    AYKPlayerCharacter* Character = Cast<AYKPlayerCharacter>(OtherActor);
 //
 //    if (!IsValid(Character))
@@ -207,7 +208,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 //        return;
 //    }
 //
-//    // Ä³¸¯ÅÍÀÇ CarryComponent °¡Á®¿À±â
+//    // ìºë¦­í„°ì˜ CarryComponent ê°€ì ¸ì˜¤ê¸°
 //    UYKCarryComponent* CarryComponent =
 //        Character->FindComponentByClass<UYKCarryComponent>();
 //
@@ -216,7 +217,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 //        return;
 //    }
 //
-//    // GameMode È®ÀÎ
+//    // GameMode í™•ì¸
 //    AYKStealGameMode* StealGameMode =
 //        Cast<AYKStealGameMode>(GetWorld()->GetAuthGameMode());
 //
@@ -226,7 +227,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 //        return;
 //    }
 //
-//    // ¾ÆÀÌÅÛ ¹İ³³
+//    // ì•„ì´í…œ ë°˜ë‚©
 //    int32 DepositedValue = 0;
 //
 //    const bool bDepositSuccess =
@@ -240,7 +241,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 //        return;
 //    }
 //
-//    // ¹İ³³ ±¸¿ªÀÇ ÆÀ¿¡ Á¡¼ö Áö±Ş
+//    // ë°˜ë‚© êµ¬ì—­ì˜ íŒ€ì— ì ìˆ˜ ì§€ê¸‰
 //    const EYKTeam DepositTeam =
 //        static_cast<EYKTeam>(DepositTeamID);
 //
@@ -249,7 +250,7 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 //        DepositedValue
 //    );
 //
-//    // GameState¿¡ Á¡¼ö ¹İ¿µ
+//    // GameStateì— ì ìˆ˜ ë°˜ì˜
 //    StealGameMode->PublishScores();
 //
 //    UE_LOG(
@@ -306,20 +307,20 @@ void AYKStealDepositPoint::OnItemBeginOverlap(
     );
 
 
-    // ¿î¹İ ÁßÀÎ ¾ÆÀÌÅÛÀº Á¡¼ö¿¡ ¹İ¿µÇÏÁö ¾ÊÀ½
+    // ìš´ë°˜ ì¤‘ì¸ ì•„ì´í…œì€ ì ìˆ˜ì— ë°˜ì˜í•˜ì§€ ì•ŠìŒ
     if (Item->ItemState != EYKItemState::Dropped &&
         Item->ItemState != EYKItemState::Deposited)
     {
         return;
     }
 
-    // ÀÌ¹Ì Á¡¼ö¿¡ ¹İ¿µµÈ ¾ÆÀÌÅÛÀÌ¸é Áßº¹ Ã³¸®ÇÏÁö ¾ÊÀ½
+    // ì´ë¯¸ ì ìˆ˜ì— ë°˜ì˜ëœ ì•„ì´í…œì´ë©´ ì¤‘ë³µ ì²˜ë¦¬í•˜ì§€ ì•ŠìŒ
     if (ScoredItems.Contains(Item))
     {
         return;
     }
 
-    // Ã³À½ ¿µ¿ª¿¡ µé¾î¿Â ¾ÆÀÌÅÛÀº Deposited »óÅÂ·Î º¯°æ
+    // ì²˜ìŒ ì˜ì—­ì— ë“¤ì–´ì˜¨ ì•„ì´í…œì€ Deposited ìƒíƒœë¡œ ë³€ê²½
     if (Item->ItemState == EYKItemState::Dropped)
     {
         if (!Item->DepositItem(DepositTeamID))
@@ -346,7 +347,7 @@ void AYKStealDepositPoint::OnItemBeginOverlap(
         return;
     }
 
-    // Á¡¼ö Ãß°¡
+    // ì ìˆ˜ ì¶”ê°€
     StealGameMode->AddTeamScore(DepositTeam, ItemValue);
 
     StealGameMode->PublishScores();
@@ -359,7 +360,7 @@ void AYKStealDepositPoint::OnItemBeginOverlap(
         ItemValue
     );
 
-    // Á¡¼ö ¹İ¿µ ¸ñ·Ï¿¡ µî·Ï
+    // ì ìˆ˜ ë°˜ì˜ ëª©ë¡ì— ë“±ë¡
     ScoredItems.Add(Item);
 
     UE_LOG(
@@ -390,8 +391,9 @@ void AYKStealDepositPoint::OnItemEndOverlap(
         return;
     }
 
-    // Á¡¼ö¿¡ ¹İ¿µµÇÁö ¾ÊÀº ¾ÆÀÌÅÛÀÌ¸é ¹«½Ã
-    if (!ScoredItems.Remove(Item))
+    //ë©”ì‹œë§Œ ë‚˜ê°„ ê²½ìš°ì—ëŠ” ì‹¤ì œ ì¤ê¸° êµ¬ì²´ê°€ ë°•ìŠ¤ ì•ˆì— ìˆëŠ”ì§€ í™•ì¸í•¨
+    if (!IsValid(DepositCollision.Get()) || !IsValid(Item->InteractionCollision.Get()) ||
+        DepositCollision->IsOverlappingComponent(Item->InteractionCollision.Get()))
     {
         return;
     }
@@ -404,12 +406,18 @@ void AYKStealDepositPoint::OnItemEndOverlap(
         return;
     }
 
+    // ì ìˆ˜ì— ë°˜ì˜ë˜ì§€ ì•Šì€ ì•„ì´í…œì´ë©´ ë¬´ì‹œ
+    //ì¶œê¸ˆ ì´ë ¥ì„ ë¨¼ì € ì§€ì›Œ ê°™ì€ ë¬¼ê±´ì˜ ë‹¤ë¥¸ EndOverlapì´ ì¤‘ë³µ ì°¨ê°í•˜ì§€ ì•Šê²Œ í•¨
+    int32 ItemValue = 0;
+    if (!ScoredItems.RemoveAndCopyValue(Item, ItemValue))
+    {
+        return;
+    }
+
     const EYKTeam DepositTeam =
         static_cast<EYKTeam>(DepositTeamID);
 
-    const int32 ItemValue = Item->GetCurrentItemValue();
-
-    // Á¡¼ö Â÷°¨
+    // ì ìˆ˜ ì°¨ê°
     StealGameMode->AddTeamScore(DepositTeam, -ItemValue);
 
     StealGameMode->PublishScores();

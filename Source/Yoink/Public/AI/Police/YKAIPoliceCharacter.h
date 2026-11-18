@@ -43,7 +43,8 @@ public:
 
 private:
 	void AdvanceItemPush();
-	void FinishItemPush();
+	//bStopMontage가 false면 밀기 모션은 끝까지 두고 이동만 다시 시작함
+	void FinishItemPush(bool bStopMontage = true);
 
 	UFUNCTION(NetMulticast, Reliable)
 	void MC_PlayItemPush(UAnimMontage* Montage, float Duration);
@@ -60,8 +61,8 @@ private:
 
 	//물건이 사라지거나 중간에 주워졌으면 다음 갱신에서 밀기를 멈춤
 	TWeakObjectPtr<AYKBaseItem> PushedItem;
-	FVector ItemPushStart = FVector::ZeroVector;
-	FVector ItemPushTarget = FVector::ZeroVector;
+	FVector ItemPushDirection = FVector::ZeroVector;
+	bool bItemPushImpulseApplied = false;
 	float ItemPushStartTime = 0.0f;
 	float ItemPushDuration = 0.0f;
 	FTimerHandle ItemPushTimer;

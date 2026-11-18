@@ -9,6 +9,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/YKMeleeHitBoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Components/DecalComponent.h"
@@ -138,6 +139,17 @@ void AYKAIPoliceCharacter::MC_PlayAttackHitSound_Implementation(FVector_NetQuant
 void AYKAIPoliceCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	//소켓에 붙은 소품이 다른 캐릭터를 막거나 NavMesh를 깎지 않게 함
+	TInlineComponentArray<UStaticMeshComponent*> PropMeshes;
+	GetComponents(PropMeshes);
+	for (UStaticMeshComponent* PropMesh : PropMeshes)
+	{
+		if (PropMesh->IsAttachedTo(GetMesh()))
+		{
+			PropMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			PropMesh->SetCanEverAffectNavigation(false);
+		}
+	}
 	OnRep_AttackAudioActive();
 
 	if (HasAuthority())
