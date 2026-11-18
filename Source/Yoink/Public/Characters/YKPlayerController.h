@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
@@ -12,6 +12,7 @@ struct FInputActionValue;
 class UUserWidget;
 class UYKStealHUDWidget;
 class UYKDayPhaseWidget;
+class UYKLobbyWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -149,8 +150,16 @@ private:
 	UPROPERTY()
 	TObjectPtr<UYKDayPhaseWidget> DayPhaseWidget;
 
-	// HUD 생성 함수
+	// 클라이언트 HUD 생성 함수
 	void CreateStealHUD();
+
+	// 로비 UI 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKLobbyWidget> LobbyWidgetClass;
+
+	// 생성된 로비 UI
+	UPROPERTY()
+	TObjectPtr<UYKLobbyWidget> LobbyWidget;
 
 public:
 		

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -366,6 +366,13 @@ private:
 
 	//박치기로 밀려난 뒤 기절을 거는 타이머임
 	FTimerHandle DashStunTimer;
+
+	//=========================================
+	// hud 관련 함수 희중
+	// 대시 공격을 가한 플레이어를 보관함
+	TWeakObjectPtr<AYKPlayerCharacter> DashStunInstigator;
+	//=========================================
+
 	void ApplyDashStun();
 
 	//이번 주먹에 이미 맞힌 대상임. 캡슐과 메시가 따로 겹쳐도 한 번만 맞힘
