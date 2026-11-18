@@ -77,4 +77,18 @@ protected:
 
     // 단계 전환 타이머
     FTimerHandle PhaseTimerHandle;
+
+    //경기 결과를 보여 줄 시간(초). 지나면 모두 로비로 돌아감
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Match")
+    float ResultDisplaySeconds = 10.0f;
+
+    //돌아갈 로비 맵 경로
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Match")
+    FString LobbyMapPath = TEXT("/Game/AYoink/Maps/L_Lobby");
+
+private:
+    //결과 화면 시간이 끝나면 부름. 모두 로비 맵으로 서버 트래블
+    void ReturnToLobby();
+
+    FTimerHandle ReturnToLobbyTimerHandle;
 };
