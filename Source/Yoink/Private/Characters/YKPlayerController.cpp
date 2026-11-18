@@ -7,6 +7,7 @@
 #include "Item/YKBaseItem.h"
 #include "InputCoreTypes.h"
 #include "Core/YKLobbyGameMode.h"
+#include "Core/YKLobbyGameState.h"
 #include "Core/YKPlayerState.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/YKPlayerCharacter.h"
@@ -919,4 +920,13 @@ void AYKPlayerController::ToggleReady()
 	if (YoinkPlayerState == nullptr) { return; }
 
 	CTS_ChangeReady(!YoinkPlayerState->IsReady());
+}
+
+void AYKPlayerController::CTS_SendChatMessage_Implementation(const FString& Message)
+{
+	//채팅은 로비에서만 (11/16 결정). 경기 맵에는 로비 GameState가 없어서 여기서 걸러짐
+	AYKLobbyGameState* LobbyGameState = GetWorld()->GetGameState<AYKLobbyGameState>();
+	if (LobbyGameState == nullptr) { return; }
+
+	LobbyGameState->BroadcastChatMessage(PlayerState, Message);
 }

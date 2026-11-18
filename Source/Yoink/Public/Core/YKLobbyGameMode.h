@@ -20,15 +20,25 @@ public:
 
 private:
 	virtual void BeginPlay() override;
+	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
+
+	//경기 끝나고 Seamless Travel로 돌아온 사람. PostLogin 대신 엔진이 부름
+	virtual void HandleSeamlessTravelPlayer(AController*& TravelingController) override;
+
+	//방장이 없으면 이 사람을 방장으로
+	void AssignLeaderIfMissing(APlayerController* NewPlayer);
 
 	//팀 0과 팀 1 중 사람이 적은 팀(들어온 순서대로) 같으면 팀 0
 	EYKTeam GetLeastPopulatedTeam() const;
 
 	//방 목록(스팀 세션) 서브시스템. 없으면 nullptr
 	UYKSessionSubsystem* GetSessionSubsystem() const;
+
+	//서브시스템의 방 이름/코드/비공개 여부를 로비 GameState에 넣어 클라에 보이게 함
+	void ShareRoomInfo();
 
 	//게임 맵으로 넘어가는 데 필요한 인원
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lobby", meta = (AllowPrivateAccess = "true"))
