@@ -152,14 +152,41 @@ bool UYKCharacterMovementComponent::TryClimbLedge(const FHitResult& Wall, const 
 	const FQuat Facing = UpdatedComponent->GetComponentQuat();
 	MoveUpdatedComponent(FVector::UpVector * (Destination.Z - Start.Z), Facing, true, &Hit);
 	const bool bBlockedAbove = Hit.bBlockingHit;
-	if (!Hit.bBlockingHit)
-	{
-		MoveUpdatedComponent(Destination - UpdatedComponent->GetComponentLocation(), Facing, true, &Hit);
-	}
 	FFindFloorResult Floor;
 	if (!Hit.bBlockingHit)
 	{
-		FindFloor(UpdatedComponent->GetComponentLocation(), Floor, false);
+		const FVector RaisedStart = UpdatedComponent->GetComponentLocation();
+		const FVector ShortLanding = FMath::Lerp(RaisedStart, Destination, 0.6);
+		bool bUseShortLanding = false;
+		{
+			//전체 전진 거리의 60%에서 같은 턱이 캡슐을 받치는지 먼저 확인한다.
+			FScopedMovementUpdate ShortProbe(UpdatedComponent, EScopedUpdate::DeferredUpdates);
+			MoveUpdatedComponent(ShortLanding - RaisedStart, Facing, true, &Hit);
+			if (!Hit.bBlockingHit)
+			{
+				FindFloor(UpdatedComponent->GetComponentLocation(), Floor, false);
+				UPrimitiveComponent* Support = Floor.HitResult.GetComponent();
+				bUseShortLanding = Floor.IsWalkableFloor() && Floor.GetDistanceToFloor() <= MAX_FLOOR_DIST + SeamTolerance
+					&& (Support == Landing.GetComponent() || Support == Top.GetComponent());
+			}
+			if (!bUseShortLanding)
+			{
+				ShortProbe.RevertMove();
+			}
+		}
+		if (bUseShortLanding)
+		{
+			Destination = ShortLanding;
+		}
+		else
+		{
+			//짧게 딛기 어려운 창틀에서는 기존 착지점까지 검사한다.
+			MoveUpdatedComponent(Destination - RaisedStart, Facing, true, &Hit);
+			if (!Hit.bBlockingHit)
+			{
+				FindFloor(UpdatedComponent->GetComponentLocation(), Floor, false);
+			}
+		}
 	}
 	//목표 지점은 잡은 턱의 윗면에서 찾되, 경계에서는 인접한 고정 바닥이 캡슐을 받칠 수 있다.
 	UPrimitiveComponent* LandingFloor = Floor.HitResult.GetComponent();
@@ -209,18 +236,48 @@ void UYKCharacterMovementComponent::AdvanceLedgeClimb(float DeltaTime)
 		return;
 	}
 	const float Duration = FMath::Max(0.1f, LedgeClimbDuration);
+	const float PreviousTime = ClimbElapsed / Duration;
 	ClimbElapsed = FMath::Min(ClimbElapsed + DeltaTime, Duration);
 	const float Time = ClimbElapsed / Duration;
-	const FVector Corner(ClimbStart.X, ClimbStart.Y, ClimbEnd.Z);
-	const FVector Lift = FMath::Lerp(ClimbStart, Corner, FMath::SmoothStep(0.0f, 0.60f, Time));
-	const FVector Forward = (ClimbEnd - Corner) * FMath::SmoothStep(0.60f, 1.0f, Time);
+	const float LiftEnd = FMath::Clamp(LedgeClimbLiftEnd, 0.1f, 0.85f);
+	const float LiftStart = FMath::Clamp(LedgeClimbLiftStart, 0.0f, LiftEnd - 0.05f);
+	const float LiftAlpha = FMath::SmoothStep(LiftStart, LiftEnd, Time);
+	const double TargetZ = FMath::Lerp(ClimbStart.Z, ClimbEnd.Z, static_cast<double>(LiftAlpha));
+
+	//팔로 몸을 당긴 뒤 상승 구간의 후반부터 전진을 겹친다.
+	const float ForwardStart = FMath::Lerp(LiftStart, LiftEnd, 0.55f);
+	const float ForwardAlpha = FMath::SmoothStep(ForwardStart, 1.0f, Time);
 	const FVector Before = UpdatedComponent->GetComponentLocation();
+	const FQuat Rotation = UpdatedComponent->GetComponentQuat();
 	FHitResult Hit;
-	//한 프레임이 두 구간에 걸쳐도 수직 이동을 먼저 끝내 모서리를 대각선으로 관통하지 않음
-	MoveUpdatedComponent(FVector::UpVector * (Lift.Z - Before.Z), UpdatedComponent->GetComponentQuat(), true, &Hit);
-	if (!Hit.bBlockingHit)
+	MoveUpdatedComponent(FVector::UpVector * (TargetZ - Before.Z), Rotation, true, &Hit);
+	if (!Hit.bBlockingHit && ForwardAlpha > 0.0f)
 	{
-		MoveUpdatedComponent(Lift + Forward - UpdatedComponent->GetComponentLocation(), UpdatedComponent->GetComponentQuat(), true, &Hit);
+		//창틀 때문에 늦어진 거리는 남은 시간에 나누어 이동한다.
+		const float PreviousAlpha = FMath::SmoothStep(ForwardStart, 1.0f, PreviousTime);
+		const float Step = ForwardAlpha >= 1.0f ? 1.0f : (ForwardAlpha - PreviousAlpha) / (1.0f - PreviousAlpha);
+		FVector Remaining = ClimbEnd - UpdatedComponent->GetComponentLocation();
+		Remaining.Z = 0.0;
+
+		FScopedMovementUpdate ForwardMove(UpdatedComponent, EScopedUpdate::DeferredUpdates);
+		MoveUpdatedComponent(Remaining * Step, Rotation, true, &Hit);
+		if (Time < LiftEnd && !Hit.bStartPenetrating)
+		{
+			//창틀에 닿으면 이번 프레임에 갈 수 있는 거리만 전진한다.
+			//그 위치에서 남은 상승이 막히면 전진만 취소하고 바깥쪽에서 계속 올라간다.
+			const double LiftRemaining = ClimbEnd.Z - UpdatedComponent->GetComponentLocation().Z;
+			FHitResult ClearanceHit;
+			{
+				FScopedMovementUpdate ClearanceProbe(UpdatedComponent, EScopedUpdate::DeferredUpdates);
+				MoveUpdatedComponent(FVector::UpVector * LiftRemaining, Rotation, true, &ClearanceHit);
+				ClearanceProbe.RevertMove();
+			}
+			if (ClearanceHit.bBlockingHit)
+			{
+				ForwardMove.RevertMove();
+			}
+			Hit = FHitResult();
+		}
 	}
 	if (Hit.bBlockingHit)
 	{
@@ -386,8 +443,20 @@ void UYKCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 		}
 	}
 	//매달린 동안 몸은 잡은 벽을 바라보고 카메라는 자유롭게 회전함
-	if (!IsLedgeHanging() && !IsLedgeClimbing())
+	if (IsLedgeHanging() || IsLedgeClimbing())
 	{
-		Super::PhysicsRotation(DeltaTime);
+		return;
 	}
+	//벽에 붙어 미끄러지는 동안 몸은 벽을 바라봄. 이동 방향으로 돌면 벽 애니메이션 손이 허공을 짚음
+	if (IsWallSliding() && !WallRight.IsNearlyZero())
+	{
+		//WallRight는 벽 법선과 위쪽의 외적이라, 다시 위쪽과 외적하면 벽 쪽 방향이 나옴
+		const FRotator Current = UpdatedComponent->GetComponentRotation();
+		const FRotator FaceWall(0.0f, FVector::CrossProduct(WallRight, FVector::UpVector).Rotation().Yaw, 0.0f);
+		//평소 몸 돌리는 속도(RotationRate)를 그대로 써서 갑자기 휙 돌지 않게 함. 음수면 즉시 돌림
+		const FRotator Next = RotationRate.Yaw < 0.0f ? FaceWall : FMath::RInterpConstantTo(Current, FaceWall, DeltaTime, RotationRate.Yaw);
+		MoveUpdatedComponent(FVector::ZeroVector, Next, false);
+		return;
+	}
+	Super::PhysicsRotation(DeltaTime);
 }
