@@ -129,7 +129,7 @@ AActor* AYKAIPoliceController::FindNearestDetectedPlayer() const
 	{
 		const APlayerController* PlayerController = Iterator->Get();
 		AYKPlayerCharacter* PlayerCharacter = PlayerController ? Cast<AYKPlayerCharacter>(PlayerController->GetPawn()) : nullptr;
-		if (!CanTarget(PlayerCharacter) || IsTargetedByOtherPolice(PlayerCharacter))
+		if (!CanTarget(PlayerCharacter) || IsTargetedByCloserPolice(PlayerCharacter))
 		{
 			continue;
 		}
@@ -146,12 +146,22 @@ AActor* AYKAIPoliceController::FindNearestDetectedPlayer() const
 	return NearestPlayer;
 }
 
-bool AYKAIPoliceController::IsTargetedByOtherPolice(const AActor* Actor) const
+bool AYKAIPoliceController::IsTargetedByCloserPolice(const AActor* Actor) const
 {
+	const APawn* ControlledPawn = GetPawn();
+	if (!Actor || !ControlledPawn)
+	{
+		return false;
+	}
+
+	const float DistanceSquared = FVector::DistSquared(ControlledPawn->GetActorLocation(), Actor->GetActorLocation());
 	for (TActorIterator<AYKAIPoliceController> Iterator(GetWorld()); Iterator; ++Iterator)
 	{
 		const UBlackboardComponent* OtherBlackboard = *Iterator != this ? Iterator->GetBlackboardComponent() : nullptr;
-		if (OtherBlackboard && OtherBlackboard->GetValueAsObject(TEXT("TargetActor")) == Actor)
+		const APawn* OtherPawn = Iterator->GetPawn();
+		//상태이상 중인 경찰은 쫓지 못해서 빼고 셈. 행동 트리가 멈춰 대상 값만 남아 있음
+		if (OtherBlackboard && CanTarget(OtherPawn) && OtherBlackboard->GetValueAsObject(TEXT("TargetActor")) == Actor
+			&& FVector::DistSquared(OtherPawn->GetActorLocation(), Actor->GetActorLocation()) < DistanceSquared)
 		{
 			return true;
 		}

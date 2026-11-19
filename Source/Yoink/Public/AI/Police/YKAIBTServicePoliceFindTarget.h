@@ -27,6 +27,7 @@ protected:
 
 private:
 	//이 거리 밖이면서 시야 밖이어야 숨은 시간이 쌓임. DetectionRadius보다 길어야 함. 단위는 cm임
+	//쫓던 대상이 이 거리 밖이면 감지 거리 안으로 들어온 다른 플레이어로 대상을 바꿈
 	UPROPERTY(EditAnywhere, Category = "Police|Target", meta = (ClampMin = "0.0"))
 	float ReleaseDistance = 600.0f;
 
