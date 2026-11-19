@@ -1080,7 +1080,7 @@ void AYKPlayerCharacter::StartPunch()
 	{
 		//켜는 순간 이미 주먹 안에 있는 대상도 바로 확인함
 		PunchHitCollision->BeginHitTrace();
-		GetWorldTimerManager().SetTimer(PunchHitWindowTimer, EndWindow, WindowSeconds, false);
+		GetWorldTimerManager().SetTimer(PunchHitEndTimer, EndWindow, WindowSeconds, false);
 		//팔을 뻗는 순간 한 발 내디뎌 리치를 보완함
 		StartAttackLunge(AttackLungeSpeed);
 	});
@@ -1269,6 +1269,7 @@ void AYKPlayerCharacter::OnPunchMontageEnded(UAnimMontage* Montage, bool bInterr
 void AYKPlayerCharacter::EndPunch()
 {
 	GetWorldTimerManager().ClearTimer(PunchHitWindowTimer);
+	GetWorldTimerManager().ClearTimer(PunchHitEndTimer);
 	if (PunchHitCollision)
 	{
 		PunchHitCollision->EndHitTrace();

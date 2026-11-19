@@ -345,6 +345,9 @@ private:
 
 	FTimerHandle PunchHitWindowTimer;
 
+	//판정 끝 예약용. 판정 시작 타이머가 실행되는 도중 같은 핸들로 다시 걸면 엔진이 실행 중인 람다를 지워 서버가 죽어서 따로 둠
+	FTimerHandle PunchHitEndTimer;
+
 	//주먹 판정 박스의 반 크기. 보이는 주먹보다 크게 잡아 리치를 보완함. 단위는 cm
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "1.0"))
 	float PunchHitBoxExtent = 30.0f;
