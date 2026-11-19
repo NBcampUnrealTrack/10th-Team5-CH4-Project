@@ -253,11 +253,11 @@ private:
 
 	//시험용 값임. 손전등이 닿는 거리도 이 값을 씀. 단위는 cm임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Sight", meta = (ClampMin = "0.0"))
-	float NightSightRadius = 800.0f;
+	float NightSightRadius = 2000.0f;
 
 	//시험용 값임. 손전등 각도도 이 값을 씀. 단위는 도임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Sight", meta = (ClampMin = "0.0", ClampMax = "80.0"))
-	float NightSightAngle = 35.0f;
+	float NightSightAngle = 75.0f;
 
 	//페이즈가 없는 시험 맵에서 밤을 확인할 때 켬
 	UPROPERTY(EditAnywhere, Category = "Police|Sight")
