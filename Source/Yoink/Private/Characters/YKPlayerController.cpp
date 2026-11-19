@@ -141,27 +141,7 @@ void AYKPlayerController::BeginPlay()
 
 	//HUD희중 + 페이즈입력잠금 희중
 	// 경기용 GameState가 존재하는 경우에만 HUD 생성
-	if (GetWorld()->GetGameState<AYKStealGameState>())
-	{
-		//HUD생성
-		CreateStealHUD();
-
-		// GameState 입력 잠금 이벤트 연결
-		BindStealGameState();
-
-		// 연결 실패 이벤트 연결
-		if (UGameInstance* GameInstance = GetGameInstance())
-		{
-			if (UYKSessionSubsystem* SessionSubsystem =
-				GameInstance->GetSubsystem<UYKSessionSubsystem>())
-			{
-				SessionSubsystem->OnJoinRoomFailed.AddUniqueDynamic(
-					this,
-					&AYKPlayerController::HandleConnectionFailure
-				);
-			}
-		}
-	}
+	InitializeStealUI();
 
 
 	//lobby일때는 마우스포인터가 보이게
@@ -796,6 +776,73 @@ void AYKPlayerController::Attack()
 }
 
 //HUD 희중
+
+// 경기 UI 초기화
+void AYKPlayerController::InitializeStealUI()
+{
+	// 로컬 컨트롤러만 UI를 생성함
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	// 경기용 GameState가 아직 준비되지 않았다면 종료
+	// GameState의 BeginPlay 또는 PostSeamlessTravel에서 다시 시도함
+	AYKStealGameState* StealGameState =
+		GetWorld()->GetGameState<AYKStealGameState>();
+
+	if (!IsValid(StealGameState))
+	{
+		return;
+	}
+
+	// HUD 생성
+	CreateStealHUD();
+
+	// GameState 이벤트 연결
+	BindStealGameState();
+
+	// 연결 실패 이벤트 연결
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UYKSessionSubsystem* SessionSubsystem =
+			GameInstance->GetSubsystem<UYKSessionSubsystem>())
+		{
+			SessionSubsystem->OnJoinRoomFailed.AddUniqueDynamic(
+				this,
+				&AYKPlayerController::HandleConnectionFailure
+			);
+		}
+	}
+
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("[StealUI] InitializeStealUI completed. Controller: %s"),
+		*GetName()
+	);
+}
+
+// Seamless Travel 이후 경기 UI 초기화
+void AYKPlayerController::PostSeamlessTravel()
+{
+	Super::PostSeamlessTravel();
+
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	InitializeStealUI();
+
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("[StealUI] PostSeamlessTravel called. Controller: %s"),
+		*GetName()
+	);
+}
+
 // 경기용 GameState가 존재하는 경우에만 HUD 생성
 void AYKPlayerController::CreateStealHUD()
 {

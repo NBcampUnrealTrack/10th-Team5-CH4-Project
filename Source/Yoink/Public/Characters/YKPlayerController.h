@@ -236,8 +236,14 @@ private:
 	UFUNCTION()
 	void HandleConnectionFailureMainMenu();
 
+	// Seamless Travel 완료 후 경기 UI 초기화 시도
+	virtual void PostSeamlessTravel() override;
+
 public:
-		
+
+	// 경기 UI 초기화. GameState와 Controller 중 나중에 준비된 쪽에서 호출함
+	void InitializeStealUI();
+
 	// 낮 페이즈 작전 선택 요청
 	UFUNCTION(Server, Reliable, BlueprintCallable)
 	void CTS_SelectStrategy(EYKStrategy NewStrategy);
