@@ -32,6 +32,10 @@
 #include "UI/YKLobbyWidget.h"
 #include "UI/Steal/YKResultWidget.h"
 #include "Core/Steal/YKStealGameMode.h"
+#include "UI/InGame/YKPauseMenuWidget.h"
+#include "Core/YKSessionSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "UI/InGame/YKConnectionFailureWidget.h"
 
 namespace
 {
@@ -144,7 +148,22 @@ void AYKPlayerController::BeginPlay()
 
 		// GameState 입력 잠금 이벤트 연결
 		BindStealGameState();
+
+		// 연결 실패 이벤트 연결
+		if (UGameInstance* GameInstance = GetGameInstance())
+		{
+			if (UYKSessionSubsystem* SessionSubsystem =
+				GameInstance->GetSubsystem<UYKSessionSubsystem>())
+			{
+				SessionSubsystem->OnJoinRoomFailed.AddUniqueDynamic(
+					this,
+					&AYKPlayerController::HandleConnectionFailure
+				);
+			}
+		}
 	}
+
+
 	//lobby일때는 마우스포인터가 보이게
 	// 로비 맵인지 확인
 	const FString CurrentMapName = GetWorld()->GetMapName();
@@ -241,6 +260,20 @@ void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 
 	CloseTrapWheel();
+
+	// 연결 실패 이벤트 구독 해제
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UYKSessionSubsystem* SessionSubsystem =
+			GameInstance->GetSubsystem<UYKSessionSubsystem>())
+		{
+			SessionSubsystem->OnJoinRoomFailed.RemoveDynamic(
+				this,
+				&AYKPlayerController::HandleConnectionFailure
+			);
+		}
+	}
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -267,6 +300,104 @@ void AYKPlayerController::CTS_DebugRagdoll_Implementation()
 #endif
 }
 
+// 연결 실패 UI 표시
+void AYKPlayerController::HandleConnectionFailure(const FString& Reason)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	// 이미 표시 중이면 중복 생성하지 않음
+	if (IsValid(ConnectionFailureWidget))
+	{
+		return;
+	}
+
+	if (!ConnectionFailureWidgetClass)
+	{
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("[ConnectionFailure] WidgetClass is missing.")
+		);
+		return;
+	}
+
+	// 연결 실패 UI 생성
+	ConnectionFailureWidget = CreateWidget<UYKConnectionFailureWidget>(
+		this,
+		ConnectionFailureWidgetClass
+	);
+
+	if (!IsValid(ConnectionFailureWidget))
+	{
+		return;
+	}
+
+	// 오류 메시지 설정
+	ConnectionFailureWidget->SetErrorMessage(Reason);
+
+	// 메인 메뉴 버튼 이벤트 연결
+	ConnectionFailureWidget->OnMainMenuRequested.AddUniqueDynamic(
+		this,
+		&AYKPlayerController::HandleConnectionFailureMainMenu
+	);
+
+	// UI 표시
+	ConnectionFailureWidget->AddToViewport(200);
+
+	// 게임 조작 제한
+	SetIgnoreMoveInput(true);
+	SetIgnoreLookInput(true);
+
+	// 마우스 커서 표시
+	bShowMouseCursor = true;
+
+	// UI 전용 입력 모드
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(
+		ConnectionFailureWidget->TakeWidget()
+	);
+	InputMode.SetLockMouseToViewportBehavior(
+		EMouseLockMode::DoNotLock
+	);
+
+	SetInputMode(InputMode);
+
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[ConnectionFailure] UI displayed: %s"),
+		*Reason
+	);
+}
+
+// 연결 실패 UI에서 메인 메뉴 버튼 클릭
+void AYKPlayerController::HandleConnectionFailureMainMenu()
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	// 중복 입력 방지
+	if (IsValid(ConnectionFailureWidget))
+	{
+		ConnectionFailureWidget->SetIsEnabled(false);
+	}
+
+	// 기존 세션 서브시스템의 방 나가기 기능 사용
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UYKSessionSubsystem* SessionSubsystem =
+			GameInstance->GetSubsystem<UYKSessionSubsystem>())
+		{
+			SessionSubsystem->LeaveRoom();
+		}
+	}
+}
+
 void AYKPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
@@ -281,7 +412,13 @@ void AYKPlayerController::SetupInputComponent()
 	//누리 서버: 로비 준비 임시 키 (현재 R). IMC_Player에서 안 쓰는 키이고, 대기실 UI 버튼이 생기면 같은 함수를 부름
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AYKPlayerController::ToggleReady);
 	//ESC는 원판이 열려 있을 때만 닫음. 입력을 소비하지 않아 다른 ESC 동작은 그대로 받음
-	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AYKPlayerController::CloseTrapWheel).bConsumeInput = false;
+	// ESC 입력 희중수정
+	InputComponent->BindKey(
+		EKeys::Escape,
+		IE_Pressed,
+		this,
+		&AYKPlayerController::HandleEscapePressed
+	).bConsumeInput = true;
 
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
 	if (!EnhancedInput)
@@ -757,6 +894,148 @@ void AYKPlayerController::CreateStealHUD()
 		}
 	}
 }
+
+void AYKPlayerController::HandleEscapePressed()
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	// 트랩 휠이 열려 있다면 먼저 닫음
+	if (TrapWheel)
+	{
+		CloseTrapWheel();
+		return;
+	}
+
+	// 메뉴가 열려 있다면 닫음
+	if (bPauseMenuOpen)
+	{
+		ClosePauseMenu();
+		return;
+	}
+
+	// 경기 종료 후에는 결과 화면을 유지
+	if (AYKStealGameState* StealGameState =
+		GetWorld()->GetGameState<AYKStealGameState>())
+	{
+		if (StealGameState->GetCurrentPhase() == EYKPhase::Finished)
+		{
+			return;
+		}
+
+		OpenPauseMenu();
+	}
+}
+
+//메뉴열기
+void AYKPlayerController::OpenPauseMenu()
+{
+	if (!IsLocalController() || bPauseMenuOpen)
+	{
+		return;
+	}
+
+	if (!PauseMenuWidgetClass)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("PauseMenuWidgetClass is missing."));
+		return;
+	}
+
+	// 메뉴 생성
+	if (!IsValid(PauseMenuWidget))
+	{
+		PauseMenuWidget = CreateWidget<UYKPauseMenuWidget>(
+			this,
+			PauseMenuWidgetClass
+		);
+
+		if (!IsValid(PauseMenuWidget))
+		{
+			return;
+		}
+
+		// 버튼 이벤트 연결
+		PauseMenuWidget->OnResumeRequested.AddUniqueDynamic(
+			this,
+			&AYKPlayerController::HandlePauseMenuResume
+		);
+
+		PauseMenuWidget->OnLeaveToTitleRequested.AddUniqueDynamic(
+			this,
+			&AYKPlayerController::HandlePauseMenuLeave
+		);
+
+		PauseMenuWidget->AddToViewport(150);
+	}
+
+	bPauseMenuOpen = true;
+
+	// 진행 중인 행동 정리
+	CloseTrapWheel();
+
+	StopSprint();
+	StopJump();
+
+	GetWorldTimerManager().ClearTimer(InteractHoldTimer);
+	GetWorldTimerManager().ClearTimer(InteractRetryTimer);
+
+	InteractPressTime = -1.0;
+	LastInteractCandidate.Reset();
+
+	if (AYKPlayerCharacter* PlayerCharacter = GetPawn<AYKPlayerCharacter>())
+	{
+		PlayerCharacter->CTS_InteractReleased();
+	}
+
+	// 게임 조작 제한
+	SetIgnoreMoveInput(true);
+	SetIgnoreLookInput(true);
+
+	// 마우스 표시
+	bShowMouseCursor = true;
+
+	// UI 전용 입력
+	FInputModeUIOnly InputMode;
+
+	InputMode.SetWidgetToFocus(
+		PauseMenuWidget->TakeWidget()
+	);
+
+	InputMode.SetLockMouseToViewportBehavior(
+		EMouseLockMode::DoNotLock
+	);
+
+	SetInputMode(InputMode);
+
+	PauseMenuWidget->SetVisibility(
+		ESlateVisibility::Visible
+	);
+}
+
+//메뉴닫기
+void AYKPlayerController::ClosePauseMenu()
+{
+	if (!bPauseMenuOpen)
+	{
+		return;
+	}
+
+	bPauseMenuOpen = false;
+
+	if (IsValid(PauseMenuWidget))
+	{
+		PauseMenuWidget->SetVisibility(
+			ESlateVisibility::Collapsed
+		);
+	}
+
+	// 현재 페이즈에 맞는 입력 상태 복구
+	ApplyGameplayInputLock(IsGameplayInputLocked());
+}
+
 void AYKPlayerController::YKApplyStatus(const FString& StatusName)
 {
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
@@ -825,6 +1104,37 @@ void AYKPlayerController::CTS_DebugApplyStatus_Implementation(EYKStatusEffect St
 #endif
 }
 
+//계속하기버튼
+void AYKPlayerController::HandlePauseMenuResume()
+{
+	ClosePauseMenu();
+}
+
+//게임 나가기
+void AYKPlayerController::HandlePauseMenuLeave()
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	// 메뉴 중복 입력 방지
+	if (IsValid(PauseMenuWidget))
+	{
+		PauseMenuWidget->SetIsEnabled(false);
+	}
+
+	// 기존 세션 서브시스템의 나가기 기능 사용
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UYKSessionSubsystem* SessionSubsystem =
+			GameInstance->GetSubsystem<UYKSessionSubsystem>())
+		{
+			SessionSubsystem->LeaveRoom();
+		}
+	}
+}
+
 //페이즈입력잠금 희중
 void AYKPlayerController::BindStealGameState()
 {
@@ -888,6 +1198,8 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 {
 	if (!IsLocalController())
 	{
+		SetIgnoreMoveInput(true);
+		SetIgnoreLookInput(true);
 		return;
 	}
 
@@ -1146,6 +1458,8 @@ void AYKPlayerController::CTS_ReturnToLobby_Implementation()
 	// 서버에서 전체 플레이어를 로비로 이동
 	StealGameMode->RequestReturnToLobby();
 }
+
+
 //누리 서버
 void AYKPlayerController::CTS_StartMatch_Implementation()
 {
