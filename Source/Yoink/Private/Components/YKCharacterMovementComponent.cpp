@@ -5,16 +5,24 @@
 #include "Components/YKStaminaComponent.h"
 #include "Core/YKDataTables.h"
 #include "GameFramework/Character.h"
+#include "HAL/IConsoleManager.h"
 #include "Item/YKBaseItem.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "UObject/CoreNet.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogYKLedgeGrab, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogYKWallSlide, Warning, All);
 
 namespace
 {
 	constexpr double LedgeInputDeadZone = 0.1;
+
+	//기준은 캐릭터 발밑 속도 게이지의 꼭대기(빈손 달리기 최고 속도)에 대한 비율
+	TAutoConsoleVariable<float> CVarWallEnterRatio(TEXT("yk.WallSlide.EnterRatio"), 0.5f,
+		TEXT("Speed gauge ratio of wall lateral speed to switch to a one-hand pose."));
+	TAutoConsoleVariable<float> CVarWallReturnRatio(TEXT("yk.WallSlide.ReturnRatio"), 0.4f,
+		TEXT("Speed gauge ratio of wall lateral speed to return to two hands (clamped below EnterRatio)."));
 }
 
 //달리기·벽점프·손 놓기 입력과 등반 상태를 이동 기록에 보존함
@@ -201,6 +209,9 @@ void UYKCharacterMovementComponent::ApplyCharacterStats(const FYKCharacterStatsR
 	WallJumpUpSpeedMultiplier = Stats.WallJumpUpSpeedMultiplier;
 	LedgeShimmySpeed = Stats.LedgeShimmySpeed;
 	LedgeClimbDuration = Stats.LedgeClimbDuration;
+	LedgeHangTopOffset = Stats.LedgeHangTopOffset;
+	LedgeClimbLiftStart = Stats.LedgeClimbLiftStart;
+	LedgeClimbLiftEnd = Stats.LedgeClimbLiftEnd;
 	DashSpeed = Stats.DashSpeed;
 	DashDuration = Stats.DashDuration;
 	DashStaminaCostRatio = Stats.DashStaminaCostRatio;
@@ -504,6 +515,50 @@ void UYKCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float Del
 	UpdateSprintState();
 }
 
+void UYKCharacterMovementComponent::UpdateCharacterStateAfterMovement(float DeltaSeconds)
+{
+	Super::UpdateCharacterStateAfterMovement(DeltaSeconds);
+	if (!CharacterOwner || CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy)
+	{
+		return;
+	}
+
+	const bool bSliding = IsWallSliding();
+	const double SideSpeed = FVector::DotProduct(Velocity, WallRight);
+	//발밑 속도 게이지와 같은 꼭대기 속도. 게이지가 EnterRatio만큼 차면 한 손, ReturnRatio 아래로 내려가면 두 손
+	const double GaugeTopSpeed = FMath::Max(MaxWalkSpeed * SprintSpeedMultiplier, 1.0f);
+	const double EnterSpeed = FMath::Max(1.0, GaugeTopSpeed * CVarWallEnterRatio.GetValueOnGameThread());
+	const double ReturnSpeed = FMath::Clamp<double>(GaugeTopSpeed * CVarWallReturnRatio.GetValueOnGameThread(), 0.0, EnterSpeed - 1.0);
+	const int8 PreviousSide = WallSlideSide;
+	//진입과 해제 속도를 분리한다. 반대로 움직이면 기존 팔을 유지하지 않는다.
+	if (!bSliding)
+	{
+		WallSlideSide = 0;
+	}
+	else if (FMath::Abs(SideSpeed) >= EnterSpeed)
+	{
+		WallSlideSide = SideSpeed > 0.0 ? 1 : -1;
+	}
+	else if (SideSpeed * WallSlideSide <= ReturnSpeed)
+	{
+		WallSlideSide = 0;
+	}
+	//속도로 섞지 않고 한 손/두 손을 정함. 자세가 바뀌는 속도는 애님 인스턴스의 EnterTime·ReturnTime이 맡음
+	WallSlidePosePercent = static_cast<int8>(WallSlideSide * 100);
+	if (PreviousSide != WallSlideSide)
+	{
+		UE_LOG(LogYKWallSlide, Log, TEXT("%s Role=%d Contact=%d Sliding=%d SideSpeed=%.1f Pose=%d"),
+			*GetNameSafe(CharacterOwner), static_cast<int32>(CharacterOwner->GetLocalRole()), bTouchingInputWall, bSliding, SideSpeed, WallSlideSide);
+	}
+	if (CharacterOwner->HasAuthority())
+	{
+		if (AYKPlayerCharacter* Player = Cast<AYKPlayerCharacter>(CharacterOwner))
+		{
+			Player->SetReplicatedWallSliding(bSliding, WallSlidePosePercent);
+		}
+	}
+}
+
 void UYKCharacterMovementComponent::UpdateWallAndLedgeMovement()
 {
 	FLedgeMove Move{};
@@ -533,7 +588,18 @@ void UYKCharacterMovementComponent::UpdateWallContact(FLedgeMove& Move)
 	Move.Input = Acceleration.GetSafeNormal2D();
 	Move.ProbeDirection = Move.bWasHanging ? UpdatedComponent->GetForwardVector().GetSafeNormal2D() : Move.Input;
 	bNearInputWall = FindInputWall(Move.ProbeDirection, Move.WallHit);
+	const bool bPreviousContact = bTouchingInputWall;
 	bTouchingInputWall = bNearInputWall && Move.WallHit.Distance <= WallContactDistance;
+	//벽을 정면으로 볼 때의 오른쪽 축. 낙하 속도와 캐릭터 회전에 영향받지 않는다.
+	WallRight = bTouchingInputWall
+		? FVector::CrossProduct(Move.WallHit.ImpactNormal.GetSafeNormal2D(), FVector::UpVector)
+		: FVector::ZeroVector;
+	if (bPreviousContact != bTouchingInputWall)
+	{
+		UE_LOG(LogYKWallSlide, Log, TEXT("%s Role=%d Contact=%d NearWall=%d HasProbeDirection=%d HitDistance=%.1f Falling=%d Vz=%.1f"),
+			*GetNameSafe(CharacterOwner), static_cast<int32>(CharacterOwner->GetLocalRole()), bTouchingInputWall, bNearInputWall,
+			!Move.ProbeDirection.IsNearlyZero(), bNearInputWall ? Move.WallHit.Distance : -1.0f, IsFalling(), Velocity.Z);
+	}
 }
 
 void UYKCharacterMovementComponent::UpdateHanging(FLedgeMove& Move)
@@ -587,7 +653,12 @@ void UYKCharacterMovementComponent::TryWallJumpOrGrab(FLedgeMove& Move)
 	}
 	else if (!bWantsLedgeRelease && bTouchingInputWall && Velocity.Z <= MaxGrabRiseSpeed && FindLedgeTop(Move.WallHit, Move.Top))
 	{
-		MoveUpdatedComponent(FVector::ZeroVector, (-Move.WallHit.ImpactNormal.GetSafeNormal2D()).Rotation(), false);
+		const FRotator HangRotation = (-Move.WallHit.ImpactNormal.GetSafeNormal2D()).Rotation();
+		MoveUpdatedComponent(FVector::ZeroVector, HangRotation, false);
+		//잡는 높이를 매번 같게 맞춰 손이 턱에 닿게 함. 막히면 막힌 곳까지만 움직임
+		const float SnapZ = Move.Top.ImpactPoint.Z - LedgeHangTopOffset - UpdatedComponent->GetComponentLocation().Z;
+		FHitResult SnapHit;
+		MoveUpdatedComponent(FVector::UpVector * SnapZ, HangRotation, true, &SnapHit);
 		Velocity = FVector::ZeroVector;
 		SetMovementMode(MOVE_Custom, LedgeHangMode);
 		Move.GrabReason = TEXT("Hang");

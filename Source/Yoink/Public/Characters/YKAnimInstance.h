@@ -43,4 +43,31 @@ private:
 	//점프와 낙하 상태 연결에 사용함
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Locomotion", meta = (AllowPrivateAccess = "true"))
 	bool bIsInAir = false;
+
+	//벽에 붙어 미끄러져 내려가는 중. 매달리기 대기 자세를 같이 씀
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Wall", meta = (AllowPrivateAccess = "true"))
+	bool bIsWallSliding = false;
+
+	//턱에 매달려 있음(모서리 도는 중 포함)
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Wall", meta = (AllowPrivateAccess = "true"))
+	bool bIsLedgeHanging = false;
+
+	//매달린 채 위로 올라가는 중
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Wall", meta = (AllowPrivateAccess = "true"))
+	bool bIsLedgeClimbing = false;
+
+	//매달리기는 캐릭터 기준 옆 속도 비율. 벽 미끄러짐은 부호로 좌우를 고르고 절댓값(0~1)으로 한 손 자세를 섞는다.
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Wall", meta = (AllowPrivateAccess = "true"))
+	float ShimmyDirection = 0.0f;
+
+	//매달리기·올라가기를 좌우 어느 버전으로 재생할지. 벽에 붙을 때마다 무작위로 정함(화면마다 다를 수 있는 겉모습 값)
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Wall", meta = (AllowPrivateAccess = "true"))
+	bool bWallMirror = false;
+
+	//옆 이동 속도가 이 값이면 ShimmyDirection이 1이 됨. 이동 컴포넌트 LedgeShimmySpeed 기본값과 같게 둠. 단위는 cm/s
+	UPROPERTY(EditDefaultsOnly, Category = "Wall", meta = (ClampMin = "1.0"))
+	float ShimmyFullSpeed = 80.0f;
+
+	//직전 갱신에서 벽에 붙어 있었는지. 새로 붙는 순간 좌우를 다시 고름
+	bool bWasOnWall = false;
 };

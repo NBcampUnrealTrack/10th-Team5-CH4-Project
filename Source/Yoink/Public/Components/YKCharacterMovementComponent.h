@@ -51,6 +51,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Wall Movement")
 	bool IsLedgeClimbing() const;
 
+	//벽을 향해 입력하며 붙어서 내려가는 중. 입력으로 계산해서 내 화면과 서버에서만 정확함. 다른 화면은 캐릭터의 복제 값을 씀
+	UFUNCTION(BlueprintPure, Category = "Wall Movement")
+	bool IsWallSliding() const { return IsFalling() && bTouchingInputWall && Velocity.Z <= 0.0; }
+
+	int8 GetWallSlidePosePercent() const { return WallSlidePosePercent; }
+
 	UFUNCTION(BlueprintPure, Category = "Sprint")
 	bool IsSprinting() const;
 
@@ -104,6 +110,15 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.10", Units = "s"))
 	float LedgeClimbDuration = 0.45f;
 
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (Units = "cm"))
+	float LedgeHangTopOffset = 50.0f;
+
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement")
+	float LedgeClimbLiftStart = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement")
+	float LedgeClimbLiftEnd = 0.6f;
+
 	//매달린 채 턱을 따라 이동하는 속도(cm/s)
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
 	float LedgeShimmySpeed = 80.0f;
@@ -144,6 +159,9 @@ private:
 	bool bWallJumpRequested = false;
 	bool bNearInputWall = false;
 	bool bTouchingInputWall = false;
+	FVector WallRight = FVector::ZeroVector;
+	int8 WallSlideSide = 0;
+	int8 WallSlidePosePercent = 0;
 
 	//로컬 진단용으로 직전 턱 잡기 결과만 보관함
 	FName LastLedgeGrabReason = NAME_None;
@@ -151,6 +169,7 @@ private:
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
+	virtual void UpdateCharacterStateAfterMovement(float DeltaSeconds) override;
 	//이동이 꺼지면(기절·빙결 등) 진행 중인 대시와 대기 중인 대시 요청을 지움
 	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 	virtual float GetMaxSpeed() const override;

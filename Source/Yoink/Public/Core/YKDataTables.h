@@ -301,6 +301,18 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.01"))
 	float LedgeClimbDuration = 0.45f;
 
+	//턱을 잡는 순간 턱 윗면이 캡슐 중심보다 이만큼 위에 오도록 높이를 맞춤. 매달린 애니메이션의 손이 턱에 닿게 조정하는 값임. 단위는 cm임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall")
+	float LedgeHangTopOffset = 50.0f;
+
+	//올라가기 전체 시간 중 위로 오르기 시작하는 지점(0~1). 그 전까지는 제자리에서 애니메이션이 팔로 당기는 동작을 보여 줌
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0", ClampMax = "0.8"))
+	float LedgeClimbLiftStart = 0.0f;
+
+	//올라가기 전체 시간 중 위로 다 올라가는 지점(0~0.85). 이후 끝까지는 턱 위로 앞으로 들어감. 앞으로 들어갈 시간이 없으면 끝에서 순간이동하므로 0.85까지만 씀
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.1", ClampMax = "0.85"))
+	float LedgeClimbLiftEnd = 0.6f;
+
 	//최대 스태미나임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "1.0"))
 	float MaxStamina = 100.0f;

@@ -292,6 +292,8 @@ void AYKPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AYKPlayerCharacter, PunchReadyServerTime);
 	DOREPLIFETIME(AYKPlayerCharacter, bStunGunEffectActive);
 	DOREPLIFETIME(AYKPlayerCharacter, StunEndsAt);
+	DOREPLIFETIME_CONDITION(AYKPlayerCharacter, bReplicatedWallSliding, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(AYKPlayerCharacter, ReplicatedWallSlidePosePercent, COND_SkipOwner);
 	DOREPLIFETIME(AYKPlayerCharacter, TrapEffect);
 	DOREPLIFETIME(AYKPlayerCharacter, TrapEffectEndsAt);
 	DOREPLIFETIME(AYKPlayerCharacter, TrapSlowMultiplier);
