@@ -28,6 +28,7 @@ class UNiagaraComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class USoundBase;
+class USoundAttenuation;
 class UAudioComponent;
 
 USTRUCT()
@@ -444,6 +445,22 @@ private:
 	//주먹에 맞은 자리에서 재생하는 효과음. 랜덤 선택, 크기, 거리 감쇠는 사운드 큐(SC_PunchHit) 안에서 처리함
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
 	TObjectPtr<USoundBase> PunchHitSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Hit")
+	TObjectPtr<USoundBase> CatHitSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Hit")
+	TArray<TObjectPtr<USoundBase>> CatShockSounds;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Hit")
+	TObjectPtr<USoundAttenuation> CatShockAttenuation;
+
+	void PlayVictimCry(EYKStatusEffect Status);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MC_PlayVictimCry(USoundBase* Sound, FVector_NetQuantize Location, bool bShock);
+
+	bool bApplyingDelayedDashStun = false;
 
 	//평소 발소리임
 	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep")
