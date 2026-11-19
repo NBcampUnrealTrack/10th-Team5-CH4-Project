@@ -6,6 +6,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Engine/Engine.h"
 #include "Engine/NetDriver.h"
+#include "Engine/LocalPlayer.h"
 
 //세션 설정 키. 스팀으로 보낼 때 "이름_타입"이 되므로 이름에 _를 쓰면 안 됨
 static const FName YKRoomNameKey(TEXT("YKROOMNAME"));
@@ -169,6 +170,7 @@ void UYKSessionSubsystem::CancelJoinRoom()
 	//검색 끝나고 접속하려던 방 만들기/코드 입장도 같이 취소
 	bCreateRoomAfterSearch = false;
 	bJoinByCodeAfterSearch = false;
+	bJoinSessionPending = false;
 
 	UWorld* World = GetGameInstance()->GetWorld();
 	if (GEngine == nullptr || World == nullptr) { return; }
@@ -333,14 +335,81 @@ void UYKSessionSubsystem::TravelToRoom(int32 SearchIndex, const FString& TravelO
 		return;
 	}
 
-	//JoinSession 없이 검색 결과에서 바로 "IP:포트"를 꺼냄
-	FString Address;
-	if (!SessionInterface->GetResolvedConnectString(Result, NAME_GamePort, Address))
+	//새로 시도하니 지난 실패 이유는 버림 (UI가 안 꺼내 갔어도 이번 결과가 우선)
+	PendingJoinFailureReason.Empty();
+
+	JoinSessionAndTravel(Result, TravelOptions);
+}
+
+void UYKSessionSubsystem::JoinSessionAndTravel(const FOnlineSessionSearchResult& Result, const FString& TravelOptions)
+{
+	IOnlineSessionPtr SessionInterface = GetSessionInterface();
+	if (!SessionInterface.IsValid()) { return; }
+
+	PendingJoinResult = Result;
+	PendingTravelOptions = TravelOptions;
+	bJoinSessionPending = true;
+
+	//전에 들어갔던 방 세션이 남아 있으면 먼저 지움. 같은 이름으로 두 번은 못 들어감 (OnlineSessionInterfaceSteam.cpp 932)
+	//스팀은 세션을 비동기로 지워서(DestroyInternetSession이 IO_PENDING) 다 지워진 뒤 참가
+	if (SessionInterface->GetNamedSession(NAME_GameSession) != nullptr)
 	{
-		OnJoinRoomFailed.Broadcast(TEXT("방 주소를 찾지 못했습니다."));
+		UE_LOG(LogTemp, Log, TEXT("[Session] 이전 방 세션을 정리합니다."));
+		SessionInterface->DestroySession(NAME_GameSession, FOnDestroySessionCompleteDelegate::CreateUObject(this, &ThisClass::OnOldSessionDestroyed));
 		return;
 	}
 
+	JoinPendingSession();
+}
+
+void UYKSessionSubsystem::OnOldSessionDestroyed(FName SessionName, bool bWasSuccessful)
+{
+	JoinPendingSession();
+}
+
+void UYKSessionSubsystem::JoinPendingSession()
+{
+	//기다리는 사이 입장 취소를 눌렀으면 참가하지 않음
+	if (!bJoinSessionPending) { return; }
+
+	IOnlineSessionPtr SessionInterface = GetSessionInterface();
+	if (!SessionInterface.IsValid()) { return; }
+
+	//스팀은 참가할 때 내 마이크와 같은 방 사람들의 목소리를 보이스에 등록함 (OnlineSessionInterfaceSteam.cpp 926, 1409)
+	JoinSessionHandle = SessionInterface->AddOnJoinSessionCompleteDelegate_Handle(FOnJoinSessionCompleteDelegate::CreateUObject(this, &ThisClass::OnSessionJoined));
+
+	const ULocalPlayer* LocalPlayer = GetGameInstance()->GetFirstGamePlayer();
+	SessionInterface->JoinSession(LocalPlayer != nullptr ? LocalPlayer->GetControllerId() : 0, NAME_GameSession, PendingJoinResult);
+}
+
+void UYKSessionSubsystem::OnSessionJoined(FName SessionName, EOnJoinSessionCompleteResult::Type JoinResult)
+{
+	IOnlineSessionPtr SessionInterface = GetSessionInterface();
+	if (!SessionInterface.IsValid()) { return; }
+
+	SessionInterface->ClearOnJoinSessionCompleteDelegate_Handle(JoinSessionHandle);
+
+	if (!bJoinSessionPending) { return; }
+	bJoinSessionPending = false;
+
+	FString Address;
+	const bool bJoined = JoinResult == EOnJoinSessionCompleteResult::Success && SessionInterface->GetResolvedConnectString(NAME_GameSession, Address);
+	if (!bJoined)
+	{
+		//세션 참가가 안 돼도 게임은 하게 검색 결과 주소로 바로 접속. 이때는 보이스만 안 됨
+		UE_LOG(LogTemp, Warning, TEXT("[Session] 스팀 방 세션 참가 실패(%s). 보이스 없이 접속합니다."), LexToString(JoinResult));
+		if (!SessionInterface->GetResolvedConnectString(PendingJoinResult, NAME_GamePort, Address))
+		{
+			OnJoinRoomFailed.Broadcast(TEXT("방 주소를 찾지 못했습니다."));
+			return;
+		}
+	}
+
+	TravelToAddress(Address + PendingTravelOptions);
+}
+
+void UYKSessionSubsystem::TravelToAddress(const FString& Address)
+{
 	APlayerController* PlayerController = GetGameInstance()->GetFirstLocalPlayerController();
 	if (PlayerController == nullptr)
 	{
@@ -348,11 +417,8 @@ void UYKSessionSubsystem::TravelToRoom(int32 SearchIndex, const FString& TravelO
 		return;
 	}
 
-	//새로 시도하니 지난 실패 이유는 버림 (UI가 안 꺼내 갔어도 이번 결과가 우선)
-	PendingJoinFailureReason.Empty();
-
 	UE_LOG(LogTemp, Log, TEXT("[Session] %s 서버로 접속합니다."), *Address);
-	PlayerController->ClientTravel(Address + TravelOptions, TRAVEL_Absolute);
+	PlayerController->ClientTravel(Address, TRAVEL_Absolute);
 }
 
 void UYKSessionSubsystem::PushRoomState()

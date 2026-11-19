@@ -120,6 +120,21 @@ private:
 	//검색 결과 SearchIndex번 서버로 접속. TravelOptions는 주소 뒤에 붙는 ?옵션
 	void TravelToRoom(int32 SearchIndex, const FString& TravelOptions);
 
+	//[클라] 스팀 세션에 참가한 뒤 서버로 접속. 클라에 세션이 있어야 엔진 보이스가 돌아감 (VoiceInterfaceImpl.cpp 117)
+	void JoinSessionAndTravel(const FOnlineSessionSearchResult& Result, const FString& TravelOptions);
+
+	//기다리던 방 세션에 참가 신청
+	void JoinPendingSession();
+
+	//전에 들어갔던 방 세션을 다 지웠을 때 (스팀은 비동기로 지움)
+	void OnOldSessionDestroyed(FName SessionName, bool bWasSuccessful);
+
+	//방 세션 참가가 끝났을 때 엔진이 부름
+	void OnSessionJoined(FName SessionName, EOnJoinSessionCompleteResult::Type JoinResult);
+
+	//주소("IP:포트?옵션")로 접속
+	void TravelToAddress(const FString& Address);
+
 	//방 이름/인원/게임 중을 스팀에 다시 보냄
 	void PushRoomState();
 
@@ -161,6 +176,12 @@ private:
 	FDelegateHandle FindSessionsHandle;
 	FDelegateHandle NetworkFailureHandle;
 	FDelegateHandle TravelFailureHandle;
+	FDelegateHandle JoinSessionHandle;
+
+	//[클라] 세션 참가를 기다리는 방과 접속 옵션. 취소하면 bJoinSessionPending = false
+	FOnlineSessionSearchResult PendingJoinResult;
+	FString PendingTravelOptions;
+	bool bJoinSessionPending = false;
 
 	//아직 UI가 꺼내 가지 않은 실패 이유
 	FString PendingJoinFailureReason;
