@@ -15,6 +15,8 @@ class UYKStealHUDWidget;
 class UYKDayPhaseWidget;
 class UYKLobbyWidget;
 class UYKResultWidget;
+class UYKPauseMenuWidget;
+class UYKConnectionFailureWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -195,10 +197,54 @@ private:
 	UFUNCTION()
 	void HandleStealPhaseChanged();
 
-	
+	// ESC 메뉴 UI
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKPauseMenuWidget> PauseMenuWidgetClass;
+
+	UPROPERTY()
+	TObjectPtr<UYKPauseMenuWidget> PauseMenuWidget;
+
+	// ESC 메뉴 열림 상태
+	bool bPauseMenuOpen = false;
+
+	// ESC 입력 처리
+	void HandleEscapePressed();
+
+	// ESC 메뉴 열기 및 닫기
+	void OpenPauseMenu();
+	void ClosePauseMenu();
+
+	// ESC 메뉴 이벤트
+	UFUNCTION()
+	void HandlePauseMenuResume();
+
+	UFUNCTION()
+	void HandlePauseMenuLeave();
+
+	// 연결 실패 UI 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKConnectionFailureWidget> ConnectionFailureWidgetClass;
+
+	// 생성된 연결 실패 UI
+	UPROPERTY()
+	TObjectPtr<UYKConnectionFailureWidget> ConnectionFailureWidget;
+
+	// 연결 실패 메시지 수신
+	UFUNCTION()
+	void HandleConnectionFailure(const FString& Reason);
+
+	// 메인 메뉴 이동 버튼 처리
+	UFUNCTION()
+	void HandleConnectionFailureMainMenu();
+
+	// Seamless Travel 완료 후 경기 UI 초기화 시도
+	virtual void PostSeamlessTravel() override;
 
 public:
-		
+
+	// 경기 UI 초기화. GameState와 Controller 중 나중에 준비된 쪽에서 호출함
+	void InitializeStealUI();
+
 	// 낮 페이즈 작전 선택 요청
 	UFUNCTION(Server, Reliable, BlueprintCallable)
 	void CTS_SelectStrategy(EYKStrategy NewStrategy);
