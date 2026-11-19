@@ -108,7 +108,7 @@ private:
 	TWeakObjectPtr<UPrimitiveComponent> ClimbSupport;
 
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.10", Units = "s"))
-	float LedgeClimbDuration = 0.45f;
+	float LedgeClimbDuration = 1.1f;
 
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (Units = "cm"))
 	float LedgeHangTopOffset = 50.0f;
@@ -117,7 +117,7 @@ private:
 	float LedgeClimbLiftStart = 0.0f;
 
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement")
-	float LedgeClimbLiftEnd = 0.6f;
+	float LedgeClimbLiftEnd = 0.8f;
 
 	//매달린 채 턱을 따라 이동하는 속도(cm/s)
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
