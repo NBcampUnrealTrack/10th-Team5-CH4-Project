@@ -1354,6 +1354,10 @@ void AYKPlayerCharacter::StartRangedAttack(AYKBaseWeapon* Weapon)
 		: Clip->GetPlayLength() * FMath::Clamp(RangedFireFraction, 0.01f, 0.99f);
 	const float Delay = FireTime / (Rate * Clip->RateScale);
 	MC_PlayCombatAnimation(Clip, Rate);
+	//쏘는 모션 동안만 발사 소켓에 붙이고 모션 길이가 지나면 평소 소켓으로 되돌림
+	SetRangedFireSocket(ExpectedWeapon, true);
+	const FTimerDelegate EndFireSocket = FTimerDelegate::CreateUObject(this, &AYKPlayerCharacter::SetRangedFireSocket, ExpectedWeapon, false);
+	GetWorldTimerManager().SetTimer(RangedFireSocketTimer, EndFireSocket, Clip->GetPlayLength() / (Rate * Clip->RateScale), false);
 	if (Delay <= 0.f)
 	{
 		PerformRangedAttack(ExpectedWeapon);
@@ -1380,6 +1384,19 @@ void AYKPlayerCharacter::PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> Exp
 		*GetName(), *Gun->GetName(), Aim.Pitch, Aim.Yaw, Aim.Vector().Z);
 #endif
 	Gun->Attack();
+}
+
+void AYKPlayerCharacter::SetRangedFireSocket(TWeakObjectPtr<AYKRangedWeapon> Weapon, bool bFiring)
+{
+	AYKRangedWeapon* Gun = Weapon.Get();
+	if (!Gun)
+	{
+		return;
+	}
+
+	Gun->SetFiring(bFiring);
+	//떨어뜨린 무기는 운반 목록에 없어서 다시 붙지 않음. 다음에 주우면 평소 소켓에 붙음
+	CarryComponent->ReattachCarriedItems();
 }
 
 bool AYKPlayerCharacter::ReceiveMeleeHit()

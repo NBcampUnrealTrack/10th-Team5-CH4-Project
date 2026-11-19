@@ -502,6 +502,11 @@ private:
 	FTimerHandle RangedFireTimer;
 	void StartRangedAttack(AYKBaseWeapon* Weapon);
 	void PerformRangedAttack(TWeakObjectPtr<AYKRangedWeapon> ExpectedWeapon);
+
+	//쏘는 모션이 끝나면 무기를 평소 소켓으로 되돌리는 타이머임
+	FTimerHandle RangedFireSocketTimer;
+	//원거리 무기를 발사 소켓 또는 평소 소켓으로 다시 붙임. 서버에서 부름
+	void SetRangedFireSocket(TWeakObjectPtr<AYKRangedWeapon> Weapon, bool bFiring);
 	virtual void BeginPlay() override;
 	virtual void PostInitializeComponents() override;
 	//덫에 묶여 있으면 점프하지 않음

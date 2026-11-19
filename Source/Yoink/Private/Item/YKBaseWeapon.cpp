@@ -154,6 +154,13 @@ bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
 
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
 {
+    //나무숟가락은 주먹처럼 경찰에게 효과가 없음. 상태이상 컴포넌트는 플레이어와 경찰만 있어서 플레이어가 아니면 경찰임
+    static const FName WoodSpoonId(TEXT("나무숟가락"));
+    if (ItemID == WoodSpoonId && !Cast<AYKPlayerCharacter>(HitActor))
+    {
+        return false;
+    }
+
     return ApplyHitEffectTo(HitActor, HitDirection, HitStatusEffect, WeaponDamage, GetWielder());
 }
 
