@@ -24,6 +24,9 @@ public:
 	//상태이상 중이면 쫓지 않음
 	static bool CanTarget(const AActor* Actor);
 
+	//플레이어 한 명은 경찰 한 명만 쫓음. 같은 대상을 쫓는 다른 경찰이 나보다 대상에 가까우면 그 경찰이 맡음
+	bool IsTargetedByCloserPolice(const AActor* Actor) const;
+
 	float GetDetectionRadius() const { return DetectionRadius; }
 
 private:
@@ -36,9 +39,6 @@ private:
 
 	//길찾기가 실패하면 경찰·대상 위치를 넓게 NavMesh에 맞춰 다시 찾음. 창틀처럼 NavMesh 밖에 있는 대상도 밑까지 가서 공격하게 함
 	virtual void FindPathForMoveRequest(const FAIMoveRequest& MoveRequest, FPathFindingQuery& Query, FNavPathSharedPtr& OutPath) const override;
-
-	//플레이어 한 명을 경찰 여러 명이 쫓지 않게 다른 경찰의 대상을 확인함
-	bool IsTargetedByOtherPolice(const AActor* Actor) const;
 
 	//Blackboard가 연결된 경찰 행동 트리임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|AI")

@@ -424,10 +424,13 @@ void AYKAIPoliceCharacter::MC_PlayAttackMontage_Implementation(int32 SwingSoundI
 bool AYKAIPoliceCharacter::StartAttack(AActor* Target)
 {
 	const float AttackLength = GetAttackLength();
-	if (IsPushingItem() || !GetCharacterMovement()->IsMovingOnGround() || IsAttacking() || AttackLength <= 0.0f)
+	if (!GetCharacterMovement()->IsMovingOnGround() || IsAttacking() || AttackLength <= 0.0f)
 	{
 		return false;
 	}
+
+	//물건을 밀던 중이면 밀기를 끊고 공격함. 밀기 중이라 공격이 실패하면 대상 앞에서 멈칫함
+	FinishItemPush();
 
 	SetAttackAudioActive(true);
 
