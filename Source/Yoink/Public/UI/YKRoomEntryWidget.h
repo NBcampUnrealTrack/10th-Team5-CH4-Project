@@ -9,6 +9,7 @@
 
 class UButton;
 class UTextBlock;
+class UFindRoomWidget;
 
 UCLASS()
 class YOINK_API UYKRoomEntryWidget : public UUserWidget
@@ -19,6 +20,9 @@ public:
 
     // 방 정보 설정
     void SetRoomInfo(const FYKRoomInfo& InRoomInfo);
+
+    // 부모 FindRoomWidget 설정
+    void SetParentFindRoomWidget(UFindRoomWidget* InParentWidget);
 
 protected:
 
@@ -48,9 +52,9 @@ protected:
     UPROPERTY()
     FYKRoomInfo RoomInfo;
 
-    // 세션 서브시스템
+    // 부모 FindRoomWidget
     UPROPERTY()
-    TObjectPtr<UYKSessionSubsystem> SessionSubsystem;
+    TObjectPtr<UFindRoomWidget> ParentFindRoomWidget;
 
     UFUNCTION()
     void OnJoinClicked();
