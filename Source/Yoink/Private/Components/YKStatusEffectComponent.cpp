@@ -70,8 +70,14 @@ void UYKStatusEffectComponent::ApplyRagdoll(const FVector& HitDirection, float D
 		return;
 	}
 
-	//날아가지 않는 대상은 시작 속도를 0으로 둬서 그 자리에서 쓰러짐
-	const float LaunchSpeed = bCanBeLaunched ? Damage * Row->LaunchSpeedPerDamage : 0.0f;
+	//물리 대신 피격 모션을 쓰는 대상(경찰)은 공격력에 비례해 오래 묶임. 공격력 10(빠따)이 표의 시간임
+	if (!bUseRagdollPhysics)
+	{
+		ApplyStatusFor(EYKStatusEffect::Ragdoll, Row->Duration * Damage / 10.0f);
+		return;
+	}
+
+	const float LaunchSpeed = Damage * Row->LaunchSpeedPerDamage;
 	RagdollVelocity = HitDirection.GetSafeNormal2D() * LaunchSpeed + FVector::UpVector * LaunchSpeed * Row->LaunchUpRatio;
 	ApplyStatus(EYKStatusEffect::Ragdoll);
 }
@@ -140,7 +146,7 @@ void UYKStatusEffectComponent::HandleStatusChanged(EYKStatusEffect PreviousStatu
 		return;
 	}
 
-	if (PreviousStatus == EYKStatusEffect::Ragdoll)
+	if (PreviousStatus == EYKStatusEffect::Ragdoll && bUseRagdollPhysics)
 	{
 		ExitRagdoll();
 	}
@@ -155,7 +161,7 @@ void UYKStatusEffectComponent::HandleStatusChanged(EYKStatusEffect PreviousStatu
 		Character->GetCharacterMovement()->DisableMovement();
 	}
 
-	if (CurrentStatus == EYKStatusEffect::Ragdoll)
+	if (CurrentStatus == EYKStatusEffect::Ragdoll && bUseRagdollPhysics)
 	{
 		EnterRagdoll();
 	}
@@ -186,7 +192,8 @@ void UYKStatusEffectComponent::RefreshStatusMontage(ACharacter* Character)
 		ActiveStatusMontage = nullptr;
 	}
 
-	if (CurrentStatus == EYKStatusEffect::None || CurrentStatus == EYKStatusEffect::Ragdoll)
+	//물리 래그돌은 모션 대신 몸이 쓰러져서 재생하지 않음
+	if (CurrentStatus == EYKStatusEffect::None || (CurrentStatus == EYKStatusEffect::Ragdoll && bUseRagdollPhysics))
 	{
 		return;
 	}
@@ -198,10 +205,11 @@ void UYKStatusEffectComponent::RefreshStatusMontage(ACharacter* Character)
 	}
 
 	ActiveStatusMontage = *Montage;
-	if (CurrentStatus == EYKStatusEffect::Dancing)
+	if (CurrentStatus == EYKStatusEffect::Dancing || CurrentStatus == EYKStatusEffect::Ragdoll)
 	{
 		//춤은 상태가 풀릴 때까지 첫 섹션을 반복함
-		const FName Section = ActiveStatusMontage->GetSectionName(0);
+		//래그돌 모션(경찰)은 맞는 섹션 뒤 비틀거리는 마지막 섹션을 반복함. 춤은 섹션이 하나라 마지막이 첫 섹션임
+		const FName Section = ActiveStatusMontage->GetSectionName(ActiveStatusMontage->GetNumSections() - 1);
 		if (Section != NAME_None)
 		{
 			AnimInstance->Montage_SetNextSection(Section, Section, ActiveStatusMontage);

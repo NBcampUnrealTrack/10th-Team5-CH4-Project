@@ -10,6 +10,9 @@ class AYKBaseItem;
 class UAudioComponent;
 class UDecalComponent;
 class UMaterialInterface;
+class UNiagaraComponent;
+class URotatingMovementComponent;
+class UStaticMeshComponent;
 class USoundAttenuation;
 class USoundBase;
 class UYKAIPatrolComponent;
@@ -153,6 +156,42 @@ private:
 	//플레이어 무기에 맞으면 경찰도 같은 상태이상에 걸림
 	UPROPERTY(VisibleAnywhere, Category = "Police|Status")
 	TObjectPtr<UYKStatusEffectComponent> StatusEffectComponent;
+
+	//모든 기기에서 감전·빙결·춤 겉모습을 바꿈. 데디 서버는 화면이 없어서 건너뜀
+	UFUNCTION()
+	void HandleStatusVisualChanged(EYKStatusEffect NewStatus);
+
+	//감전 전기 파티클임. 크기·위치는 BP 뷰포트에서 경찰 몸에 맞춤
+	UPROPERTY(VisibleAnywhere, Category = "Police|Status")
+	TObjectPtr<UNiagaraComponent> StatusElectricity;
+
+	//감전 소리와 춤 음악을 트는 소리임
+	UPROPERTY(VisibleAnywhere, Category = "Police|Status")
+	TObjectPtr<UAudioComponent> StatusAudio;
+
+	//빙결 때 몸을 감싸는 얼음 덩어리임. 크기는 캡슐에 맞춰 코드에서 정함
+	UPROPERTY(VisibleAnywhere, Category = "Police|Status")
+	TObjectPtr<UStaticMeshComponent> FrozenIce;
+
+	//기절·래그돌 때 머리 위에서 도는 별 3개의 회전축임. 별 메시는 이 아래에 붙음
+	UPROPERTY(VisibleAnywhere, Category = "Police|Status")
+	TObjectPtr<USceneComponent> DizzyStars;
+
+	UPROPERTY(VisibleAnywhere, Category = "Police|Status")
+	TObjectPtr<URotatingMovementComponent> DizzyStarsRotation;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Status")
+	TObjectPtr<USoundBase> StunLoopSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Status")
+	TObjectPtr<USoundBase> DanceMusic;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Status")
+	TObjectPtr<USoundBase> FrozenSound;
+
+	//감전 중 몸 위에 겹쳐 그리는 빛나는 머티리얼임. 플레이어 감전과 같은 것을 씀
+	UPROPERTY(EditDefaultsOnly, Category = "Police|Status")
+	TObjectPtr<UMaterialInterface> StunOverlayMaterial;
 
 	//페이즈를 읽어 낮밤이 바뀌었을 때만 적용함
 	void UpdateDayNight();
