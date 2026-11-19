@@ -6,6 +6,12 @@
 #include "Components/Button.h"
 #include "Components/Slider.h"
 #include "Components/ComboBoxString.h"
+#include "Core/YKGameUserSettings.h"
+
+//누리 서버: 창모드 콤보박스 글자. 다른 cpp와 이름이 겹치지 않게 YK 접두사 (Unity Build)
+static const TCHAR* YKWindowModeFullscreen = TEXT("전체 화면");
+static const TCHAR* YKWindowModeBorderless = TEXT("전체 창 모드");
+static const TCHAR* YKWindowModeWindowed = TEXT("창 모드");
 
 
 void UYKSettingsWidget::NativeOnInitialized()
@@ -84,61 +90,120 @@ void UYKSettingsWidget::NativeOnInitialized()
     if (ResolutionComboBox)
         ResolutionComboBox->OnSelectionChanged.AddDynamic(
             this, &UYKSettingsWidget::OnResolutionChanged);
+
+    //누리 서버: 콤보박스 항목은 코드에서 채움. 글자가 곧 값이라 아래 함수들이 이 글자를 읽어 바꿈
+    if (WindowModeComboBox)
+    {
+        WindowModeComboBox->ClearOptions();
+        WindowModeComboBox->AddOption(YKWindowModeFullscreen);
+        WindowModeComboBox->AddOption(YKWindowModeBorderless);
+        WindowModeComboBox->AddOption(YKWindowModeWindowed);
+    }
+
+    if (ResolutionComboBox)
+    {
+        ResolutionComboBox->ClearOptions();
+        ResolutionComboBox->AddOption(TEXT("1280 x 720"));
+        ResolutionComboBox->AddOption(TEXT("1600 x 900"));
+        ResolutionComboBox->AddOption(TEXT("1920 x 1080"));
+        ResolutionComboBox->AddOption(TEXT("2560 x 1440"));
+    }
+
+    ShowSavedSettings();
 }
 
+//누리 서버: 엔진 설정 값과 콤보박스 글자를 서로 바꿈
+void UYKSettingsWidget::ShowSavedSettings()
+{
+    const UGameUserSettings* GameUserSettings = UGameUserSettings::GetGameUserSettings();
+    if (GameUserSettings == nullptr) { return; }
+
+    //코드에서 고르는 건 Direct라 아래 변경 함수들이 무시함
+    if (WindowModeComboBox)
+    {
+        const EWindowMode::Type WindowMode = GameUserSettings->GetFullscreenMode();
+        WindowModeComboBox->SetSelectedOption(
+            WindowMode == EWindowMode::Fullscreen ? YKWindowModeFullscreen
+            : WindowMode == EWindowMode::WindowedFullscreen ? YKWindowModeBorderless
+            : YKWindowModeWindowed);
+    }
+
+    if (ResolutionComboBox)
+    {
+        const FIntPoint Resolution = GameUserSettings->GetScreenResolution();
+        ResolutionComboBox->SetSelectedOption(FString::Printf(TEXT("%d x %d"), Resolution.X, Resolution.Y));
+    }
+}
 
 // 그래픽 품질
+//누리 서버: Set은 값만 바꾸고 적용 버튼(ApplySettings) 때 화면에 반영됨. 0 낮음 ~ 3 최고
 void UYKSettingsWidget::OnLowQualityClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("Low Quality Clicked"));
+    UGameUserSettings::GetGameUserSettings()->SetOverallScalabilityLevel(0);
 }
 
 void UYKSettingsWidget::OnMediumQualityClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("Medium Quality Clicked"));
+    UGameUserSettings::GetGameUserSettings()->SetOverallScalabilityLevel(1);
 }
 
 void UYKSettingsWidget::OnHighQualityClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("High Quality Clicked"));
+    UGameUserSettings::GetGameUserSettings()->SetOverallScalabilityLevel(2);
 }
 
 void UYKSettingsWidget::OnEpicQualityClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("Epic Quality Clicked"));
+    UGameUserSettings::GetGameUserSettings()->SetOverallScalabilityLevel(3);
 }
 
 
 // 보이스
+//누리 서버: 값만 바꿔 두고 적용 때 저장됨. 경기에 들어가면 YKPlayerController가 읽어서 켬
 void UYKSettingsWidget::OnPushToTalkClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("Push To Talk Clicked"));
+    if (UYKGameUserSettings* GameUserSettings = UYKGameUserSettings::GetYKGameUserSettings())
+    {
+        GameUserSettings->ChangeAlwaysOnVoice(false);
+    }
 }
 
 void UYKSettingsWidget::OnAlwaysOnClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("Always On Clicked"));
+    if (UYKGameUserSettings* GameUserSettings = UYKGameUserSettings::GetYKGameUserSettings())
+    {
+        GameUserSettings->ChangeAlwaysOnVoice(true);
+    }
 }
 
 
 // 하단 버튼
+//누리 서버: 기본값으로 바꿔만 둠. 적용을 눌러야 반영되고 저장됨
 void UYKSettingsWidget::OnDefaultClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("Default Clicked"));
+    UGameUserSettings::GetGameUserSettings()->SetToDefaults();
+    ShowSavedSettings();
 }
 
+//누리 서버: 바꿔 둔 값을 버리고 ini에 저장된 값으로 되돌림
 void UYKSettingsWidget::OnCancelClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("Cancel Clicked"));
+    UGameUserSettings::GetGameUserSettings()->LoadSettings(true);
+    ShowSavedSettings();
 }
 
+//누리 서버: 화면에 반영하고 저장함 (ApplySettings 안에서 SaveSettings까지 부름, GameUserSettings.cpp 532)
 void UYKSettingsWidget::OnApplyClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("Apply Clicked"));
+    UGameUserSettings::GetGameUserSettings()->ApplySettings(false);
+    UE_LOG(LogTemp, Log, TEXT("[Settings] 설정을 적용하고 저장했습니다."));
 }
 
 void UYKSettingsWidget::OnCloseClicked()
 {
+    //누리 서버: 적용 안 하고 닫으면 바꿔 둔 값은 버림
+    UGameUserSettings::GetGameUserSettings()->LoadSettings(true);
+
     // 설정창 숨기기
     SetVisibility(ESlateVisibility::Collapsed);
 
@@ -179,16 +244,28 @@ void UYKSettingsWidget::OnWindowModeChanged(
     FString SelectedItem,
     ESelectInfo::Type SelectionType)
 {
-    UE_LOG(LogTemp, Log,
-        TEXT("Window Mode: %s"), *SelectedItem);
+    //누리 서버: 코드에서 고른 것(ShowSavedSettings)은 무시하고 플레이어가 고른 것만 바꿔 둠
+    if (SelectionType == ESelectInfo::Direct) { return; }
+
+    const EWindowMode::Type WindowMode =
+        SelectedItem == YKWindowModeFullscreen ? EWindowMode::Fullscreen
+        : SelectedItem == YKWindowModeBorderless ? EWindowMode::WindowedFullscreen
+        : EWindowMode::Windowed;
+    UGameUserSettings::GetGameUserSettings()->SetFullscreenMode(WindowMode);
 }
 
 void UYKSettingsWidget::OnResolutionChanged(
     FString SelectedItem,
     ESelectInfo::Type SelectionType)
 {
-    UE_LOG(LogTemp, Log,
-        TEXT("Resolution: %s"), *SelectedItem);
+    if (SelectionType == ESelectInfo::Direct) { return; }
+
+    //"1920 x 1080" → 1920, 1080
+    FString Width;
+    FString Height;
+    if (!SelectedItem.Split(TEXT(" x "), &Width, &Height)) { return; }
+
+    UGameUserSettings::GetGameUserSettings()->SetScreenResolution(FIntPoint(FCString::Atoi(*Width), FCString::Atoi(*Height)));
 }
 
 void UYKSettingsWidget::SetParentWidget(UUserWidget* InParentWidget)

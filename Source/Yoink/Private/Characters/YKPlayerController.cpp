@@ -13,6 +13,7 @@
 #include "Core/YKLobbyGameMode.h"
 #include "Core/YKLobbyGameState.h"
 #include "Core/YKPlayerState.h"
+#include "Core/YKGameUserSettings.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/YKPlayerCharacter.h"
 #include "Engine/LocalPlayer.h"
@@ -280,6 +281,12 @@ void AYKPlayerController::SetupInputComponent()
 
 	//누리 서버: 로비 준비 임시 키 (현재 R). IMC_Player에서 안 쓰는 키이고, 대기실 UI 버튼이 생기면 같은 함수를 부름
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AYKPlayerController::ToggleReady);
+
+	//누리 서버: 보이스 키. V = 전체(거리 감쇠), B = 팀 대화. 누르는 동안만 말함. IMC_Player에서 안 쓰는 키
+	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &AYKPlayerController::StartAllVoice);
+	InputComponent->BindKey(EKeys::V, IE_Released, this, &AYKPlayerController::StopVoice);
+	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &AYKPlayerController::StartTeamVoice);
+	InputComponent->BindKey(EKeys::B, IE_Released, this, &AYKPlayerController::StopVoice);
 	//ESC는 원판이 열려 있을 때만 닫음. 입력을 소비하지 않아 다른 ESC 동작은 그대로 받음
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AYKPlayerController::CloseTrapWheel).bConsumeInput = false;
 
@@ -1198,6 +1205,94 @@ void AYKPlayerController::CTS_SendChatMessage_Implementation(const FString& Mess
 	if (LobbyGameState == nullptr) { return; }
 
 	LobbyGameState->BroadcastChatMessage(PlayerState, Message);
+}
+
+void AYKPlayerController::StartAllVoice()
+{
+	StartVoice(EYKVoiceChannel::All);
+}
+
+void AYKPlayerController::StartTeamVoice()
+{
+	StartVoice(EYKVoiceChannel::Team);
+}
+
+void AYKPlayerController::StartVoice(EYKVoiceChannel NewVoiceChannel)
+{
+	//채널을 먼저 알리고 말하기 시작. 같은 연결로 가서 보통 채널이 먼저 도착함
+	CTS_ChangeVoiceChannel(NewVoiceChannel);
+	StartTalking();
+}
+
+void AYKPlayerController::StopVoice()
+{
+	//항상 켜기면 마이크는 그대로 두고 설정한 채널로 돌아감
+	if (bAlwaysOnVoice)
+	{
+		CTS_ChangeVoiceChannel(AlwaysOnVoiceChannel);
+		return;
+	}
+
+	StopTalking();
+	CTS_ChangeVoiceChannel(EYKVoiceChannel::None);
+}
+
+void AYKPlayerController::ClientEnableNetworkVoice_Implementation(bool bEnable)
+{
+	Super::ClientEnableNetworkVoice_Implementation(bEnable);
+
+	//서버는 접속(PostLogin)과 맵 이동(Seamless Travel) 때마다 누르고 말하기라 "꺼"를 보냄 (GameModeBase.cpp 992, 626, 1011)
+	//설정 화면은 타이틀에 있어서 여기서 저장된 값을 읽어 다시 켬. 그래야 맵을 옮겨도 항상 켜기가 유지됨
+	const UYKGameUserSettings* GameUserSettings = UYKGameUserSettings::GetYKGameUserSettings();
+	if (GameUserSettings != nullptr && GameUserSettings->IsAlwaysOnVoice())
+	{
+		ChangeVoiceMode(true, AlwaysOnVoiceChannel);
+	}
+}
+
+void AYKPlayerController::ChangeVoiceMode(bool bNewAlwaysOn, EYKVoiceChannel NewAlwaysOnChannel)
+{
+	bAlwaysOnVoice = bNewAlwaysOn;
+	AlwaysOnVoiceChannel = NewAlwaysOnChannel;
+
+	if (bAlwaysOnVoice)
+	{
+		StartVoice(AlwaysOnVoiceChannel);
+		return;
+	}
+
+	StopVoice();
+}
+
+void AYKPlayerController::CTS_ChangeVoiceChannel_Implementation(EYKVoiceChannel NewVoiceChannel)
+{
+	AYKPlayerState* TalkerPlayerState = GetPlayerState<AYKPlayerState>();
+	if (TalkerPlayerState == nullptr) { return; }
+
+	TalkerPlayerState->ChangeVoiceChannel(NewVoiceChannel);
+
+	//팀 대화면 상대 팀 컨트롤러의 음소거 목록에 나를 넣음
+	//서버는 말소리를 사람마다 보내기 전에 이 목록을 확인함 (NetConnection.cpp 5146~5157)
+	const bool bBlockEnemies = NewVoiceChannel == EYKVoiceChannel::Team;
+	for (FConstPlayerControllerIterator Iterator = GetWorld()->GetPlayerControllerIterator(); Iterator; ++Iterator)
+	{
+		APlayerController* ListenerPlayerController = Iterator->Get();
+		if (ListenerPlayerController == nullptr || ListenerPlayerController == this) { continue; }
+
+		const AYKPlayerState* ListenerPlayerState = ListenerPlayerController->GetPlayerState<AYKPlayerState>();
+		if (ListenerPlayerState == nullptr || ListenerPlayerState->GetTeamId() == TalkerPlayerState->GetTeamId()) { continue; }
+
+		if (bBlockEnemies)
+		{
+			ListenerPlayerController->GameplayMutePlayer(TalkerPlayerState->GetUniqueId());
+		}
+		else
+		{
+			ListenerPlayerController->GameplayUnmutePlayer(TalkerPlayerState->GetUniqueId());
+		}
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[Voice] %s 말하기 채널: %s"), *TalkerPlayerState->GetPlayerName(), *UEnum::GetValueAsString(NewVoiceChannel));
 }
 
 void AYKPlayerController::YKApplyTrap(const FString& TrapName)
