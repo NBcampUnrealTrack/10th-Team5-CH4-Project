@@ -28,6 +28,7 @@ class UNiagaraComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class USoundBase;
+class USoundAttenuation;
 class UAudioComponent;
 
 USTRUCT()
@@ -345,6 +346,9 @@ private:
 
 	FTimerHandle PunchHitWindowTimer;
 
+	//판정 끝 예약용. 판정 시작 타이머가 실행되는 도중 같은 핸들로 다시 걸면 엔진이 실행 중인 람다를 지워 서버가 죽어서 따로 둠
+	FTimerHandle PunchHitEndTimer;
+
 	//주먹 판정 박스의 반 크기. 보이는 주먹보다 크게 잡아 리치를 보완함. 단위는 cm
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "1.0"))
 	float PunchHitBoxExtent = 30.0f;
@@ -441,6 +445,22 @@ private:
 	//주먹에 맞은 자리에서 재생하는 효과음. 랜덤 선택, 크기, 거리 감쇠는 사운드 큐(SC_PunchHit) 안에서 처리함
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Punch")
 	TObjectPtr<USoundBase> PunchHitSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Hit")
+	TObjectPtr<USoundBase> CatHitSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Hit")
+	TArray<TObjectPtr<USoundBase>> CatShockSounds;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Sound|Hit")
+	TObjectPtr<USoundAttenuation> CatShockAttenuation;
+
+	void PlayVictimCry(EYKStatusEffect Status);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MC_PlayVictimCry(USoundBase* Sound, FVector_NetQuantize Location, bool bShock);
+
+	bool bApplyingDelayedDashStun = false;
 
 	//평소 발소리임
 	UPROPERTY(EditDefaultsOnly, Category = "Sound|Footstep")

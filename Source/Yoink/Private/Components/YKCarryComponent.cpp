@@ -551,7 +551,23 @@ FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 		return Weapon->GetHandSocketName();
 	}
 
-	//공격 분기와 같은 무기 클래스를 기준으로 캐릭터의 손 소켓을 선택함
+	//아이템 표의 행 이름과 스켈레톤에서 조정한 무기별 손 소켓을 연결함
+	static const TMap<FName, FName> GripSockets = {
+		{ TEXT("얼음총"), TEXT("Weapon_Ranged_IceGun") },
+		{ TEXT("전기총"), TEXT("Weapon_Ranged_StunGun") },
+		{ TEXT("트럼펫"), TEXT("Weapon_Ranged_Trumpet") },
+		{ TEXT("빠따"), TEXT("Weapon_Melee_Bat") },
+		{ TEXT("프라이팬"), TEXT("Weapon_Melee_Pan") },
+		{ TEXT("뿅망치"), TEXT("Weapon_Melee_ToyHammer") },
+		{ TEXT("나무숟가락"), TEXT("Weapon_Melee_WoodSpoon") },
+	};
+	const FName* GripSocket = GripSockets.Find(Weapon->ItemID);
+	if (GripSocket && HasCarrySocket(*GripSocket))
+	{
+		return *GripSocket;
+	}
+
+	//무기별 소켓이 없으면 기존 근접·원거리 공통 소켓을 확인함
 	static const FName MeleeSocket(TEXT("Weapon_Melee"));
 	static const FName RangedSocket(TEXT("Weapon_Ranged"));
 	const FName HandSocket = Weapon->IsA<AYKRangedWeapon>() ? RangedSocket : MeleeSocket;

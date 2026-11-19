@@ -45,6 +45,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/YKTestStatusComponent.h" //[테스트 UI] 제거 시 삭제
@@ -192,6 +193,13 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	PunchHitEffects = { HitEffectA.Object, HitEffectB.Object };
 	static ConstructorHelpers::FObjectFinder<USoundBase> HitSound(TEXT("/Game/AYoink/Audio/SC_PunchHit.SC_PunchHit"));
 	PunchHitSound = HitSound.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> CatHit(TEXT("/Game/AYoink/Audio/Cat/SC_CatHit_Random.SC_CatHit_Random"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Shock03(TEXT("/Game/AYoink/Audio/Cat/Animal_Cat_Miaw_03_Wav.Animal_Cat_Miaw_03_Wav"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Shock04(TEXT("/Game/AYoink/Audio/Cat/Animal_Cat_Miaw_04_Wav.Animal_Cat_Miaw_04_Wav"));
+	static ConstructorHelpers::FObjectFinder<USoundAttenuation> CombatAttenuation(TEXT("/Game/AYoink/Audio/ATT_YKPlayerCombat.ATT_YKPlayerCombat"));
+	CatHitSound = CatHit.Object;
+	CatShockSounds = { Shock03.Object, Shock04.Object };
+	CatShockAttenuation = CombatAttenuation.Object;
 	//캡슐 중심에서 재생해 감전 중 몸 메시의 표시 전환과 관계없이 유지함
 	StunElectricity = CreateDefaultSubobject<UNiagaraComponent>(TEXT("StunElectricity"));
 	StunElectricity->SetupAttachment(GetCapsuleComponent());
@@ -809,7 +817,11 @@ void AYKPlayerCharacter::ApplyDashStun()
 {
 	if (HasAuthority() && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
 	{
-		StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+		//대시 충돌 시점에 이미 울었으므로 후속 기절에서는 중복 재생하지 않는다.
+		{
+			TGuardValue<bool> ApplyingStun(bApplyingDelayedDashStun, true);
+			StatusEffectComponent->ApplyStatus(EYKStatusEffect::Stunned);
+		}
 
 		//=============================
 		//희중 hud
@@ -1080,7 +1092,7 @@ void AYKPlayerCharacter::StartPunch()
 	{
 		//켜는 순간 이미 주먹 안에 있는 대상도 바로 확인함
 		PunchHitCollision->BeginHitTrace();
-		GetWorldTimerManager().SetTimer(PunchHitWindowTimer, EndWindow, WindowSeconds, false);
+		GetWorldTimerManager().SetTimer(PunchHitEndTimer, EndWindow, WindowSeconds, false);
 		//팔을 뻗는 순간 한 발 내디뎌 리치를 보완함
 		StartAttackLunge(AttackLungeSpeed);
 	});
@@ -1180,7 +1192,42 @@ void AYKPlayerCharacter::StartHitInvincibility()
 		return;
 	}
 	HitInvincibleEndTime = GetWorld()->GetTimeSeconds() + HitInvincibleSeconds;
+	//상태가 적용된 피격은 상태 변경 통지에서 처리한다. 대시처럼 즉시 상태가 없는 피격은 여기서 울린다.
+	if (StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
+	{
+		PlayVictimCry(EYKStatusEffect::None);
+	}
 	MC_PlayPunchFlash();
+}
+
+void AYKPlayerCharacter::PlayVictimCry(EYKStatusEffect Status)
+{
+	//춤과 빙결은 각 상태의 전용 소리만 재생한다.
+	if (Status == EYKStatusEffect::Dancing || Status == EYKStatusEffect::Frozen)
+	{
+		return;
+	}
+
+	const bool bShock = Status == EYKStatusEffect::Shocked;
+	USoundBase* Sound = CatHitSound;
+	if (bShock)
+	{
+		//서버에서 한 번 골라 감전된 고양이 주변의 모든 청자에게 같은 울음을 전달한다.
+		Sound = CatShockSounds.IsEmpty() ? nullptr : CatShockSounds[FMath::RandHelper(CatShockSounds.Num())].Get();
+	}
+	if (Sound)
+	{
+		MC_PlayVictimCry(Sound, GetActorLocation(), bShock);
+	}
+}
+
+void AYKPlayerCharacter::MC_PlayVictimCry_Implementation(USoundBase* Sound, FVector_NetQuantize Location, bool bShock)
+{
+	if (GetNetMode() != NM_DedicatedServer && Sound)
+	{
+		//일반 피격은 큐 자체의 감쇠를 쓰고, 감전 단일 음원에는 전투 감쇠를 적용한다.
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, 1.f, 1.f, 0.f, bShock ? CatShockAttenuation.Get() : nullptr);
+	}
 }
 
 void AYKPlayerCharacter::MC_PlayPunchFlash_Implementation()
@@ -1269,6 +1316,7 @@ void AYKPlayerCharacter::OnPunchMontageEnded(UAnimMontage* Montage, bool bInterr
 void AYKPlayerCharacter::EndPunch()
 {
 	GetWorldTimerManager().ClearTimer(PunchHitWindowTimer);
+	GetWorldTimerManager().ClearTimer(PunchHitEndTimer);
 	if (PunchHitCollision)
 	{
 		PunchHitCollision->EndHitTrace();
@@ -1284,6 +1332,10 @@ void AYKPlayerCharacter::EndPunch()
 
 void AYKPlayerCharacter::HandleRangedAttackStatusChanged(EYKStatusEffect NewStatus)
 {
+	if (NewStatus != EYKStatusEffect::None && !bApplyingDelayedDashStun)
+	{
+		PlayVictimCry(NewStatus);
+	}
 	//전기총 감전은 상태 종류(Shocked)로 바로 구분함
 	const bool bStunGunHit = NewStatus == EYKStatusEffect::Shocked;
 	if (bStunGunEffectActive != bStunGunHit)
