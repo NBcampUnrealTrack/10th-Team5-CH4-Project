@@ -12,7 +12,8 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Button.h"
-
+#include "Kismet/GameplayStatics.h"
+#include "Characters/YKPlayerController.h"
 
 void UYKResultWidget::NativeConstruct()
 {
@@ -124,35 +125,70 @@ void UYKResultWidget::UpdateMatchResult()
         }
     }
 
-    // 승리 결과
-    if (WinnerBadgeText)
+    // -------------------------------------------------------
+    // 승리 팀 배지
+    // -------------------------------------------------------
+
+// 기본적으로 두 배지 모두 숨김
+    if (ATeamWinnerBadgeText)
     {
-        switch (GameState->GetMatchResult())
+        ATeamWinnerBadgeText->SetVisibility(
+            ESlateVisibility::Collapsed
+        );
+    }
+
+    if (BTeamWinnerBadgeText)
+    {
+        BTeamWinnerBadgeText->SetVisibility(
+            ESlateVisibility::Collapsed
+        );
+    }
+
+    // 경기 결과에 따라 배지 표시
+    switch (GameState->GetMatchResult())
+    {
+    case EYKMatchResult::Team0Win:
+
+        if (ATeamWinnerBadgeText)
         {
-        case EYKMatchResult::Team0Win:
-            WinnerBadgeText->SetText(
-                FText::FromString(TEXT("팀 A 승리!"))
+            ATeamWinnerBadgeText->SetText(
+                FText::FromString(TEXT("승리!"))
             );
-            break;
 
-        case EYKMatchResult::Team1Win:
-            WinnerBadgeText->SetText(
-                FText::FromString(TEXT("팀 B 승리!"))
+            ATeamWinnerBadgeText->SetVisibility(
+                ESlateVisibility::Visible
             );
-            break;
-
-        case EYKMatchResult::Draw:
-            WinnerBadgeText->SetText(
-                FText::FromString(TEXT("무승부"))
-            );
-            break;
-
-        default:
-            WinnerBadgeText->SetText(
-                FText::FromString(TEXT("결과 미정"))
-            );
-            break;
         }
+
+        break;
+
+
+    case EYKMatchResult::Team1Win:
+
+        if (BTeamWinnerBadgeText)
+        {
+            BTeamWinnerBadgeText->SetText(
+                FText::FromString(TEXT("승리!"))
+            );
+
+            BTeamWinnerBadgeText->SetVisibility(
+                ESlateVisibility::Visible
+            );
+        }
+
+        break;
+
+
+    case EYKMatchResult::Draw:
+
+        // 무승부이므로 양쪽 배지 모두 숨김
+        break;
+
+
+    default:
+
+        // 결과 미정도 양쪽 배지 모두 숨김
+        break;
     }
 
     // 마지막 페이즈 표시
@@ -370,10 +406,31 @@ void UYKResultWidget::UpdatePlayerStatistics()
 
 
 // -------------------------------------------------------
-// 로비 복귀
+// 로비 복귀 요청
 // -------------------------------------------------------
 
 void UYKResultWidget::HandleReturnToLobbyClicked()
 {
-    OnReturnToLobbyRequested();
+    AYKPlayerController* PlayerController =
+        Cast<AYKPlayerController>(GetOwningPlayer());
+
+    if (!IsValid(PlayerController))
+    {
+        UE_LOG(
+            LogTemp,
+            Error,
+            TEXT("[Result] PlayerController is invalid.")
+        );
+
+        return;
+    }
+
+    // 서버에 로비 복귀 요청
+    PlayerController->CTS_ReturnToLobby();
+
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("[Result] Requested return to lobby.")
+    );
 }

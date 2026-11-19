@@ -30,6 +30,8 @@
 #include "UI/Steal/YKStealHUDWidget.h"
 #include "UI/Steal/YKDayPhaseWidget.h"
 #include "UI/YKLobbyWidget.h"
+#include "UI/Steal/YKResultWidget.h"
+#include "Core/Steal/YKStealGameMode.h"
 
 namespace
 {
@@ -158,8 +160,8 @@ void AYKPlayerController::BeginPlay()
 
 		SetInputMode(InputMode);
 
-		// 로비에서는 캐릭터 이동 차단
-		SetIgnoreMoveInput(true);
+		// 로비에서는 캐릭터 가능
+		SetIgnoreMoveInput(false);
 		SetIgnoreLookInput(false);
 
 		// 로컬 클라이언트에서만 로비 UI 생성
@@ -230,6 +232,11 @@ void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		StealGameState->OnGameplayInputLockChanged.RemoveDynamic(
 			this,
 			&AYKPlayerController::HandleGameplayInputLockChanged
+		);
+
+		StealGameState->OnPhaseChanged.RemoveDynamic(
+			this,
+			&AYKPlayerController::HandleStealPhaseChanged
 		);
 	}
 
@@ -840,10 +847,19 @@ void AYKPlayerController::BindStealGameState()
 		&AYKPlayerController::HandleGameplayInputLockChanged
 	);
 
+	// 페이즈 변경 이벤트 구독
+	StealGameState->OnPhaseChanged.AddUniqueDynamic(
+		this,
+		&AYKPlayerController::HandleStealPhaseChanged
+	);
+
 	// 이벤트 구독 전 이미 잠금 상태일 가능성도 처리
 	ApplyGameplayInputLock(
 		StealGameState->IsGameplayInputLocked()
 	);
+
+	// 이미 경기 종료 상태라면 결과 화면 표시
+	HandleStealPhaseChanged();
 }
 
 //이벤트수신함수
@@ -863,7 +879,8 @@ bool AYKPlayerController::IsGameplayInputLocked() const
 		return false;
 	}
 
-	return StealGameState->IsGameplayInputLocked();
+	return StealGameState->IsGameplayInputLocked()
+		|| StealGameState->GetCurrentPhase() == EYKPhase::Finished;
 }
 
 //실제 입력 잠금 함수
@@ -985,6 +1002,150 @@ void AYKPlayerController::CTS_SelectStrategy_Implementation(EYKStrategy NewStrat
 	);
 }
 
+//결과 화면 표시 함수
+void AYKPlayerController::HandleStealPhaseChanged()
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	AYKStealGameState* StealGameState =
+		GetWorld()->GetGameState<AYKStealGameState>();
+
+	if (!IsValid(StealGameState))
+	{
+		return;
+	}
+
+	// 경기 종료 상태인지 확인
+	if (StealGameState->GetCurrentPhase() != EYKPhase::Finished)
+	{
+		return;
+	}
+
+	CreateResultWidget();
+}
+
+//결과 위젯 생성 함수
+void AYKPlayerController::CreateResultWidget()
+{
+	// 이미 생성했다면 중복 생성하지 않음
+	if (IsValid(ResultWidget))
+	{
+		return;
+	}
+
+	if (!ResultWidgetClass)
+	{
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("ResultWidgetClass is missing.")
+		);
+
+		return;
+	}
+
+	// 결과 위젯 생성
+	ResultWidget = CreateWidget<UYKResultWidget>(
+		this,
+		ResultWidgetClass
+	);
+
+	if (!IsValid(ResultWidget))
+	{
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("Failed to create ResultWidget.")
+		);
+
+		return;
+	}
+
+	// 기존 UI 숨김
+	if (IsValid(StealHUD))
+	{
+		StealHUD->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	if (IsValid(StealItemHUD))
+	{
+		StealItemHUD->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	if (IsValid(DayPhaseWidget))
+	{
+		DayPhaseWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	// 트랩 휠 종료
+	CloseTrapWheel();
+
+	// 결과 화면 표시
+	ResultWidget->AddToViewport(100);
+
+	// 게임 입력 잠금
+	SetIgnoreMoveInput(true);
+	SetIgnoreLookInput(true);
+
+	// 마우스 커서 표시
+	bShowMouseCursor = true;
+
+	// UI 전용 입력 모드
+	FInputModeUIOnly InputMode;
+
+	InputMode.SetWidgetToFocus(ResultWidget->TakeWidget());
+	InputMode.SetLockMouseToViewportBehavior(
+		EMouseLockMode::DoNotLock
+	);
+
+	SetInputMode(InputMode);
+
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("[ResultUI] Result screen displayed.")
+	);
+}
+//희중
+// 경기 종료 후 로비 복귀 요청
+void AYKPlayerController::CTS_ReturnToLobby_Implementation()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	// 경기용 GameState 확인
+	AYKStealGameState* StealGameState =
+		GetWorld()->GetGameState<AYKStealGameState>();
+
+	if (!IsValid(StealGameState))
+	{
+		return;
+	}
+
+	// 경기가 종료된 상태에서만 복귀 허용
+	if (StealGameState->GetCurrentPhase() != EYKPhase::Finished)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Result] 아직 경기가 종료되지 않았습니다."));
+		return;
+	}
+
+	// GameMode 확인
+	AYKStealGameMode* StealGameMode =
+		GetWorld()->GetAuthGameMode<AYKStealGameMode>();
+
+	if (!IsValid(StealGameMode))
+	{
+		return;
+	}
+
+	// 서버에서 전체 플레이어를 로비로 이동
+	StealGameMode->RequestReturnToLobby();
+}
 //누리 서버
 void AYKPlayerController::CTS_StartMatch_Implementation()
 {

@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -41,6 +41,9 @@ public:
     {
         return ItemSpawnManager;
     }
+
+    // 경기 종료 후 로비 복귀 요청 처리
+    void RequestReturnToLobby();
 
 protected:
 
