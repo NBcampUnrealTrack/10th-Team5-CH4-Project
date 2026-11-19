@@ -12,6 +12,9 @@ class UTextBlock;
 class UVerticalBox;
 class UYKMainMenuWidget;
 class UYKRoomEntryWidget;
+class UEditableTextBox;
+class UYKJoinRoomLoadingWidget;
+class UYKJoinRoomFailureWidget;
 
 UCLASS()
 class YOINK_API UFindRoomWidget : public UUserWidget
@@ -21,6 +24,15 @@ class YOINK_API UFindRoomWidget : public UUserWidget
 public:
 
 	void SetParentMenuWidget(UYKMainMenuWidget* InParentMenu);
+
+	// 공개 방 참가 요청
+	void HandleRoomEntryJoinRequested(int32 SearchIndex, const FString& RoomName);
+
+	// 로딩 모달 취소 알림
+	void HandleJoinCancelled();
+
+	// 실패 모달이 닫혔을 때 호출
+	void HandleJoinFailureClosed();
 
 protected:
 
@@ -47,6 +59,14 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UYKSessionSubsystem> SessionSubsystem;
 
+	// 비공개 방 코드 입력
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UEditableTextBox> RoomCodeInput;
+
+	// 코드 참가 버튼
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> JoinByCodeButton;
+
 	// 버튼 이벤트
 	UFUNCTION()
 	void OnRefreshClicked();
@@ -61,6 +81,16 @@ protected:
 	// 검색 결과 화면 출력
 	void UpdateRoomList(const TArray<FYKRoomInfo>& Rooms);
 
+	// 방 코드로 참가
+	UFUNCTION()
+	void OnJoinByCodeClicked();
+
+	// 방 코드 검증
+	bool ValidateRoomCode(const FString& RoomCode);
+
+	// 코드 참가 진행 여부
+	bool bIsJoiningByCode = false;
+
 	UPROPERTY()
 	TObjectPtr<UYKMainMenuWidget> ParentMenuWidget;
 
@@ -74,4 +104,32 @@ protected:
 
 	// 테스트용 가짜 방 데이터 생성
 	void CreateDummyRooms();
+
+	// 로딩 모달 블루프린트 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKJoinRoomLoadingWidget> JoinLoadingWidgetClass;
+
+	// 현재 표시 중인 로딩 모달
+	UPROPERTY()
+	TObjectPtr<UYKJoinRoomLoadingWidget> JoinLoadingWidget;
+
+	// 참가 진행 여부 (공개/비공개 공통)
+	bool bIsJoiningRoom = false;
+
+	// 로딩 모달 표시
+	void ShowJoinLoading(const FString& RoomName);
+
+	// 로딩 모달 제거
+	void HideJoinLoading();
+
+	// 실패 모달 블루프린트 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKJoinRoomFailureWidget> JoinFailureWidgetClass;
+
+	// 현재 표시 중인 실패 모달
+	UPROPERTY()
+	TObjectPtr<UYKJoinRoomFailureWidget> JoinFailureWidget;
+
+	// 실패 모달 표시
+	void ShowJoinFailure(const FString& Reason);
 };

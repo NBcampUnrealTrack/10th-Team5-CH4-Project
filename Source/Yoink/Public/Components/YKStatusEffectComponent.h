@@ -27,7 +27,7 @@ public:
 	//서버에서 호출함. 표 대신 지속시간을 직접 줌. 표에 행이 없는 상태(감전)도 걸 수 있음. 이미 상태이상이면 무시함
 	void ApplyStatusFor(EYKStatusEffect NewStatus, float Duration);
 
-	//서버에서 호출함. Damage가 클수록 멀리 날아감. bCanBeLaunched가 꺼져 있으면 그 자리에서 쓰러짐
+	//서버에서 호출함. Damage가 클수록 멀리 날아감. bUseRagdollPhysics가 꺼져 있으면 Damage에 비례한 시간 동안 피격 모션만 재생함
 	void ApplyRagdoll(const FVector& HitDirection, float Damage);
 
 	EYKStatusEffect GetCurrentStatus() const { return CurrentStatus; }
@@ -40,11 +40,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Status Effect", meta = (ClampMin = "0.0"))
 	float StatusDurationMultiplier = 1.0f;
 
-	//끄면 래그돌에 걸려도 날아가지 않고 그 자리에서 쓰러짐. 경찰처럼 맞아도 제자리에 있어야 하는 대상은 끔
+	//끄면 래그돌에 걸려도 물리로 쓰러지지 않고 StatusMontages의 Ragdoll 모션을 제자리에서 재생함
 	UPROPERTY(EditDefaultsOnly, Category = "Status Effect")
-	bool bCanBeLaunched = true;
+	bool bUseRagdollPhysics = true;
 
-	//뼈대가 달라서 각 캐릭터 BP에서 자기 모션을 지정함. 래그돌은 쓰지 않음
+	//뼈대가 달라서 각 캐릭터 BP에서 자기 모션을 지정함. 래그돌은 bUseRagdollPhysics를 끈 대상만 씀
 	UPROPERTY(EditDefaultsOnly, Category = "Status Effect|Animation")
 	TMap<EYKStatusEffect, TObjectPtr<UAnimMontage>> StatusMontages;
 

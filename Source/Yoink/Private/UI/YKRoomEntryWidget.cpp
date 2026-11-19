@@ -5,6 +5,7 @@
 
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
+#include "UI/FindRoomWidget.h"
 #include "Engine/GameInstance.h"
 
 void UYKRoomEntryWidget::NativeConstruct()
@@ -17,12 +18,6 @@ void UYKRoomEntryWidget::NativeConstruct()
             this,
             &UYKRoomEntryWidget::OnJoinClicked
         );
-    }
-
-    if (GetGameInstance())
-    {
-        SessionSubsystem =
-            GetGameInstance()->GetSubsystem<UYKSessionSubsystem>();
     }
 }
 
@@ -73,6 +68,7 @@ void UYKRoomEntryWidget::SetRoomInfo(
         );
     }
 
+    // 참가 버튼 활성화 여부
     if (JoinButton)
     {
         JoinButton->SetIsEnabled(
@@ -82,20 +78,25 @@ void UYKRoomEntryWidget::SetRoomInfo(
     }
 }
 
+// 부모 FindRoomWidget 설정
+void UYKRoomEntryWidget::SetParentFindRoomWidget(
+    UFindRoomWidget* InParentWidget)
+{
+    ParentFindRoomWidget = InParentWidget;
+}
+
+
 void UYKRoomEntryWidget::OnJoinClicked()
 {
-    if (!SessionSubsystem)
+    if (!ParentFindRoomWidget)
     {
         UE_LOG(LogTemp, Error,
-            TEXT("SessionSubsystem을 찾을 수 없습니다."));
+            TEXT("부모 FindRoomWidget을 찾을 수 없습니다."));
         return;
     }
 
-    UE_LOG(LogTemp, Log,
-        TEXT("방 참가 시도: %s / SearchIndex: %d"),
-        *RoomInfo.RoomName,
-        RoomInfo.SearchIndex
+    ParentFindRoomWidget->HandleRoomEntryJoinRequested(
+        RoomInfo.SearchIndex,
+        RoomInfo.RoomName
     );
-
-    SessionSubsystem->JoinRoom(RoomInfo.SearchIndex);
 }
