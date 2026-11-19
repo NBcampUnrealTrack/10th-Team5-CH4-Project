@@ -13,6 +13,7 @@ class UUserWidget;
 class UYKStealHUDWidget;
 class UYKDayPhaseWidget;
 class UYKLobbyWidget;
+class UYKResultWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -178,11 +179,33 @@ private:
 	UPROPERTY()
 	TObjectPtr<UYKLobbyWidget> LobbyWidget;
 
+	// 경기 결과 UI 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKResultWidget> ResultWidgetClass;
+
+	// 생성된 경기 결과 UI
+	UPROPERTY()
+	TObjectPtr<UYKResultWidget> ResultWidget;
+
+	// 경기 결과 UI 생성
+	void CreateResultWidget();
+
+	// 페이즈 변경 이벤트 처리
+	UFUNCTION()
+	void HandleStealPhaseChanged();
+
+	
+
 public:
 		
 	// 낮 페이즈 작전 선택 요청
 	UFUNCTION(Server, Reliable, BlueprintCallable)
 	void CTS_SelectStrategy(EYKStrategy NewStrategy);
+
+
+	// 경기 종료 후 로비 복귀 요청
+	UFUNCTION(Server, Reliable)
+	void CTS_ReturnToLobby();
 
 //페이즈입력잠금 희중
 private:

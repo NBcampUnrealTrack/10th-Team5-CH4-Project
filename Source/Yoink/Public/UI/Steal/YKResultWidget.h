@@ -41,7 +41,10 @@ protected:
     TObjectPtr<UTextBlock> Team1ScoreText;
 
     UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> WinnerBadgeText;
+    TObjectPtr<UTextBlock> ATeamWinnerBadgeText;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> BTeamWinnerBadgeText;
 
 
     // -------------------------------------------------------
@@ -82,6 +85,7 @@ protected:
     float StatusEffectWeight = 1.0f;
 
 
+
     // -------------------------------------------------------
     // 내부 함수
     // -------------------------------------------------------
@@ -101,8 +105,5 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Result")
     void RefreshResultDisplay();
 
-    // 블루프린트에서 로비 복귀 처리
-    UFUNCTION(BlueprintImplementableEvent, Category = "Result")
-    void OnReturnToLobbyRequested();
 
 };
