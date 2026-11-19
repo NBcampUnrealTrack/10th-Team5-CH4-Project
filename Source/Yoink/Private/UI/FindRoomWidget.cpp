@@ -10,6 +10,9 @@
 #include "Blueprint/WidgetTree.h"
 #include "UI/YKMainMenuWidget.h"
 #include "UI/YKRoomEntryWidget.h"
+#include "Components/EditableTextBox.h"
+#include "UI/YKJoinRoomLoadingWidget.h"
+#include "UI/YKJoinRoomFailureWidget.h"
 
 void UFindRoomWidget::NativeConstruct()
 {
@@ -28,6 +31,14 @@ void UFindRoomWidget::NativeConstruct()
 			this, &UFindRoomWidget::OnBackClicked);
 	}
 
+	// 코드 참가 버튼
+	if (JoinByCodeButton)
+	{
+		JoinByCodeButton->OnClicked.AddUniqueDynamic(
+			this,
+			&UFindRoomWidget::OnJoinByCodeClicked
+		);
+	}
 	// 세션 서브시스템 가져오기
 	if (GetGameInstance())
 	{
@@ -58,6 +69,8 @@ void UFindRoomWidget::NativeConstruct()
 	OnRefreshClicked();
 	//테스트용 룸 더미 추후에 바꿔야함
 	//CreateDummyRooms();
+
+
 }
 
 void UFindRoomWidget::NativeDestruct()
@@ -175,6 +188,7 @@ void UFindRoomWidget::UpdateRoomList(
 
 		// 방 정보 전달
 		RoomEntry->SetRoomInfo(Room);
+		RoomEntry->SetParentFindRoomWidget(this);
 
 		// 방 목록에 추가
 		UVerticalBoxSlot* RoomSlot =
@@ -196,22 +210,232 @@ void UFindRoomWidget::SetParentMenuWidget(
 void UFindRoomWidget::HandleJoinRoomFailed(
 	const FString& Reason)
 {
-	if (StatusText)
+	bIsJoiningRoom = false;
+
+	// 로딩 모달 제거
+	HideJoinLoading();
+
+	// 코드 참가 버튼 다시 활성화
+	if (JoinByCodeButton)
 	{
-		StatusText->SetText(
-			FText::FromString(
-				FString::Printf(
-					TEXT("방 참가 실패: %s"),
-					*Reason
-				)
-			)
-		);
+		JoinByCodeButton->SetIsEnabled(true);
 	}
+
+	// 실패 모달 표시
+	ShowJoinFailure(Reason);
 
 	UE_LOG(LogTemp, Warning,
 		TEXT("방 참가 실패: %s"),
 		*Reason
 	);
+}
+
+void UFindRoomWidget::OnJoinByCodeClicked()
+{
+	if (!SessionSubsystem || bIsJoiningRoom)
+	{
+		return;
+	}
+
+	if (!RoomCodeInput)
+	{
+		return;
+	}
+
+	const FString RoomCode =
+		RoomCodeInput->GetText().ToString().TrimStartAndEnd();
+
+	if (!ValidateRoomCode(RoomCode))
+	{
+		return;
+	}
+
+	bIsJoiningRoom = true;
+
+	if (JoinByCodeButton)
+	{
+		JoinByCodeButton->SetIsEnabled(false);
+	}
+
+	ShowJoinLoading(TEXT("비공개 방"));
+
+	if (!JoinLoadingWidget)
+	{
+		bIsJoiningRoom = false;
+
+		if (JoinByCodeButton)
+		{
+			JoinByCodeButton->SetIsEnabled(true);
+		}
+
+		return;
+	}
+
+	SessionSubsystem->JoinRoomByCode(RoomCode);
+}
+
+bool UFindRoomWidget::ValidateRoomCode(
+	const FString& RoomCode)
+{
+	if (RoomCode.Len() != 4)
+	{
+		if (StatusText)
+		{
+			StatusText->SetText(
+				FText::FromString(TEXT("방 코드는 4자리입니다."))
+			);
+		}
+
+		return false;
+	}
+
+	if (!RoomCode.IsNumeric())
+	{
+		if (StatusText)
+		{
+			StatusText->SetText(
+				FText::FromString(TEXT("숫자 4자리를 입력해 주세요."))
+			);
+		}
+
+		return false;
+	}
+
+	return true;
+}
+
+//로딩 모달 표시함수
+void UFindRoomWidget::ShowJoinLoading(
+	const FString& RoomName)
+{
+	if (JoinLoadingWidget)
+	{
+		return;
+	}
+
+	if (!JoinLoadingWidgetClass)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("JoinLoadingWidgetClass가 설정되지 않았습니다."));
+		return;
+	}
+
+	APlayerController* PC = GetOwningPlayer();
+
+	if (!PC)
+	{
+		return;
+	}
+
+	JoinLoadingWidget = CreateWidget<UYKJoinRoomLoadingWidget>(
+		PC,
+		JoinLoadingWidgetClass
+	);
+
+	if (!JoinLoadingWidget)
+	{
+		return;
+	}
+
+	JoinLoadingWidget->SetParentFindRoomWidget(this);
+	JoinLoadingWidget->SetRoomName(RoomName);
+
+	JoinLoadingWidget->AddToViewport(100);
+}
+
+//로딩모달제거함수
+void UFindRoomWidget::HideJoinLoading()
+{
+	if (JoinLoadingWidget)
+	{
+		JoinLoadingWidget->RemoveFromParent();
+		JoinLoadingWidget = nullptr;
+	}
+}
+
+//공개 방 참가요청
+void UFindRoomWidget::HandleRoomEntryJoinRequested(
+	int32 SearchIndex,
+	const FString& RoomName)
+{
+	if (!SessionSubsystem || bIsJoiningRoom)
+	{
+		return;
+	}
+
+	bIsJoiningRoom = true;
+
+	ShowJoinLoading(RoomName);
+
+	if (!JoinLoadingWidget)
+	{
+		bIsJoiningRoom = false;
+		return;
+	}
+
+	SessionSubsystem->JoinRoom(SearchIndex);
+}
+
+void UFindRoomWidget::HandleJoinCancelled()
+{
+	bIsJoiningRoom = false;
+	JoinLoadingWidget = nullptr;
+
+	if (JoinByCodeButton)
+	{
+		JoinByCodeButton->SetIsEnabled(true);
+	}
+
+	if (StatusText)
+	{
+		StatusText->SetText(
+			FText::FromString(TEXT("방 참가가 취소되었습니다."))
+		);
+	}
+}
+
+void UFindRoomWidget::ShowJoinFailure(
+	const FString& Reason)
+{
+	if (JoinFailureWidget)
+	{
+		return;
+	}
+
+	if (!JoinFailureWidgetClass)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("JoinFailureWidgetClass가 설정되지 않았습니다."));
+
+		return;
+	}
+
+	APlayerController* PC = GetOwningPlayer();
+
+	if (!PC)
+	{
+		return;
+	}
+
+	JoinFailureWidget = CreateWidget<UYKJoinRoomFailureWidget>(
+		PC,
+		JoinFailureWidgetClass
+	);
+
+	if (!JoinFailureWidget)
+	{
+		return;
+	}
+
+	JoinFailureWidget->SetParentFindRoomWidget(this);
+	JoinFailureWidget->SetFailureReason(Reason);
+
+	JoinFailureWidget->AddToViewport(101);
+}
+
+void UFindRoomWidget::HandleJoinFailureClosed()
+{
+	JoinFailureWidget = nullptr;
 }
 
 void UFindRoomWidget::CreateDummyRooms()

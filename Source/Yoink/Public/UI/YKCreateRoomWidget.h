@@ -12,12 +12,11 @@ class UEditableTextBox;
 class UTextBlock;
 class UYKMainMenuWidget;
 
-
 UCLASS()
 class YOINK_API UYKCreateRoomWidget : public UUserWidget
 {
-	GENERATED_BODY()
-	
+    GENERATED_BODY()
+
 public:
 
     void SetParentMenuWidget(UYKMainMenuWidget* InParentMenu);
@@ -31,8 +30,8 @@ protected:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UEditableTextBox> RoomNameInput;
 
-    // 상태 표시
-    UPROPERTY(meta = (BindWidget))
+    // 상태 표시 (선택 사항)
+    UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UTextBlock> StatusText;
 
     // 방 생성 버튼
@@ -42,6 +41,14 @@ protected:
     // 취소 버튼
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> CancelButton;
+
+    // 공개 설정 버튼
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> PublicButton;
+
+    // 비공개 설정 버튼
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> PrivateButton;
 
     // 세션 시스템
     UPROPERTY()
@@ -54,6 +61,9 @@ protected:
     // 생성 진행 여부
     bool bIsCreatingRoom = false;
 
+    // 공개 여부 (기본값: 공개)
+    bool bIsPrivateRoom = false;
+
     // 버튼 이벤트
     UFUNCTION()
     void OnCreateClicked();
@@ -61,44 +71,19 @@ protected:
     UFUNCTION()
     void OnCancelClicked();
 
-    // 세션 검색 결과
     UFUNCTION()
-    void HandleRoomsFound(
-        bool bSuccess,
-        const TArray<FYKRoomInfo>& Rooms
-    );
+    void OnPublicClicked();
 
-    // 방 생성 및 참가 실패
+    UFUNCTION()
+    void OnPrivateClicked();
+
+    // 방 참가 및 생성 실패 결과 수신
     UFUNCTION()
     void HandleJoinRoomFailed(const FString& Reason);
 
     // 방 이름 검증
     bool ValidateRoomName(const FString& RoomName);
 
-    // 공개 설정 버튼
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> PublicButton;
-
-    // 비공개 설정 버튼
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> PrivateButton;
-
-    // 방 코드 입력
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UEditableTextBox> RoomCodeInput;
-
-    // 공개 여부
-    bool bIsPrivateRoom = false;
-
-    // 공개 버튼 이벤트
-    UFUNCTION()
-    void OnPublicClicked();
-
-    // 비공개 버튼 이벤트
-    UFUNCTION()
-    void OnPrivateClicked();
-
     // 공개 설정에 따른 UI 변경
     void UpdatePrivacyUI();
-
 };

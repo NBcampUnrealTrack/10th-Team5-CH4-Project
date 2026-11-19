@@ -12,6 +12,7 @@ void UYKCreateRoomWidget::NativeConstruct()
 {
     Super::NativeConstruct();
 
+    // 버튼 이벤트 연결
     if (CreateButton)
     {
         CreateButton->OnClicked.AddUniqueDynamic(
@@ -26,24 +27,6 @@ void UYKCreateRoomWidget::NativeConstruct()
             this,
             &UYKCreateRoomWidget::OnCancelClicked
         );
-    }
-
-    if (GetGameInstance())
-    {
-        SessionSubsystem =
-            GetGameInstance()->GetSubsystem<UYKSessionSubsystem>();
-    }
-
-    if (!SessionSubsystem)
-    {
-        if (StatusText)
-        {
-            StatusText->SetText(
-                FText::FromString(TEXT("세션 시스템을 찾을 수 없습니다."))
-            );
-        }
-
-        return;
     }
 
     if (PublicButton)
@@ -62,25 +45,39 @@ void UYKCreateRoomWidget::NativeConstruct()
         );
     }
 
-    UpdatePrivacyUI();
+    // 세션 서브시스템 가져오기
+    if (GetGameInstance())
+    {
+        SessionSubsystem =
+            GetGameInstance()->GetSubsystem<UYKSessionSubsystem>();
+    }
 
-    // 이벤트 연결
-    SessionSubsystem->OnRoomsFound.AddUniqueDynamic(
-        this,
-        &UYKCreateRoomWidget::HandleRoomsFound
-    );
+    if (!SessionSubsystem)
+    {
+        if (StatusText)
+        {
+            StatusText->SetText(
+                FText::FromString(TEXT("세션 시스템을 찾을 수 없습니다."))
+            );
+        }
 
+        return;
+    }
+
+    // 방 생성 실패 이벤트 연결
     SessionSubsystem->OnJoinRoomFailed.AddUniqueDynamic(
         this,
         &UYKCreateRoomWidget::HandleJoinRoomFailed
     );
+
+    // 기본 공개 설정 UI 적용
+    UpdatePrivacyUI();
 }
 
 void UYKCreateRoomWidget::NativeDestruct()
 {
     if (SessionSubsystem)
     {
-        SessionSubsystem->OnRoomsFound.RemoveAll(this);
         SessionSubsystem->OnJoinRoomFailed.RemoveAll(this);
     }
 
@@ -104,9 +101,11 @@ void UYKCreateRoomWidget::OnCreateClicked()
         return;
     }
 
+    // 방 이름 가져오기
     const FString RoomName =
         RoomNameInput->GetText().ToString().TrimStartAndEnd();
 
+    // 방 이름 검증
     if (!ValidateRoomName(RoomName))
     {
         return;
@@ -121,68 +120,18 @@ void UYKCreateRoomWidget::OnCreateClicked()
         );
     }
 
+    // 중복 생성 방지
     if (CreateButton)
     {
         CreateButton->SetIsEnabled(false);
     }
 
-    // 먼저 서버 목록 검색
-    SessionSubsystem->FindRooms();
-
-    FString RoomCode;
-
-    if (bIsPrivateRoom)
-    {
-        if (!RoomCodeInput)
-        {
-            return;
-        }
-
-        RoomCode = RoomCodeInput->GetText().ToString();
-
-    }
-}
-
-void UYKCreateRoomWidget::HandleRoomsFound(
-    bool bSuccess,
-    const TArray<FYKRoomInfo>& Rooms)
-{
-    if (!bIsCreatingRoom)
-    {
-        return;
-    }
-
-    if (!bSuccess)
-    {
-        bIsCreatingRoom = false;
-
-        if (StatusText)
-        {
-            StatusText->SetText(
-                FText::FromString(TEXT("서버 검색에 실패했습니다."))
-            );
-        }
-
-        if (CreateButton)
-        {
-            CreateButton->SetIsEnabled(true);
-        }
-
-        return;
-    }
-
-    // 검색 성공 후 방 생성 요청
-    const FString RoomName =
-        RoomNameInput->GetText().ToString().TrimStartAndEnd();
-
-    if (StatusText)
-    {
-        StatusText->SetText(
-            FText::FromString(TEXT("빈 서버에 접속하는 중..."))
-        );
-    }
-
-    SessionSubsystem->CreateRoom(RoomName);
+    // 방 생성 요청
+    // 공개 여부를 함께 전달
+    SessionSubsystem->CreateRoom(
+        RoomName,
+        bIsPrivateRoom
+    );
 }
 
 void UYKCreateRoomWidget::HandleJoinRoomFailed(
@@ -271,24 +220,37 @@ void UYKCreateRoomWidget::SetParentMenuWidget(
 void UYKCreateRoomWidget::OnPublicClicked()
 {
     bIsPrivateRoom = false;
+
     UpdatePrivacyUI();
 }
 
 void UYKCreateRoomWidget::OnPrivateClicked()
 {
     bIsPrivateRoom = true;
+
     UpdatePrivacyUI();
 }
 
 void UYKCreateRoomWidget::UpdatePrivacyUI()
 {
-    if (RoomCodeInput)
+    // 선택된 버튼은 어둡게
+    // 선택되지 않은 버튼은 회색으로 표시
+
+    if (PublicButton)
     {
-        RoomCodeInput->SetVisibility(
+        PublicButton->SetBackgroundColor(
             bIsPrivateRoom
-            ? ESlateVisibility::Visible
-            : ESlateVisibility::Collapsed
+            ? FLinearColor(0.35f, 0.35f, 0.35f, 1.f)
+            : FLinearColor(0.08f, 0.08f, 0.08f, 1.f)
+        );
+    }
+
+    if (PrivateButton)
+    {
+        PrivateButton->SetBackgroundColor(
+            bIsPrivateRoom
+            ? FLinearColor(0.08f, 0.08f, 0.08f, 1.f)
+            : FLinearColor(0.35f, 0.35f, 0.35f, 1.f)
         );
     }
 }
-
