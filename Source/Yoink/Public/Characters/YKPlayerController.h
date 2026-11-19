@@ -234,6 +234,9 @@ private:
 		//키를 떼면 말을 멈춤. 항상 켜기면 설정한 채널로 돌아감
 		void StopVoice();
 
+		//서버가 접속, 맵 이동 때마다 보내는 "보이스 시작 상태". 저장된 설정이 항상 켜기면 여기서 켬
+		virtual void ClientEnableNetworkVoice_Implementation(bool bEnable) override;
+
 		//항상 켜기 모드인지 (설정 화면에서 바꿈)
 		UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Voice", meta = (AllowPrivateAccess = "true"))
 		bool bAlwaysOnVoice = false;

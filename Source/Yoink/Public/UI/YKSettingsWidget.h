@@ -142,6 +142,10 @@ public:
     // 부모 위젯 설정
     void SetParentWidget(UUserWidget* InParentWidget);
 
+private:
+    //누리 서버: 저장된 설정을 콤보박스에 보여 줌. 처음 열 때, 취소, 기본값 때 부름
+    void ShowSavedSettings();
+
 protected:
 
     // 부모 위젯

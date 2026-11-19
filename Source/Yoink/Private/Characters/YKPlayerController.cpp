@@ -13,6 +13,7 @@
 #include "Core/YKLobbyGameMode.h"
 #include "Core/YKLobbyGameState.h"
 #include "Core/YKPlayerState.h"
+#include "Core/YKGameUserSettings.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/YKPlayerCharacter.h"
 #include "Engine/LocalPlayer.h"
@@ -1073,6 +1074,19 @@ void AYKPlayerController::StopVoice()
 
 	StopTalking();
 	CTS_ChangeVoiceChannel(EYKVoiceChannel::None);
+}
+
+void AYKPlayerController::ClientEnableNetworkVoice_Implementation(bool bEnable)
+{
+	Super::ClientEnableNetworkVoice_Implementation(bEnable);
+
+	//서버는 접속(PostLogin)과 맵 이동(Seamless Travel) 때마다 누르고 말하기라 "꺼"를 보냄 (GameModeBase.cpp 992, 626, 1011)
+	//설정 화면은 타이틀에 있어서 여기서 저장된 값을 읽어 다시 켬. 그래야 맵을 옮겨도 항상 켜기가 유지됨
+	const UYKGameUserSettings* GameUserSettings = UYKGameUserSettings::GetYKGameUserSettings();
+	if (GameUserSettings != nullptr && GameUserSettings->IsAlwaysOnVoice())
+	{
+		ChangeVoiceMode(true, AlwaysOnVoiceChannel);
+	}
 }
 
 void AYKPlayerController::ChangeVoiceMode(bool bNewAlwaysOn, EYKVoiceChannel NewAlwaysOnChannel)
