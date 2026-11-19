@@ -22,6 +22,8 @@ void UYKAnimInstance::NativeUpdateAnimation(float InDeltaSeconds)
 
 	//에디터 미리보기나 소유자 변경 중에는 캐릭터가 없을 수 있으므로 이전 값을 남기지 않음
 	const float PreviousWallPose = bIsWallSliding ? ShimmyDirection : 0.0f;
+	//벽에서 떨어진 뒤 벽 상태가 빠져나가며 섞이는 동안 마지막 팔 자세를 유지하려고 보관함
+	const float LastShimmyDirection = ShimmyDirection;
 	Velocity = FVector::ZeroVector;
 	GroundSpeed = 0.0f;
 	LocomotionPlayRate = 1.0f;
@@ -88,6 +90,11 @@ void UYKAnimInstance::NativeUpdateAnimation(float InDeltaSeconds)
 	{
 		const float Side = static_cast<float>(FVector::DotProduct(Velocity, OwnerCharacter->GetActorRightVector()));
 		ShimmyDirection = FMath::Clamp(Side / ShimmyFullSpeed, -1.0f, 1.0f);
+	}
+	else
+	{
+		//0으로 되돌리면 점프로 넘어가는 블렌드 동안 한 손이 두 손으로 먼저 바뀜. 다시 붙을 때는 PreviousWallPose가 0에서 시작함
+		ShimmyDirection = LastShimmyDirection;
 	}
 
 	const bool bOnWall = bIsWallSliding || bIsLedgeHanging || bIsLedgeClimbing;
