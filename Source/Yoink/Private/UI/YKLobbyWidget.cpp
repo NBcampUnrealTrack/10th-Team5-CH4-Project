@@ -12,10 +12,18 @@
 #include "Engine/World.h"
 #include "Characters/YKPlayerController.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Core/YKSessionSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "Core/YKLobbyGameState.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 void UYKLobbyWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+
+    // 기본 화면은 펼침 상태
+    SetLobbyCollapsed(false);
 
     // 0.5초마다 플레이어 목록 갱신
     if (GetWorld())
@@ -47,6 +55,42 @@ void UYKLobbyWidget::NativeConstruct()
             &UYKLobbyWidget::OnStartMatchButtonClicked
         );
     }
+
+    // 접기 버튼 연결
+    if (IsValid(CollapseButton))
+    {
+        CollapseButton->OnClicked.AddDynamic(
+            this,
+            &UYKLobbyWidget::OnCollapseButtonClicked
+        );
+    }
+
+    // 펼치기 버튼 연결
+    if (IsValid(ExpandButton))
+    {
+        ExpandButton->OnClicked.AddDynamic(
+            this,
+            &UYKLobbyWidget::OnExpandButtonClicked
+        );
+    }
+
+    // 방 나가기 버튼 연결
+    if (IsValid(LeaveRoomButton))
+    {
+        LeaveRoomButton->OnClicked.AddDynamic(
+            this,
+            &UYKLobbyWidget::OnLeaveRoomButtonClicked
+        );
+    }
+
+    // 방 코드 복사 버튼 연결
+    if (IsValid(CopyButton))
+    {
+        CopyButton->OnClicked.AddDynamic(
+            this,
+            &UYKLobbyWidget::OnCopyRoomCodeClicked
+        );
+    }
 }
 
 void UYKLobbyWidget::NativeDestruct()
@@ -75,11 +119,49 @@ void UYKLobbyWidget::NativeDestruct()
         );
     }
 
+    if (IsValid(CollapseButton))
+    {
+        CollapseButton->OnClicked.RemoveDynamic(
+            this,
+            &UYKLobbyWidget::OnCollapseButtonClicked
+        );
+    }
+
+    if (IsValid(ExpandButton))
+    {
+        ExpandButton->OnClicked.RemoveDynamic(
+            this,
+            &UYKLobbyWidget::OnExpandButtonClicked
+        );
+    }
+
+    if (IsValid(LeaveRoomButton))
+    {
+        LeaveRoomButton->OnClicked.RemoveDynamic(
+            this,
+            &UYKLobbyWidget::OnLeaveRoomButtonClicked
+        );
+    }
+
+    if (IsValid(CopyButton))
+    {
+        CopyButton->OnClicked.RemoveDynamic(
+            this,
+            &UYKLobbyWidget::OnCopyRoomCodeClicked
+        );
+    }
+
     Super::NativeDestruct();
 }
 
 void UYKLobbyWidget::RefreshPlayerList()
 {
+    // 방 정보 갱신
+    RefreshRoomInfo();
+
+    // 게임 시작 조건 갱신
+    RefreshStartCondition();
+
     // 로컬 플레이어가 방장인지 확인
     AYKPlayerController* PC =
         Cast<AYKPlayerController>(GetOwningPlayer());
@@ -95,7 +177,9 @@ void UYKLobbyWidget::RefreshPlayerList()
     if (IsValid(StartMatchButton))
     {
         StartMatchButton->SetIsEnabled(
-            IsValid(LocalPlayerState) && bIsLeader
+            IsValid(LocalPlayerState) &&
+            bIsLeader &&
+            bCanStartMatch
         );
     }
 
@@ -160,12 +244,15 @@ void UYKLobbyWidget::RefreshPlayerList()
         return;
     }
 
+    
+
     // 기존 목록 초기화
     Team0PlayerList->ClearChildren();
     Team1PlayerList->ClearChildren();
 
     int32 Team0Count = 0;
     int32 Team1Count = 0;
+    int32 ReadyCount = 0;
 
     // 접속한 모든 플레이어 확인
     for (APlayerState* PlayerState : CurrentGameState->PlayerArray)
@@ -185,6 +272,12 @@ void UYKLobbyWidget::RefreshPlayerList()
         if (TeamId == EYKTeam::None)
         {
             continue;
+        }
+
+        // 준비 완료 인원 집계
+        if (YKPlayerState->IsReady())
+        {
+            ++ReadyCount;
         }
 
         // 플레이어 이름
@@ -268,6 +361,44 @@ void UYKLobbyWidget::RefreshPlayerList()
         )
     );
 
+    if (IsValid(CompactStatusText))
+    {
+        CompactStatusText->SetText(
+            FText::FromString(
+                FString::Printf(
+                    TEXT("%d/6명"),
+                    TotalPlayerCount
+                )
+            )
+        );
+    }
+
+    // 접힘 상태 준비 인원 표시
+    if (IsValid(CompactReadyText))
+    {
+        CompactReadyText->SetText(
+            FText::FromString(
+                FString::Printf(
+                    TEXT("준비 %d명"),
+                    ReadyCount
+                )
+            )
+        );
+    }
+
+    // 펼침 상태 준비 인원 표시
+    if (IsValid(ReadyStatusText))
+    {
+        ReadyStatusText->SetText(
+            FText::FromString(
+                FString::Printf(
+                    TEXT("준비 %d명"),
+                    ReadyCount
+                )
+            )
+        );
+    }
+
     // 팀별 인원
     Team0CountText->SetText(
         FText::FromString(
@@ -316,4 +447,296 @@ void UYKLobbyWidget::OnStartMatchButtonClicked()
     if (!PS->IsLeader()) return;
 
     PC->CTS_StartMatch();
+}
+
+void UYKLobbyWidget::OnCollapseButtonClicked()
+{
+    SetLobbyCollapsed(true);
+}
+
+void UYKLobbyWidget::OnExpandButtonClicked()
+{
+    SetLobbyCollapsed(false);
+}
+
+void UYKLobbyWidget::SetLobbyCollapsed(bool bCollapsed)
+{
+    if (!IsValid(ExpandedRoot) ||
+        !IsValid(CollapsedRoot))
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[LobbyUI] ExpandedRoot 또는 CollapsedRoot가 없습니다.")
+        );
+
+        return;
+    }
+
+    bIsLobbyCollapsed = bCollapsed;
+
+    // 펼침 상태 UI
+    ExpandedRoot->SetVisibility(
+        bIsLobbyCollapsed
+        ? ESlateVisibility::Collapsed
+        : ESlateVisibility::Visible
+    );
+
+    // 접힘 상태 UI
+    CollapsedRoot->SetVisibility(
+        bIsLobbyCollapsed
+        ? ESlateVisibility::Visible
+        : ESlateVisibility::Collapsed
+    );
+}
+
+void UYKLobbyWidget::RefreshRoomInfo()
+{
+
+    UWorld* World = GetWorld();
+
+    if (!IsValid(World))
+    {
+        return;
+    }
+
+    AYKLobbyGameState* LobbyGameState =
+        World->GetGameState<AYKLobbyGameState>();
+
+    if (!IsValid(LobbyGameState))
+    {
+        return;
+    }
+
+    // 방 이름 표시
+    if (IsValid(RoomNameText))
+    {
+        const FString RoomName = LobbyGameState->GetRoomName();
+
+        RoomNameText->SetText(
+            FText::FromString(
+                RoomName.IsEmpty() ? TEXT("방 이름 없음") : RoomName
+            )
+        );
+    }
+
+    // 방 코드 표시
+    if (IsValid(RoomCodeText))
+    {
+        const FString RoomCode = LobbyGameState->GetRoomCode();
+
+        RoomCodeText->SetText(
+            FText::FromString(
+                RoomCode.IsEmpty() ? TEXT("----") : RoomCode
+            )
+        );
+    }
+
+    // 방 코드가 있을 때만 복사 가능
+    if (IsValid(CopyButton))
+    {
+        CopyButton->SetIsEnabled(
+            !LobbyGameState->GetRoomCode().IsEmpty()
+        );
+    }
+}
+
+void UYKLobbyWidget::RefreshStartCondition()
+{
+    if (!IsValid(StartConditionText))
+    {
+        return;
+    }
+
+    UWorld* World = GetWorld();
+
+    if (!IsValid(World))
+    {
+        return;
+    }
+
+    AGameStateBase* CurrentGameState = World->GetGameState();
+
+    if (!IsValid(CurrentGameState))
+    {
+        return;
+    }
+
+    const TArray<TObjectPtr<APlayerState>>& PlayerArray =
+        CurrentGameState->PlayerArray;
+
+    const int32 TotalPlayerCount = PlayerArray.Num();
+
+    int32 Team0Count = 0;
+    int32 Team1Count = 0;
+    int32 NotReadyCount = 0;
+
+    // 최소 인원 검사
+    if (TotalPlayerCount < 6)
+    {
+        bCanStartMatch = false;
+
+        StartConditionText->SetText(
+            FText::FromString(
+                FString::Printf(
+                    TEXT("플레이어 인원 부족 (%d/6)"),
+                    TotalPlayerCount
+                )
+            )
+        );
+
+        return;
+    }
+
+    // 팀 인원 및 준비 상태 검사
+    for (APlayerState* PlayerState : PlayerArray)
+    {
+        AYKPlayerState* YKPlayerState =
+            Cast<AYKPlayerState>(PlayerState);
+
+        if (!IsValid(YKPlayerState))
+        {
+            ++NotReadyCount;
+            continue;
+        }
+
+        // 팀 인원 집계
+        switch (YKPlayerState->GetTeamId())
+        {
+        case EYKTeam::Team0:
+            ++Team0Count;
+            break;
+
+        case EYKTeam::Team1:
+            ++Team1Count;
+            break;
+
+        default:
+            break;
+        }
+
+        // 방장은 준비 검사에서 제외
+        if (YKPlayerState->IsLeader())
+        {
+            continue;
+        }
+
+        // 일반 플레이어의 준비 상태 검사
+        if (!YKPlayerState->IsReady())
+        {
+            ++NotReadyCount;
+        }
+    }
+
+    // 준비 상태 검사
+    if (NotReadyCount > 0)
+    {
+        bCanStartMatch = false;
+
+        StartConditionText->SetText(
+            FText::FromString(
+                FString::Printf(
+                    TEXT("준비 대기 중 (%d명)"),
+                    NotReadyCount
+                )
+            )
+        );
+
+        return;
+    }
+
+    // 팀 구성 검사
+    if (Team0Count != 3 || Team1Count != 3)
+    {
+        bCanStartMatch = false;
+
+        StartConditionText->SetText(
+            FText::FromString(
+                FString::Printf(
+                    TEXT("팀 구성 불일치 (팀 0: %d/3 / 팀 1: %d/3)"),
+                    Team0Count,
+                    Team1Count
+                )
+            )
+        );
+
+        return;
+    }
+
+    // 모든 조건 충족
+    bCanStartMatch = true;
+
+    StartConditionText->SetText(
+        FText::FromString(TEXT("게임 시작 가능!"))
+    );
+}
+
+void UYKLobbyWidget::OnLeaveRoomButtonClicked()
+{
+    // GameInstance 확인
+    UGameInstance* GameInstance = GetGameInstance();
+
+    if (!IsValid(GameInstance))
+    {
+        return;
+    }
+
+    // SessionSubsystem 가져오기
+    UYKSessionSubsystem* SessionSubsystem =
+        GameInstance->GetSubsystem<UYKSessionSubsystem>();
+
+    if (!IsValid(SessionSubsystem))
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[LobbyUI] SessionSubsystem을 찾을 수 없습니다.")
+        );
+
+        return;
+    }
+
+    // 중복 클릭 방지
+    if (IsValid(LeaveRoomButton))
+    {
+        LeaveRoomButton->SetIsEnabled(false);
+    }
+
+    // 방 나가기
+    SessionSubsystem->LeaveRoom();
+}
+
+void UYKLobbyWidget::OnCopyRoomCodeClicked()
+{
+    UWorld* World = GetWorld();
+
+    if (!IsValid(World))
+    {
+        return;
+    }
+
+    AYKLobbyGameState* LobbyGameState =
+        World->GetGameState<AYKLobbyGameState>();
+
+    if (!IsValid(LobbyGameState))
+    {
+        return;
+    }
+
+    const FString RoomCode = LobbyGameState->GetRoomCode();
+
+    if (RoomCode.IsEmpty())
+    {
+        return;
+    }
+
+    // 클립보드에 방 코드 복사
+    FPlatformApplicationMisc::ClipboardCopy(*RoomCode);
+
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("[LobbyUI] 방 코드 복사 완료: %s"),
+        *RoomCode
+    );
 }
