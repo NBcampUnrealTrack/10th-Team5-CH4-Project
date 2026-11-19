@@ -125,6 +125,15 @@ public:
 	void ApplyTrapEffect(EYKTrapEffect Effect, float Duration, float SlowMultiplier = 0.5f);
 	//지금 걸려 있는 덫 효과. 끝났으면 None
 	EYKTrapEffect GetActiveTrapEffect() const;
+
+	//서버 이동 처리가 매 이동마다 부름. 다른 플레이어 화면의 벽 미끄러짐 애니메이션용
+	void SetReplicatedWallSliding(bool bSliding, int8 PosePercent)
+	{
+		bReplicatedWallSliding = bSliding;
+		ReplicatedWallSlidePosePercent = PosePercent;
+	}
+	int8 GetReplicatedWallSlidePosePercent() const { return ReplicatedWallSlidePosePercent; }
+	bool IsReplicatedWallSliding() const { return bReplicatedWallSliding; }
 	//이동 속도에 곱하는 값. 묶임 0, 감속 SlowMultiplier, 없으면 1
 	float GetTrapSpeedMultiplier() const;
 	bool IsTrapRooted() const { return GetActiveTrapEffect() == EYKTrapEffect::Rooted; }
@@ -566,6 +575,13 @@ private:
 
 	UPROPERTY(Replicated)
 	double StunEndsAt = 0.0;
+
+	//서버가 계산한 벽 미끄러짐 여부. 조종하는 본인은 자기 이동 결과를 쓰므로 나머지 화면에만 보냄
+	UPROPERTY(Replicated)
+	bool bReplicatedWallSliding = false;
+
+	UPROPERTY(Replicated)
+	int8 ReplicatedWallSlidePosePercent = 0;
 
 	//덫 효과는 서버 시각 기준 끝 시각으로 복제해, 소유 클라이언트의 이동 예측도 같은 속도를 씀
 	UPROPERTY(Replicated)
