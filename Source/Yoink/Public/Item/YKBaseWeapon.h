@@ -73,6 +73,11 @@ protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
     EYKWeaponType WeaponType = EYKWeaponType::None;
 
+    //든 사람 메시에서 이 무기만 붙을 소켓임. 무기마다 쥐는 위치가 달라서 캐릭터 메시에 소켓을 달고 에디터에서 맞춤
+    //비어 있거나 캐릭터 메시에 이 소켓이 없으면 근접·원거리 기본 손 소켓에 붙음
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon|Socket")
+    FName HandSocketName;
+
     //두 손으로 드는 무기인지임. 표에서 읽음
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
     bool bTwoHanded = false;
@@ -171,6 +176,11 @@ public:
     bool GetLeftHandTarget(FVector& OutLocation) const;
 
     //든 사람 메시에서 붙을 소켓 이름임. 표의 무기 종류가 원거리면 왼손, 나머지는 None이라 운반 컴포넌트의 기본 무기 소켓(오른손)에 붙음
+    virtual FName GetHandSocketName() const
+    {
+        return HandSocketName;
+    }
+
     FName GetAttachSocketName() const
     {
         return WeaponType == EYKWeaponType::Ranged ? FName(TEXT("Weapon_L")) : NAME_None;

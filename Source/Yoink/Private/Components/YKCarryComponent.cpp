@@ -545,6 +545,12 @@ FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 		return CarrySocketName;
 	}
 
+	//무기 BP에서 정한 전용 소켓이 캐릭터 메시에 있으면 먼저 씀
+	if (HasCarrySocket(Weapon->GetHandSocketName()))
+	{
+		return Weapon->GetHandSocketName();
+	}
+
 	//공격 분기와 같은 무기 클래스를 기준으로 캐릭터의 손 소켓을 선택함
 	static const FName MeleeSocket(TEXT("Weapon_Melee"));
 	static const FName RangedSocket(TEXT("Weapon_Ranged"));

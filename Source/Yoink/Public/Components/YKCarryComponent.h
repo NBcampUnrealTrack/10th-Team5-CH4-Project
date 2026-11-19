@@ -124,6 +124,9 @@ public:
 	// 서버에서 호출함. 운반 중인 아이템을 반납하고 점수를 반환함
 	bool DepositCarriedItem(int32 TeamID, int32& OutItemValue);
 
+	//중간 칸의 아이템이 빠지면 남은 아이템을 앞 칸부터 다시 붙임. 원거리 무기가 발사 소켓으로 옮길 때도 부름
+	void ReattachCarriedItems();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -139,9 +142,6 @@ private:
 
 	//소켓 회전을 따르며 일반 운반물의 밑면을 이전 물건 위에 맞춤
 	bool AttachToCarrySocket(AYKBaseItem* Item, FName SocketName) const;
-
-	//중간 칸의 아이템이 빠지면 남은 아이템을 앞 칸부터 다시 붙임
-	void ReattachCarriedItems();
 
 	//목록이 바뀐 뒤 복제와 충돌 무시 관계를 갱신함
 	void CommitCarriedItems(const TArray<AYKBaseItem*>& PreviousItems);
