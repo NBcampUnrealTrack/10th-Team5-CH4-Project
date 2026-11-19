@@ -18,8 +18,12 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
+#include "GameFramework/RotatingMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/StaticMesh.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Hearing.h"
 #include "Sound/SoundAttenuation.h"
@@ -33,6 +37,64 @@ static const TCHAR* const LungeRootMotionName = TEXT("PoliceLunge");
 
 AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 {
+	//상태이상 겉모습은 플레이어와 같은 에셋을 씀. 캡슐에 붙여 몸 애니메이션과 상관없이 자리를 지킴
+	StatusElectricity = CreateDefaultSubobject<UNiagaraComponent>(TEXT("StatusElectricity"));
+	StatusElectricity->SetupAttachment(GetCapsuleComponent());
+	StatusElectricity->SetAutoActivate(false);
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ElectricityAsset(TEXT("/Game/AYoink/Maps/SoStylized/Effects/Systems/NS_Cat_StunElectricity.NS_Cat_StunElectricity"));
+	StatusElectricity->SetAsset(ElectricityAsset.Object);
+
+	StatusAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("StatusAudio"));
+	StatusAudio->SetupAttachment(GetCapsuleComponent());
+	StatusAudio->SetAutoActivate(false);
+
+	FrozenIce = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FrozenIce"));
+	FrozenIce->SetupAttachment(GetCapsuleComponent());
+	FrozenIce->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FrozenIce->SetCanEverAffectNavigation(false);
+	FrozenIce->SetCastShadow(false);
+	FrozenIce->SetHiddenInGame(true);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> IceMesh(TEXT("/Game/Marketplace/LPRiverForest/Meshes/Rocks/SM_LPRock01.SM_LPRock01"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> IceMaterial(TEXT("/Game/AYoink/Characters/Materials/M_FrozenIceChunk.M_FrozenIceChunk"));
+	FrozenIce->SetStaticMesh(IceMesh.Object);
+	FrozenIce->SetMaterial(0, IceMaterial.Object);
+
+	//캡슐 꼭대기 조금 위에서 별 3개가 빙글빙글 돎
+	DizzyStars = CreateDefaultSubobject<USceneComponent>(TEXT("DizzyStars"));
+	DizzyStars->SetupAttachment(GetCapsuleComponent());
+	DizzyStars->SetRelativeLocation(FVector(0.0f, 0.0f, 100.0f));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> StarMesh(TEXT("/Game/Marketplace/PickupAssets-FREE28StylizedCollectiblesPack/MS_Star.MS_Star"));
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		UStaticMeshComponent* Star = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("DizzyStar%d"), Index));
+		Star->SetupAttachment(DizzyStars);
+		Star->SetStaticMesh(StarMesh.Object);
+		Star->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Star->SetCanEverAffectNavigation(false);
+		Star->SetCastShadow(false);
+		Star->SetHiddenInGame(true);
+		//MS_Star는 피벗이 메시 중심에서 떨어져 있어서 중심을 빼서 원 위에 놓음. 납작한 면이 바깥을 봄
+		const float StarScale = 0.2f;
+		const FRotator Around(0.0f, Index * 120.0f, 0.0f);
+		const FVector Center = StarMesh.Object ? StarMesh.Object->GetBounds().Origin : FVector::ZeroVector;
+		Star->SetRelativeScale3D(FVector(StarScale));
+		Star->SetRelativeRotation(Around);
+		Star->SetRelativeLocation(Around.RotateVector(FVector(0.0f, 30.0f, 0.0f) - Center * StarScale));
+	}
+	DizzyStarsRotation = CreateDefaultSubobject<URotatingMovementComponent>(TEXT("DizzyStarsRotation"));
+	DizzyStarsRotation->SetUpdatedComponent(DizzyStars);
+	DizzyStarsRotation->RotationRate = FRotator(0.0f, 360.0f, 0.0f);
+	DizzyStarsRotation->SetAutoActivate(false);
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> StunLoopAsset(TEXT("/Game/AYoink/Audio/SW_Cat_StunLoop.SW_Cat_StunLoop"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DanceMusicAsset(TEXT("/Game/AYoink/Audio/SW_Cat_DanceMusic.SW_Cat_DanceMusic"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> FrozenSoundAsset(TEXT("/Game/AYoink/Audio/SW_FrozenIce.SW_FrozenIce"));
+	StunLoopSound = StunLoopAsset.Object;
+	DanceMusic = DanceMusicAsset.Object;
+	FrozenSound = FrozenSoundAsset.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StunOverlayAsset(TEXT("/Game/AYoink/Characters/Materials/M_Cat_StunOverlay.M_Cat_StunOverlay"));
+	StunOverlayMaterial = StunOverlayAsset.Object;
+
 	LookAroundAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("LookAroundAudio"));
 	LookAroundAudio->SetupAttachment(GetRootComponent());
 	LookAroundAudio->bAutoActivate = false;
@@ -63,8 +125,8 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
 	//시험용 값임. 플레이어와 같은 시간 동안 걸려 있음. 0.5일 때는 공중에 떠 있는 동안 풀렸음
 	StatusEffectComponent->StatusDurationMultiplier = 1.0f;
-	//플레이어 무기에 맞아도 날아가지 않고 그 자리에서 쓰러짐
-	StatusEffectComponent->bCanBeLaunched = false;
+	//물리로 쓰러지면 어색해서 래그돌 무기에 맞으면 피격 모션만 재생함
+	StatusEffectComponent->bUseRagdollPhysics = false;
 
 	//플레이어 근접 무기와 같은 판정 박스를 씀. 콜리전 설정은 컴포넌트가 맡음
 	AttackHitCollision = CreateDefaultSubobject<UYKMeleeHitBoxComponent>(TEXT("AttackHitCollision"));
@@ -152,6 +214,9 @@ void AYKAIPoliceCharacter::BeginPlay()
 	}
 	OnRep_AttackAudioActive();
 
+	//상태 변화 알림은 서버와 클라이언트 모두에서 와서 겉모습은 여기서 함께 처리함
+	StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKAIPoliceCharacter::HandleStatusVisualChanged);
+
 	if (HasAuthority())
 	{
 		StatusEffectComponent->OnStatusChanged.AddDynamic(this, &AYKAIPoliceCharacter::HandleStatusChanged);
@@ -222,6 +287,58 @@ void AYKAIPoliceCharacter::HandleStatusChanged(EYKStatusEffect NewStatus)
 
 	AIController->StopMovement();
 	BrainComponent->PauseLogic(TEXT("Status applied"));
+}
+
+void AYKAIPoliceCharacter::HandleStatusVisualChanged(EYKStatusEffect NewStatus)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	//이전 상태 겉모습을 먼저 끔
+	StatusElectricity->Deactivate();
+	StatusAudio->Stop();
+	FrozenIce->SetHiddenInGame(true);
+
+	//감전·빙결은 맞은 자세 그대로 멈춤
+	GetMesh()->bPauseAnims = NewStatus == EYKStatusEffect::Shocked || NewStatus == EYKStatusEffect::Frozen;
+	//감전 중에만 몸을 빛나게 함
+	GetMesh()->SetOverlayMaterial(NewStatus == EYKStatusEffect::Shocked ? StunOverlayMaterial.Get() : nullptr);
+	//기절·래그돌 중에만 머리 위 별을 띄우고 돌림
+	const bool bDizzy = NewStatus == EYKStatusEffect::Stunned || NewStatus == EYKStatusEffect::Ragdoll;
+	DizzyStars->SetHiddenInGame(!bDizzy, true);
+	DizzyStarsRotation->SetActive(bDizzy);
+
+	if (NewStatus == EYKStatusEffect::Shocked)
+	{
+		StatusElectricity->Activate(true);
+		StatusAudio->SetSound(StunLoopSound);
+		StatusAudio->Play();
+	}
+	else if (NewStatus == EYKStatusEffect::Dancing)
+	{
+		StatusAudio->SetSound(DanceMusic);
+		StatusAudio->Play();
+	}
+	else if (NewStatus == EYKStatusEffect::Frozen && FrozenIce->GetStaticMesh())
+	{
+		//멈춘 자세의 몸 메시 범위를 캡슐 기준으로 읽어 팔 끝까지 덮게 얼음 크기를 맞춤
+		const FBox Body = GetMesh()->CalcBounds(GetMesh()->GetRelativeTransform()).GetBox();
+		const FVector BodySize = Body.GetSize();
+		//방향을 돌려도 몸이 삐져나오지 않게 앞뒤·좌우 중 넓은 쪽으로 맞춤
+		const float Horizontal = FMath::Max(BodySize.X, BodySize.Y);
+		const FBoxSphereBounds MeshBounds = FrozenIce->GetStaticMesh()->GetBounds();
+		const FVector MeshSize = (MeshBounds.BoxExtent * 2.0f).ComponentMax(FVector(KINDA_SMALL_NUMBER));
+		const FVector Scale = FVector(Horizontal / MeshSize.X, Horizontal / MeshSize.Y, BodySize.Z / MeshSize.Z) * 1.35f;
+		//기울이면 모서리가 몸 범위를 벗어나서 좌우 방향만 랜덤으로 돌림
+		const FRotator Rotation(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f);
+		FrozenIce->SetRelativeRotation(Rotation);
+		FrozenIce->SetRelativeScale3D(Scale);
+		FrozenIce->SetRelativeLocation(Body.GetCenter() - Rotation.RotateVector(MeshBounds.Origin * Scale));
+		FrozenIce->SetHiddenInGame(false);
+		UGameplayStatics::PlaySoundAtLocation(this, FrozenSound, GetActorLocation());
+	}
 }
 
 void AYKAIPoliceCharacter::UpdateDayNight()
