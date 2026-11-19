@@ -176,6 +176,12 @@ void UYKLobbyWidget::RefreshPlayerList()
     // 방장만 게임 시작 가능
     if (IsValid(StartMatchButton))
     {
+        StartMatchButton->SetVisibility(
+            bIsLeader
+            ? ESlateVisibility::Visible
+            : ESlateVisibility::Collapsed
+        );
+
         StartMatchButton->SetIsEnabled(
             IsValid(LocalPlayerState) &&
             bIsLeader &&
@@ -186,6 +192,12 @@ void UYKLobbyWidget::RefreshPlayerList()
     // 일반 플레이어만 준비 가능
     if (IsValid(ReadyButton))
     {
+        ReadyButton->SetVisibility(
+            bIsLeader
+            ? ESlateVisibility::Collapsed
+            : ESlateVisibility::Visible
+        );
+
         ReadyButton->SetIsEnabled(
             IsValid(LocalPlayerState) && !bIsLeader
         );
