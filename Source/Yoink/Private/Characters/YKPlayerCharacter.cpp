@@ -1083,27 +1083,34 @@ void AYKPlayerCharacter::StartPunch()
 	//팔을 뻗는 프레임 구간에서만 판정함. 재생 속도가 느리면 실제 시간도 그만큼 늘어남
 	const double FrameRate = FMath::Max(1.0, PunchClip->GetSamplingFrameRate().AsDecimal());
 	const float StartDelay = static_cast<float>(PunchHitStartFrame / FrameRate / Rate);
-	const float WindowSeconds = static_cast<float>(FMath::Max(1, PunchHitEndFrame - PunchHitStartFrame) / FrameRate / Rate);
-	const FTimerDelegate EndWindow = FTimerDelegate::CreateWeakLambda(this, [this]()
-	{
-		PunchHitCollision->EndHitTrace();
-	});
-	const FTimerDelegate BeginWindow = FTimerDelegate::CreateWeakLambda(this, [this, EndWindow, WindowSeconds]()
-	{
-		//켜는 순간 이미 주먹 안에 있는 대상도 바로 확인함
-		PunchHitCollision->BeginHitTrace();
-		GetWorldTimerManager().SetTimer(PunchHitEndTimer, EndWindow, WindowSeconds, false);
-		//팔을 뻗는 순간 한 발 내디뎌 리치를 보완함
-		StartAttackLunge(AttackLungeSpeed);
-	});
+	PunchHitWindowSeconds = static_cast<float>(FMath::Max(1, PunchHitEndFrame - PunchHitStartFrame) / FrameRate / Rate);
 	if (StartDelay > 0.0f)
 	{
-		GetWorldTimerManager().SetTimer(PunchHitWindowTimer, BeginWindow, StartDelay, false);
+		GetWorldTimerManager().SetTimer(PunchHitWindowTimer, this, &AYKPlayerCharacter::BeginPunchHitWindow, StartDelay, false);
 	}
 	else
 	{
-		BeginWindow.Execute();
+		BeginPunchHitWindow();
 	}
+}
+
+void AYKPlayerCharacter::BeginPunchHitWindow()
+{
+	//켜는 순간 이미 주먹 안에 있는 대상도 바로 확인함
+	PunchHitCollision->BeginHitTrace();
+	//누리 서버: 위 확인 중에 OnPunchHit -> EndPunch로 주먹이 끝났으면 끝 예약과 돌진을 하지 않음
+	if (!PunchMontage.IsValid())
+	{
+		return;
+	}
+	GetWorldTimerManager().SetTimer(PunchHitEndTimer, this, &AYKPlayerCharacter::EndPunchHitWindow, PunchHitWindowSeconds, false);
+	//팔을 뻗는 순간 한 발 내디뎌 리치를 보완함
+	StartAttackLunge(AttackLungeSpeed);
+}
+
+void AYKPlayerCharacter::EndPunchHitWindow()
+{
+	PunchHitCollision->EndHitTrace();
 }
 
 void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)

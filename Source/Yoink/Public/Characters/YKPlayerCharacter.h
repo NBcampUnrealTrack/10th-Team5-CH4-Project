@@ -518,6 +518,13 @@ private:
 	//주먹 판정을 끄고 맞힌 대상 목록과 모션 알림 연결을 비움
 	void EndPunch();
 
+	//누리 서버: 판정 시작/끝 타이머 콜백. 람다 대신 멤버 함수라 실행 중에 타이머가 지워져도 캡처가 사라지지 않음
+	void BeginPunchHitWindow();
+	void EndPunchHitWindow();
+
+	//이번 주먹의 판정 유지 시간. StartPunch에서 계산해 BeginPunchHitWindow가 씀
+	float PunchHitWindowSeconds = 0.0f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged")
 	TObjectPtr<UAnimSequence> RangedFireAnimation;
 
