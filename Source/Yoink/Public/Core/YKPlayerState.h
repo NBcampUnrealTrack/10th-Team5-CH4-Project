@@ -81,11 +81,11 @@ private:
 
     //전체 채널: 이 거리(cm)까지는 원래 크기
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Voice", meta = (AllowPrivateAccess = "true"))
-    float AllChannelFullVolumeRadius = 400.0f;
+    float AllChannelFullVolumeRadius = 1000.0f;
 
     //전체 채널: 원래 크기 거리에서 이만큼(cm) 더 가면 안 들림
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Voice", meta = (AllowPrivateAccess = "true"))
-    float AllChannelFalloffDistance = 2000.0f;
+    float AllChannelFalloffDistance = 4000.0f;
 
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 

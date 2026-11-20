@@ -6,6 +6,7 @@
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Characters/YKPlayerCharacter.h"
 
 AYKLobbyGameMode::AYKLobbyGameMode()
 {
@@ -91,6 +92,12 @@ void AYKLobbyGameMode::PostLogin(APlayerController* NewPlayer)
 	{
 		JoinedPlayerState->AssignTeam(GetLeastPopulatedTeam());
 		UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 님이 %s 팀에 배정되었습니다."), *JoinedPlayerState->GetPlayerName(), *UEnum::GetValueAsString(JoinedPlayerState->GetTeamId()));
+
+		//누리 서버: 캐릭터는 Super::PostLogin 안에서 팀이 정해지기 전에 빙의됨 (GameModeBase.cpp 1041, 1080). 그래서 팀을 정한 뒤 옷 색을 다시 입힘
+		if (AYKPlayerCharacter* JoinedCharacter = NewPlayer->GetPawn<AYKPlayerCharacter>())
+		{
+			JoinedCharacter->RefreshTeamAppearance();
+		}
 	}
 	
 	AssignLeaderIfMissing(NewPlayer);
@@ -151,6 +158,23 @@ void AYKLobbyGameMode::Logout(AController* Exiting)
 		break;
 	}
 	
+}
+
+void AYKLobbyGameMode::ChangePlayerTeam(APlayerController* PlayerController, EYKTeam NewTeam)
+{
+	AYKPlayerState* YoinkPlayerState = PlayerController != nullptr ? PlayerController->GetPlayerState<AYKPlayerState>() : nullptr;
+	if (YoinkPlayerState == nullptr || NewTeam == EYKTeam::None || YoinkPlayerState->GetTeamId() == NewTeam) { return; }
+
+	//팀은 인원 상관없이 자유롭게 바꿈. 3대3이 맞는지는 게임 시작할 때(StartMatch) 검사함
+	YoinkPlayerState->AssignTeam(NewTeam);
+
+	//옷 색은 캐릭터의 복제 변수로 다른 사람 화면에도 바뀜
+	if (AYKPlayerCharacter* PlayerCharacter = PlayerController->GetPawn<AYKPlayerCharacter>())
+	{
+		PlayerCharacter->RefreshTeamAppearance();
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 님이 %s 팀으로 바꿨습니다."), *YoinkPlayerState->GetPlayerName(), *UEnum::GetValueAsString(NewTeam));
 }
 
 EYKTeam AYKLobbyGameMode::GetLeastPopulatedTeam() const

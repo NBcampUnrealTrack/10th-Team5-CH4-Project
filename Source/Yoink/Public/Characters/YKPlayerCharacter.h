@@ -109,6 +109,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Team Appearance")
 	void ApplyTeamAppearance(int32 TeamId);
 
+	//누리 서버: PlayerState의 팀으로 옷 색 번호를 정해 복제함. 빙의할 때와 로비에서 팀이 바뀔 때 서버가 부름
+	void RefreshTeamAppearance();
+
 	//소유 플레이어의 공격 입력을 서버로 전달함
 	void RequestAttack();
 
