@@ -56,6 +56,9 @@ protected:
     //현재 단계에 맞는 볼륨의 아이템을 생성함
     void SpawnItemsForPhase(EYKPhase Phase);
 
+    // 모든 플레이어를 팀별 스폰 위치로 이동
+    void ResetPlayersToTeamSpawnPoints();
+
     // 다음 단계로 전환
     void AdvancePhase();
 

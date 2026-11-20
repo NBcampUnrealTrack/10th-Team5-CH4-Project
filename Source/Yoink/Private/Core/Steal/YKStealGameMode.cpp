@@ -8,6 +8,10 @@
 #include "Item/YKItemSpawnManager.h"
 #include "Item/YKItemSpawnVolume.h"
 #include "EngineUtils.h"
+#include "Core/YKPlayerState.h"
+#include "GameFramework/PlayerStart.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 
 AYKStealGameMode::AYKStealGameMode()
 {
@@ -85,7 +89,124 @@ void AYKStealGameMode::SpawnItemsForPhase(EYKPhase Phase)
 
 }
 
+void AYKStealGameMode::ResetPlayersToTeamSpawnPoints()
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
 
+    // 팀별 스폰 위치 수집
+    TArray<APlayerStart*> Team0SpawnPoints;
+    TArray<APlayerStart*> Team1SpawnPoints;
+
+    for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+    {
+        APlayerStart* SpawnPoint = *It;
+
+        if (!IsValid(SpawnPoint))
+        {
+            continue;
+        }
+
+        if (SpawnPoint->ActorHasTag(TEXT("Team0")))
+        {
+            Team0SpawnPoints.Add(SpawnPoint);
+        }
+        else if (SpawnPoint->ActorHasTag(TEXT("Team1")))
+        {
+            Team1SpawnPoints.Add(SpawnPoint);
+        }
+    }
+
+    // 팀별 스폰 인덱스
+    int32 Team0Index = 0;
+    int32 Team1Index = 0;
+
+    // 모든 플레이어 순회
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        APlayerController* PlayerController = It->Get();
+
+        if (!IsValid(PlayerController))
+        {
+            continue;
+        }
+
+        AYKPlayerState* PlayerState =
+            PlayerController->GetPlayerState<AYKPlayerState>();
+
+        APawn* PlayerPawn = PlayerController->GetPawn();
+
+        if (!IsValid(PlayerState) || !IsValid(PlayerPawn))
+        {
+            continue;
+        }
+
+        APlayerStart* TargetSpawnPoint = nullptr;
+
+        // 팀 확인
+        switch (PlayerState->GetTeamId())
+        {
+        case EYKTeam::Team0:
+
+            if (Team0SpawnPoints.IsValidIndex(Team0Index))
+            {
+                TargetSpawnPoint = Team0SpawnPoints[Team0Index];
+                Team0Index++;
+            }
+
+            break;
+
+        case EYKTeam::Team1:
+
+            if (Team1SpawnPoints.IsValidIndex(Team1Index))
+            {
+                TargetSpawnPoint = Team1SpawnPoints[Team1Index];
+                Team1Index++;
+            }
+
+            break;
+
+        default:
+            continue;
+        }
+
+        if (!IsValid(TargetSpawnPoint))
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("[Spawn] No available spawn point for player: %s"),
+                *PlayerState->GetPlayerName()
+            );
+
+            continue;
+        }
+
+        // 캐릭터 위치 및 방향 변경
+        PlayerPawn->SetActorLocationAndRotation(
+            TargetSpawnPoint->GetActorLocation(),
+            TargetSpawnPoint->GetActorRotation(),
+            false,
+            nullptr,
+            ETeleportType::TeleportPhysics
+        );
+
+        // 플레이어 시점도 스폰 위치 방향에 맞춤
+        PlayerController->SetControlRotation(
+            TargetSpawnPoint->GetActorRotation()
+        );
+
+        UE_LOG(
+            LogTemp,
+            Log,
+            TEXT("[Spawn] %s moved to %s"),
+            *PlayerState->GetPlayerName(),
+            *TargetSpawnPoint->GetName()
+        );
+    }
+}
 
 
 bool AYKStealGameMode::ValidatePhaseData() const
@@ -129,6 +250,9 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
     }
 
     CurrentPhaseIndex = PhaseIndex;
+
+    // 페이즈 시작 시 모든 플레이어를 팀별 스폰 위치로 이동
+    ResetPlayersToTeamSpawnPoints();
 
     const FStealPhaseInfo& PhaseInfo =
         PhaseData->PhaseList[CurrentPhaseIndex];
