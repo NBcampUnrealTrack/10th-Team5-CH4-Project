@@ -28,6 +28,8 @@
 //HUD희중
 #include "Blueprint/UserWidget.h"
 #include "Core/Steal/YKStealGameState.h"
+#include "OnlineSubsystem.h"
+#include "Interfaces/VoiceInterface.h"
 #include "UI/Steal/YKStealHUDWidget.h"
 #include "UI/Steal/YKDayPhaseWidget.h"
 #include "UI/YKLobbyWidget.h"
@@ -1608,6 +1610,25 @@ void AYKPlayerController::ClientEnableNetworkVoice_Implementation(bool bEnable)
 	if (GameUserSettings != nullptr && GameUserSettings->IsAlwaysOnVoice())
 	{
 		ChangeVoiceMode(true, AlwaysOnVoiceChannel);
+	}
+}
+
+void AYKPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
+{
+	Super::PreClientTravel(PendingURL, TravelType, bIsSeamlessTravel);
+
+	//엔진은 맵 로드가 끝난 뒤에야 재생 컴포넌트를 정리함 (VoiceEngineImpl.cpp 710). 그때는 옛 월드가 이미 지워져서 늦음
+	//옛 월드가 살아 있는 지금 말하는 사람을 전부 내림 (VoiceEngineImpl.cpp 392 UnregisterRemoteTalker -> Cleanup)
+	//다음 목소리 패킷이 오면 엔진이 새 월드에서 다시 만들어 줌 (VoiceEngineImpl.cpp 542 FindOrAdd, 571 CreateVoiceSynthComponent)
+	if (!IsLocalController())
+	{
+		return;
+	}
+	IOnlineSubsystem* OnlineSubsystem = IOnlineSubsystem::Get();
+	IOnlineVoicePtr VoiceInterface = OnlineSubsystem != nullptr ? OnlineSubsystem->GetVoiceInterface() : nullptr;
+	if (VoiceInterface.IsValid())
+	{
+		VoiceInterface->RemoveAllRemoteTalkers();
 	}
 }
 

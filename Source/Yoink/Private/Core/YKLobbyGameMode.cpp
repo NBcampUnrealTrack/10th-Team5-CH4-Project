@@ -5,6 +5,7 @@
 #include "Core/YKSessionSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
+#include "UObject/ConstructorHelpers.h"
 
 AYKLobbyGameMode::AYKLobbyGameMode()
 {
@@ -18,6 +19,13 @@ AYKLobbyGameMode::AYKLobbyGameMode()
 
 	//PlayerState 값(팀)을 CopyProperties로 넘길 수 있음
 	bUseSeamlessTravel = true;
+
+	//로비에서도 경기와 같은 캐릭터로 돌아다님. 지정이 없으면 엔진 기본 폰(공)이 나옴 (YKGameMode.cpp와 같은 BP)
+	static ConstructorHelpers::FClassFinder<APawn> PlayerPawnClassFinder(TEXT("/Game/AYoink/Characters/Blueprints/BP_YKPlayerCharacter"));
+	if (PlayerPawnClassFinder.Succeeded())
+	{
+		DefaultPawnClass = PlayerPawnClassFinder.Class;
+	}
 }
 
 void AYKLobbyGameMode::TravelToMatch()

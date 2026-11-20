@@ -306,6 +306,9 @@ private:
 		//서버가 접속, 맵 이동 때마다 보내는 "보이스 시작 상태". 저장된 설정이 항상 켜기면 여기서 켬
 		virtual void ClientEnableNetworkVoice_Implementation(bool bEnable) override;
 
+		//누리 서버: 맵 이동 직전에 다른 사람 목소리 재생 컴포넌트를 정리함. 안 하면 옛 월드가 지워진 뒤 오디오 스레드가 터짐
+		virtual void PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel) override;
+
 		//항상 켜기 모드인지 (설정 화면에서 바꿈)
 		UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Voice", meta = (AllowPrivateAccess = "true"))
 		bool bAlwaysOnVoice = false;
