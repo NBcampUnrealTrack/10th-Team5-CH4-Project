@@ -28,7 +28,7 @@ AYKAIPoliceController::AYKAIPoliceController()
 	UAIPerceptionComponent* SightPerception = CreateDefaultSubobject<UAIPerceptionComponent>(TEXT("AIPerception"));
 	UAISenseConfig_Sight* SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(TEXT("SightConfig"));
 
-	//시작값임. 빙의하면 경찰 캐릭터의 낮밤 시야 값으로 바뀜
+	//시작값임. 빙의하면 경찰 캐릭터의 시야 값으로 바뀜
 	SightConfig->SightRadius = 2000.0f;
 	SightConfig->LoseSightRadius = 2200.0f;
 	SightConfig->PeripheralVisionAngleDegrees = 75.0f;
@@ -36,7 +36,7 @@ AYKAIPoliceController::AYKAIPoliceController()
 	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;
 
 	UAISenseConfig_Hearing* HearingConfig = CreateDefaultSubobject<UAISenseConfig_Hearing>(TEXT("HearingConfig"));
-	//시험용 값임. 벽 너머와 등 뒤의 소리도 이 거리 안이면 들음. 단위는 cm임
+	//벽 너머와 등 뒤의 소리도 이 거리 안이면 들음. 단위는 cm임
 	HearingConfig->HearingRange = 1000.0f;
 	//소리는 순간 이벤트라 1초 뒤 잊게 함. 기본값이면 계속 들린 상태로 남음
 	HearingConfig->SetMaxAge(1.0f);

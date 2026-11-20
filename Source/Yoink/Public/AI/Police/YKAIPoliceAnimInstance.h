@@ -16,7 +16,7 @@ public:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
 private:
-	//시험용 값임. 이보다 느리면 멈춘 걸로 봄. 단위는 cm/s
+	//이보다 느리면 멈춘 걸로 봄. 단위는 cm/s
 	UPROPERTY(EditDefaultsOnly, Category = "Locomotion", meta = (ClampMin = "0.0", Units = "cm/s"))
 	float MovementThreshold = 10.0f;
 

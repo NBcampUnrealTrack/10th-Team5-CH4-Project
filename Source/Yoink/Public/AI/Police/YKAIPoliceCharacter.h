@@ -8,7 +8,6 @@
 class UAnimMontage;
 class AYKBaseItem;
 class UAudioComponent;
-class UDecalComponent;
 class UMaterialInterface;
 class UNiagaraComponent;
 class URotatingMovementComponent;
@@ -128,15 +127,15 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Police|Attack")
 	TObjectPtr<UYKMeleeHitBoxComponent> AttackHitCollision;
 
-	//시험용 값임. 공격을 시작하고 대상 앞까지 돌진하는 시간임. 짧을수록 빨리 붙음
+	//공격을 시작하고 대상 앞까지 돌진하는 시간임. 짧을수록 빨리 붙음
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack", meta = (ClampMin = "0.05"))
 	float AttackLungeDuration = 0.25f;
 
-	//시험용 값임. 공격 모션 재생 속도. 공격이 끝나는 시간도 같이 빨라짐
+	//공격 모션 재생 속도. 공격이 끝나는 시간도 같이 빨라짐
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack", meta = (ClampMin = "0.1"))
 	float AttackPlayRate = 1.0f;
 
-	//시험용 값임. 무기 등급 중간 기준이고 클수록 멀리 날아감
+	//무기 등급 중간 기준이고 클수록 멀리 날아감
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack", meta = (ClampMin = "0.0"))
 	float AttackDamage = 50.0f;
 
@@ -193,45 +192,6 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Status")
 	TObjectPtr<UMaterialInterface> StunOverlayMaterial;
 
-	//페이즈를 읽어 낮밤이 바뀌었을 때만 적용함
-	void UpdateDayNight();
-
-	//시야 데칼은 모든 기기에서, 시야 판정은 서버에서 바꿈
-	void ApplyDayNight();
-
-	//바닥에 투사할 범위 데칼을 만듦
-	UDecalComponent* CreateRangeDecal(FName Name);
-
-	//데칼 크기와 색, 부채꼴 각도를 바꿈. HalfAngle이 180이면 원임
-	void SetRangeDecal(UDecalComponent* Decal, const FLinearColor& Color, float Radius, float HalfAngle) const;
-
-	//거리·소리 범위를 눈으로 확인할 때 켬. 시야는 밤에 항상 보임
-	UPROPERTY(EditAnywhere, Category = "Police|Debug")
-	bool bShowDetectionRange = false;
-
-	//데칼을 하나씩 끄는 칸임. 켜져 있으면 위 규칙대로 보이고, 끄면 그 데칼만 안 보임
-	UPROPERTY(EditAnywhere, Category = "Police|Debug")
-	bool bShowSightDecal = true;
-
-	UPROPERTY(EditAnywhere, Category = "Police|Debug")
-	bool bShowDistanceDecal = true;
-
-	UPROPERTY(EditAnywhere, Category = "Police|Debug")
-	bool bShowHearingDecal = true;
-
-	//Color, HalfAngle 파라미터를 가진 데칼 머티리얼임
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Debug")
-	TObjectPtr<UMaterialInterface> DetectionDecalMaterial;
-
-	UPROPERTY(VisibleAnywhere, Category = "Police|Debug")
-	TObjectPtr<UDecalComponent> SightDecal;
-
-	UPROPERTY(VisibleAnywhere, Category = "Police|Debug")
-	TObjectPtr<UDecalComponent> DistanceDecal;
-
-	UPROPERTY(VisibleAnywhere, Category = "Police|Debug")
-	TObjectPtr<UDecalComponent> HearingDecal;
-
 	//레벨에 놓은 경찰마다 순찰 지점을 넣을 수 있게 UPROPERTY로 노출함
 	UPROPERTY(VisibleAnywhere, Category = "Police|Patrol")
 	TObjectPtr<UYKAIPatrolComponent> PatrolComponent;
@@ -243,27 +203,11 @@ private:
 	//공격 모션이 끝나는 시각임. 서버에서 공격 중인지 알 때 씀
 	float AttackAnimationEndTime = 0.0f;
 
-	//시험용 값임. 단위는 cm임
+	//보는 거리임. 손전등이 닿는 거리도 이 값을 씀. 단위는 cm임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Sight", meta = (ClampMin = "0.0"))
-	float DaySightRadius = 2000.0f;
+	float SightRadius = 2000.0f;
 
-	//시험용 값임. 정면에서 한쪽으로 보는 각도임. 단위는 도임
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Sight", meta = (ClampMin = "0.0", ClampMax = "180.0"))
-	float DaySightAngle = 75.0f;
-
-	//시험용 값임. 손전등이 닿는 거리도 이 값을 씀. 단위는 cm임
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Sight", meta = (ClampMin = "0.0"))
-	float NightSightRadius = 2000.0f;
-
-	//시험용 값임. 손전등 각도도 이 값을 씀. 단위는 도임
+	//정면에서 한쪽으로 보는 각도임. 손전등 각도도 이 값을 씀. 단위는 도임
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Sight", meta = (ClampMin = "0.0", ClampMax = "80.0"))
-	float NightSightAngle = 75.0f;
-
-	//페이즈가 없는 시험 맵에서 밤을 확인할 때 켬
-	UPROPERTY(EditAnywhere, Category = "Police|Sight")
-	bool bTestNight = false;
-
-	bool bIsNight = false;
-
-	FTimerHandle DayNightTimer;
+	float SightAngle = 75.0f;
 };

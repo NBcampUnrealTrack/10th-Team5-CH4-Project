@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
 #include "Components/StaticMeshComponent.h"
+#include "Item/YKItemSpawnLocationModifier.h"
 
 // Sets default values
 AYKItemSpawnVolume::AYKItemSpawnVolume()
@@ -121,7 +122,8 @@ void AYKItemSpawnVolume::SpawnInitialItems(
     );
 
     // Box 영역 크기
-    const FVector Extent = SpawnCollision->GetScaledBoxExtent();
+    //TransformPosition에서 배율을 곱하므로 배율 없는 크기로 뽑음. Scaled를 쓰면 배율이 두 번 곱해져 볼륨 밖에 생김
+    const FVector Extent = SpawnCollision->GetUnscaledBoxExtent();
 
     // Box Transform
     const FTransform BoxTransform =
@@ -134,6 +136,13 @@ void AYKItemSpawnVolume::SpawnInitialItems(
     UE_LOG(LogTemp, Log,
         TEXT("SpawnVolume: Attempting to spawn %d items."),
         RandomSpawnCount);
+
+    //금고처럼 아이템이 생기면 안 되는 곳에 놓은 모디파이어를 한 번 모아 둠
+    TArray<AYKItemSpawnLocationModifier*> LocationModifiers;
+    for (TActorIterator<AYKItemSpawnLocationModifier> It(GetWorld()); It; ++It)
+    {
+        LocationModifiers.Add(*It);
+    }
 
     for (int32 i = 0; i < RandomSpawnCount; ++i)
     {
@@ -155,12 +164,13 @@ void AYKItemSpawnVolume::SpawnInitialItems(
         const FVector LocalOffset(
             FMath::FRandRange(-Extent.X, Extent.X),
             FMath::FRandRange(-Extent.Y, Extent.Y),
-            Extent.Z + 50.0f
+            Extent.Z
         );
 
         // 월드 좌표 변환
+        //박스 윗면에서 월드 기준 50cm 위부터 쏨
         const FVector TraceStart =
-            BoxTransform.TransformPosition(LocalOffset);
+            BoxTransform.TransformPosition(LocalOffset) + FVector(0.0f, 0.0f, 50.0f);
 
         // 월드 Z축 아래 방향으로 탐색
         const FVector TraceEnd =
@@ -168,7 +178,7 @@ void AYKItemSpawnVolume::SpawnInitialItems(
 
         FHitResult HitResult;
 
-        const bool bHitFloor = GetWorld()->LineTraceSingleByChannel(
+        bool bHitFloor = GetWorld()->LineTraceSingleByChannel(
             HitResult,
             TraceStart,
             TraceEnd,
@@ -183,6 +193,25 @@ void AYKItemSpawnVolume::SpawnInitialItems(
                 TEXT("SpawnVolume: Floor not found. Index: %d"),
                 i);
 
+            continue;
+        }
+
+        //모디파이어 안에 떨어졌으면 가까운 옆면 밖으로 옮겨서 바닥을 다시 찾음
+        for (const AYKItemSpawnLocationModifier* Modifier : LocationModifiers)
+        {
+            FVector MovedPoint = HitResult.ImpactPoint;
+            if (IsValid(Modifier) && Modifier->PushOutside(MovedPoint))
+            {
+                bHitFloor = GetWorld()->LineTraceSingleByChannel(HitResult,
+                    FVector(MovedPoint.X, MovedPoint.Y, TraceStart.Z),
+                    FVector(MovedPoint.X, MovedPoint.Y, TraceEnd.Z),
+                    ECC_Visibility, QueryParams);
+                break;
+            }
+        }
+
+        if (!bHitFloor)
+        {
             continue;
         }
 

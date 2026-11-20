@@ -2,6 +2,7 @@
 
 
 #include "Core/Steal/YKStealGameMode.h"
+#include "AI/Police/YKAIPoliceSpawner.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Core/Steal/YKStealPhaseData.h"
 #include "Core/YKDataTables.h"
@@ -59,6 +60,12 @@ void AYKStealGameMode::StartPlay()
     }
 
     StartPhase(0);
+
+    //첫 페이즈 아이템을 뿌린 뒤에 켜야 경찰이 아이템과 겹치지 않는 빈자리에 생김. 이미 켜져 있으면 스포너가 무시함
+    for (TActorIterator<AYKAIPoliceSpawner> It(GetWorld()); It; ++It)
+    {
+        It->StartSpawning();
+    }
 }
 
 void AYKStealGameMode::SpawnItemsForPhase(EYKPhase Phase)
@@ -519,6 +526,12 @@ void AYKStealGameMode::FinishMatch()
     }
 
     StealGameState->SetMatchResult(Result);
+
+    //결과 화면에서 경찰이 계속 쫓지 않게 스포너가 만든 경찰을 없앰
+    for (TActorIterator<AYKAIPoliceSpawner> It(GetWorld()); It; ++It)
+    {
+        It->StopSpawning();
+    }
 
     
     StealGameState->SetPhaseState(

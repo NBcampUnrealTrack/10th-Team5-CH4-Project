@@ -17,6 +17,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Police|Spawn")
 	void StartSpawning();
 
+	//서버의 게임모드가 경기가 끝날 때 호출함. 더 만들지 않고 이 스포너가 만든 경찰과 컨트롤러를 없앰
+	UFUNCTION(BlueprintCallable, Category = "Police|Spawn")
+	void StopSpawning();
+
 private:
 	virtual void BeginPlay() override;
 
@@ -33,15 +37,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Police|Spawn")
 	bool bAutoStart = true;
 
-	//시험용 값임. 게임 시작 때 만드는 경찰 수임
+	//게임 시작 때 만드는 경찰 수임
 	UPROPERTY(EditAnywhere, Category = "Police|Spawn", meta = (ClampMin = "0"))
 	int32 PoliceCount = 2;
 
-	//시험용 값임. 마지막 날에 추가하는 경찰 수임
+	//마지막 날에 추가하는 경찰 수임
 	UPROPERTY(EditAnywhere, Category = "Police|Spawn", meta = (ClampMin = "0"))
 	int32 LastDayExtraCount = 1;
 
-	//시험용 값임. 시작 위치와 플레이어에게서 떨어져야 하는 거리임. 단위는 cm임
+	//시작 위치와 플레이어에게서 떨어져야 하는 거리임. 단위는 cm임
 	UPROPERTY(EditAnywhere, Category = "Police|Spawn", meta = (ClampMin = "0.0"))
 	float MinPlayerDistance = 1500.0f;
 

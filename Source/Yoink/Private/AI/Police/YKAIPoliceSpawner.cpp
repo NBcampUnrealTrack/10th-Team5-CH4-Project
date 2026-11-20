@@ -104,6 +104,31 @@ void AYKAIPoliceSpawner::StartSpawning()
 	GetWorldTimerManager().SetTimer(SpawnTimer, this, &AYKAIPoliceSpawner::UpdateSpawn, 1.0f, true);
 }
 
+void AYKAIPoliceSpawner::StopSpawning()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(SpawnTimer);
+
+	for (TActorIterator<AYKAIPoliceCharacter> It(GetWorld()); It; ++It)
+	{
+		AYKAIPoliceCharacter* Police = *It;
+		if (Police->GetOwner() != this)
+		{
+			continue;
+		}
+		//AI 컨트롤러는 경찰이 없어져도 남아서 같이 없앰
+		if (AController* PoliceController = Police->GetController())
+		{
+			PoliceController->Destroy();
+		}
+		Police->Destroy();
+	}
+}
+
 void AYKAIPoliceSpawner::UpdateSpawn()
 {
 	if (!HasAuthority())
@@ -190,6 +215,8 @@ bool AYKAIPoliceSpawner::SpawnPolice()
 		FActorSpawnParameters SpawnParameters;
 		//충돌 조정으로 금지 구역에 밀려나지 않게 빈 위치에서만 만듦
 		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
+		//경기가 끝날 때 이 스포너가 만든 경찰만 찾아 없애려고 주인으로 둠
+		SpawnParameters.Owner = this;
 		if (AYKAIPoliceCharacter* Police = GetWorld()->SpawnActor<AYKAIPoliceCharacter>(PoliceClass, Location, Rotation, SpawnParameters))
 		{
 			const UCapsuleComponent* SpawnedCapsule = Police->GetCapsuleComponent();
