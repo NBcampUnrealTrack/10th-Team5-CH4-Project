@@ -293,6 +293,14 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0"))
 	float WallJumpUpSpeedMultiplier = 0.9f;
 
+	//최대 약화 시 벽점프 높이가 빈손 높이에서 차지하는 비율임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float WallJumpCarryMinHeightRatio = 0.4f;
+
+	//벽점프가 최소 높이에 도달하는 운반 무게임. 단위는 아이템 무게 단위임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "1"))
+	float WallJumpCarryFullWeight = 60.0f;
+
 	//매달린 채 옆으로 움직이는 속도임. 단위는 cm/s임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0"))
 	float LedgeShimmySpeed = 80.0f;

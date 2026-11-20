@@ -501,9 +501,9 @@ bool UYKCarryComponent::IsCarrying() const
 	return !CarriedItems.IsEmpty();
 }
 
-float UYKCarryComponent::GetGroundSpeedMultiplier() const
+int32 UYKCarryComponent::GetCarriedWeight() const
 {
-	//무기는 속도를 줄이지 않고, 일반 아이템은 든 무게 합계에 비례해 느려짐. 무게 0인 과자·음료는 감속 없음
+	//지상 이동과 벽점프에는 무기를 제외한 운반물의 무게만 합산함
 	int32 TotalWeight = 0;
 	for (const AYKBaseItem* Item : CarriedItems)
 	{
@@ -512,13 +512,12 @@ float UYKCarryComponent::GetGroundSpeedMultiplier() const
 			TotalWeight += FMath::Max(0, Item->ItemWeight);
 		}
 	}
-	return FMath::Max(CarryMinSpeedMultiplier, 1.0f - TotalWeight * CarrySpeedLossPerWeight);
+	return TotalWeight;
 }
 
-bool UYKCarryComponent::AllowsWallJump() const
+float UYKCarryComponent::GetGroundSpeedMultiplier() const
 {
-	//무기도 손에 든 아이템이므로 빈손일 때만 벽점프를 허용함
-	return !IsCarrying();
+	return FMath::Max(CarryMinSpeedMultiplier, 1.0f - GetCarriedWeight() * CarrySpeedLossPerWeight);
 }
 
 bool UYKCarryComponent::CanCarry(const AYKBaseItem* Item) const

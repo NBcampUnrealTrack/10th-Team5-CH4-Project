@@ -23,6 +23,12 @@ namespace
 		TEXT("Speed gauge ratio of wall lateral speed to switch to a one-hand pose."));
 	TAutoConsoleVariable<float> CVarWallReturnRatio(TEXT("yk.WallSlide.ReturnRatio"), 0.4f,
 		TEXT("Speed gauge ratio of wall lateral speed to return to two hands (clamped below EnterRatio)."));
+
+	//음수이면 캐릭터 스탯의 운반 벽점프 설정을 사용함
+	TAutoConsoleVariable<float> CVarWallJumpCarryMinHeightRatio(TEXT("yk.WallJump.CarryMinHeightRatio"), -1.0f,
+		TEXT("Minimum carried wall jump height relative to empty hands. Negative uses character stats."));
+	TAutoConsoleVariable<float> CVarWallJumpCarryFullWeight(TEXT("yk.WallJump.CarryFullWeight"), -1.0f,
+		TEXT("Carried weight at minimum wall jump height. Negative uses character stats."));
 }
 
 //달리기·벽점프·손 놓기 입력과 등반 상태를 이동 기록에 보존함
@@ -207,6 +213,8 @@ void UYKCharacterMovementComponent::ApplyCharacterStats(const FYKCharacterStatsR
 	WallSlideSpeed = Stats.WallSlideSpeed;
 	WallJumpOutSpeed = Stats.WallJumpOutSpeed;
 	WallJumpUpSpeedMultiplier = Stats.WallJumpUpSpeedMultiplier;
+	WallJumpCarryMinHeightRatio = Stats.WallJumpCarryMinHeightRatio;
+	WallJumpCarryFullWeight = Stats.WallJumpCarryFullWeight;
 	LedgeShimmySpeed = Stats.LedgeShimmySpeed;
 	LedgeClimbDuration = Stats.LedgeClimbDuration;
 	LedgeHangTopOffset = Stats.LedgeHangTopOffset;
@@ -229,6 +237,8 @@ UYKCharacterMovementComponent::UYKCharacterMovementComponent()
 	JumpZVelocity = 900.0f;
 	AirControl = 1.0f;
 	FallingLateralFriction = 4.0f;
+	WallJumpCarryMinHeightRatio = 0.4f;
+	WallJumpCarryFullWeight = 60.0f;
 }
 
 void UYKCharacterMovementComponent::SetSprintRequested(bool bRequested)
@@ -580,11 +590,6 @@ void UYKCharacterMovementComponent::UpdateWallAndLedgeMovement()
 
 void UYKCharacterMovementComponent::UpdateWallContact(FLedgeMove& Move)
 {
-	//매달린 뒤의 점프는 턱 오르기 요청이라 운반 중에도 유지함
-	if (bWallJumpRequested && !Move.bWasHanging && CarryComponent && !CarryComponent->AllowsWallJump())
-	{
-		bWallJumpRequested = false;
-	}
 	Move.Input = Acceleration.GetSafeNormal2D();
 	Move.ProbeDirection = Move.bWasHanging ? UpdatedComponent->GetForwardVector().GetSafeNormal2D() : Move.Input;
 	bNearInputWall = FindInputWall(Move.ProbeDirection, Move.WallHit);
@@ -648,8 +653,17 @@ void UYKCharacterMovementComponent::TryWallJumpOrGrab(FLedgeMove& Move)
 	if (bWallJumpRequested && bTouchingInputWall && Velocity.Z <= 0.0f)
 	{
 		Move.GrabReason = TEXT("WallJumpFirst");
+		const float MinHeightOverride = CVarWallJumpCarryMinHeightRatio.GetValueOnGameThread();
+		const float FullWeightOverride = CVarWallJumpCarryFullWeight.GetValueOnGameThread();
+		const float MinHeightRatio = FMath::Clamp(MinHeightOverride >= 0.0f ? MinHeightOverride : WallJumpCarryMinHeightRatio, 0.1f, 1.0f);
+		const float FullWeight = FMath::Max(1.0f, FullWeightOverride >= 0.0f ? FullWeightOverride : WallJumpCarryFullWeight);
+		const int32 CarriedWeight = CarryComponent ? CarryComponent->GetCarriedWeight() : 0;
+		const float WeightRatio = FMath::Clamp(CarriedWeight / FullWeight, 0.0f, 1.0f);
+		//높이는 초기 속도의 제곱에 비례하므로 목표 높이 비율의 제곱근을 두 방향에 적용함
+		const float SpeedScale = FMath::Sqrt(FMath::Lerp(1.0f, MinHeightRatio, WeightRatio));
 		const float WallJumpUpSpeed = JumpZVelocity * WallJumpUpSpeedMultiplier;
-		Velocity = Move.WallHit.ImpactNormal.GetSafeNormal2D() * WallJumpOutSpeed + FVector::UpVector * WallJumpUpSpeed;
+		Velocity = Move.WallHit.ImpactNormal.GetSafeNormal2D() * (WallJumpOutSpeed * SpeedScale)
+			+ FVector::UpVector * (WallJumpUpSpeed * SpeedScale);
 	}
 	else if (!bWantsLedgeRelease && bTouchingInputWall && Velocity.Z <= MaxGrabRiseSpeed && FindLedgeTop(Move.WallHit, Move.Top))
 	{

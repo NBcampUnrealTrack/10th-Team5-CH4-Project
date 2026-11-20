@@ -139,6 +139,12 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.01"))
 	float WallJumpUpSpeedMultiplier = 0.9f;
 
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float WallJumpCarryMinHeightRatio;
+
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Wall Movement", meta = (ClampMin = "1"))
+	float WallJumpCarryFullWeight;
+
 	//0이면 정점·하강 중에만, 양수이면 그 속도 이하의 상승 중에도 턱을 잡는다.
 	UPROPERTY(EditDefaultsOnly, Category = "Wall Movement", meta = (ClampMin = "0", Units = "cm/s"))
 	float MaxGrabRiseSpeed = 100.0f;
