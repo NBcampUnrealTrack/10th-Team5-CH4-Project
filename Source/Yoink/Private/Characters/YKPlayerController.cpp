@@ -503,20 +503,35 @@ void AYKPlayerController::Move(const FInputActionValue& Value)
 	const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
 	const AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(ControlledPawn);
 	auto* Movement = PlayerCharacter ? Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()) : nullptr;
-	//벽에 붙어 있으면 W/S는 벽 쪽/바깥, A/D는 화면 왼쪽/오른쪽에 가까운 벽 방향으로 바꿈
-	//비스듬한 카메라에서 화면에 보이는 방향과 실제 벽 방향이 어긋나 키 조합이 헷갈리는 문제를 막음
+	//벽에 붙어 있으면 화면에서 벽에 가장 가까운 방향키가 붙기, 반대 키가 놓기, 나머지 두 키가 벽 따라 이동이 됨
+	//카메라를 돌려도 키 배치가 바뀌지 않게 처음 붙을 때 정한 축을 떨어질 때까지 유지함
 	FVector MoveForward = ForwardDirection;
 	FVector MoveRight = RightDirection;
 	FVector WallIn;
 	FVector WallRight;
 	if (Movement && Movement->GetWallAxes(WallIn, WallRight))
 	{
-		const float ScreenSide = FVector::DotProduct(WallRight, RightDirection);
-		if (FMath::Abs(ScreenSide) > 0.3f)
+		const float InX = FVector::DotProduct(WallIn, RightDirection);
+		const float InY = FVector::DotProduct(WallIn, ForwardDirection);
+		if (WallKeyAxis < 0)
 		{
-			MoveForward = WallIn;
-			MoveRight = WallRight * FMath::Sign(ScreenSide);
+			WallKeyAxis = FMath::Abs(InY) >= FMath::Abs(InX) ? 1 : 0;
 		}
+		const auto SignOf = [](float Value) { return Value >= 0.0f ? 1.0f : -1.0f; };
+		if (WallKeyAxis == 1)
+		{
+			MoveForward = WallIn * SignOf(InY);
+			MoveRight = WallRight * SignOf(FVector::DotProduct(WallRight, RightDirection));
+		}
+		else
+		{
+			MoveRight = WallIn * SignOf(InX);
+			MoveForward = WallRight * SignOf(FVector::DotProduct(WallRight, ForwardDirection));
+		}
+	}
+	else
+	{
+		WallKeyAxis = -1;
 	}
 	if (Movement)
 	{

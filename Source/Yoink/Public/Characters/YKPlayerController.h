@@ -107,6 +107,8 @@ private:
 	//같은 안내가 연달아 다시 뜨지 않게 마지막 안내와 시각을 기억함
 	FText LastNoticeText;
 	double LastNoticeTime = -10.0;
+	//벽에 붙은 동안 붙기·놓기에 쓰는 키 축. -1 없음, 0 A/D, 1 W/S. 떨어질 때까지 유지함
+	int8 WallKeyAxis = -1;
 	TWeakObjectPtr<APawn> WheelPawn;
 
 
