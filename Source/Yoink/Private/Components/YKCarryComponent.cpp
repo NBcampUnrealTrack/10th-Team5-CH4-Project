@@ -1,4 +1,4 @@
-#include "Components/YKCarryComponent.h"
+﻿#include "Components/YKCarryComponent.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -541,7 +541,57 @@ FName UYKCarryComponent::GetCarrySocketName(const AYKBaseItem* Item) const
 	const AYKBaseWeapon* Weapon = Cast<AYKBaseWeapon>(Item);
 	if (!IsValid(Weapon))
 	{
-		return CarrySocketName;
+		//금괴는 항상 머리 위에 쌓음. 나머지는 머리가 비어 있으면 머리, 그다음 왼쪽·오른쪽 옆구리 순서로 붙임
+		static const FName GoldItemId(TEXT("금괴"));
+		static const FName LeftSocket(TEXT("Carry_Left"));
+		static const FName RightSocket(TEXT("Carry_Right"));
+		const auto IsGold = [](const AYKBaseItem* Candidate) { return IsValid(Candidate) && Candidate->ItemID == GoldItemId; };
+		if (IsGold(Item))
+		{
+			return CarrySocketName;
+		}
+
+		bool bGoldOnHead = false;
+		int32 Order = INDEX_NONE;
+		int32 OtherCount = 0;
+		for (const AYKBaseItem* Carried : CarriedItems)
+		{
+			if (!IsValid(Carried) || PendingDrops.Contains(Carried) || Carried->IsA<AYKBaseWeapon>())
+			{
+				continue;
+			}
+			if (IsGold(Carried))
+			{
+				bGoldOnHead = true;
+				continue;
+			}
+			if (Carried == Item)
+			{
+				Order = OtherCount;
+			}
+			++OtherCount;
+		}
+		//아직 들지 않은 아이템은 마지막 순서로 봄
+		if (Order == INDEX_NONE)
+		{
+			Order = OtherCount;
+		}
+
+		TArray<FName, TInlineAllocator<3>> Slots;
+		if (!bGoldOnHead)
+		{
+			Slots.Add(CarrySocketName);
+		}
+		if (HasCarrySocket(LeftSocket))
+		{
+			Slots.Add(LeftSocket);
+		}
+		if (HasCarrySocket(RightSocket))
+		{
+			Slots.Add(RightSocket);
+		}
+		//옆구리 소켓이 없는 메시에서는 예전처럼 머리 위에 쌓음
+		return Slots.IsValidIndex(Order) ? Slots[Order] : CarrySocketName;
 	}
 
 	//무기 BP에서 정한 전용 소켓이 캐릭터 메시에 있으면 먼저 씀
@@ -890,6 +940,16 @@ void UYKCarryComponent::UpdatePickup()
 	const bool bValid = PickupProgress.bUse ? CarriedItems.Contains(Item) : IsCoopPickupValid();
 	if (!bValid)
 	{
+		//줍던 중 취소되면 이유를 줍던 사람 화면에 알려 줌
+		if (!PickupProgress.bUse && IsValid(Item))
+		{
+			if (AYKPlayerCharacter* Picker = Cast<AYKPlayerCharacter>(GetOwner()))
+			{
+				Picker->ClientShowNotice(Item->ItemState == EYKItemState::Carried
+					? NSLOCTEXT("YKCarry", "TakenByOther", "다른 플레이어가 먼저 주웠습니다")
+					: NSLOCTEXT("YKCarry", "PickupTooFar", "너무 멀어져 줍기가 취소되었습니다"));
+			}
+		}
 		FinishPickup(false);
 		return;
 	}
@@ -1004,7 +1064,7 @@ float UYKCarryComponent::GetServerTime() const
 	return GameState ? GameState->GetServerWorldTimeSeconds() : (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
 }
 
-AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
+AYKBaseItem* UYKCarryComponent::FindPickupCandidate(bool bIgnoreCapacity) const
 {
 	const ACharacter* Character = GetOwnerCharacter();
 	if (!Character)
@@ -1030,7 +1090,8 @@ AYKBaseItem* UYKCarryComponent::FindPickupCandidate() const
 
 		const double DistanceSq = FVector::DistSquared(Character->GetActorLocation(), Item->InteractionCollision->GetComponentLocation());
 		AYKBaseItem* Top = StackTop(Item);
-		if (IsPickupEligible(Top) && CanCarry(Top) && DistanceSq < BestDistanceSq)
+		const bool bCarryable = bIgnoreCapacity ? (IsValid(Top) && !CarriedItems.Contains(Top)) : CanCarry(Top);
+		if (IsPickupEligible(Top) && bCarryable && DistanceSq < BestDistanceSq)
 		{
 			BestDistanceSq = DistanceSq;
 			Candidate = Top;
@@ -1085,6 +1146,8 @@ bool UYKCarryComponent::TryCarry(AYKBaseItem* Item)
 
 	const TArray<AYKBaseItem*> PreviousItems(CarriedItems);
 	CarriedItems.Add(Item);
+	//금괴를 들면 머리에 있던 다른 아이템이 옆구리로 옮겨 가므로 전체 배치를 다시 맞춤
+	ReattachCarriedItems();
 	CommitCarriedItems(PreviousItems);
 
 	return true;
@@ -1120,7 +1183,8 @@ bool UYKCarryComponent::AttachToCarrySocket(AYKBaseItem* Item, FName SocketName)
 		for (const AYKBaseItem* Previous : CarriedItems)
 		{
 			if (Previous == Item) break;
-			if (IsValid(Previous) && IsValid(Previous->ItemMesh->GetStaticMesh()) && !PendingDrops.Contains(Previous))
+			//같은 소켓에 먼저 붙은 아이템만 높이를 쌓음
+			if (IsValid(Previous) && GetCarrySocketName(Previous) == SocketName && IsValid(Previous->ItemMesh->GetStaticMesh()) && !PendingDrops.Contains(Previous))
 			{
 				const FBox PreviousBounds = Previous->ItemMesh->GetStaticMesh()->GetBoundingBox();
 				SocketLocation += StackUp * (PreviousBounds.GetSize().Z * FMath::Abs(Previous->GetActorScale3D().Z) + CarryStackGap);

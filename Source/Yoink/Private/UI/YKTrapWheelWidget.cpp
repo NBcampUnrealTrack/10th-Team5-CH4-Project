@@ -10,6 +10,10 @@
 #include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Styling/CoreStyle.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 
 UYKTrapWheelWidget::UYKTrapWheelWidget(const FObjectInitializer& Initializer) : Super(Initializer)
 {
@@ -60,6 +64,13 @@ void UYKTrapWheelWidget::Open(UYKTrapSkillComponent* Source)
     }
 }
 
+void UYKTrapWheelWidget::ShowNotice(const FText& Text, float Seconds)
+{
+    bNoticeOnly = true;
+    NoticeText = Text;
+    NoticeRemaining = FMath::Max(0.1f, Seconds);
+}
+
 void UYKTrapWheelWidget::AddDirection(FVector2D Delta)
 {
     Direction = (Direction + Delta * CursorSpeed).GetClampedToMaxSize(2000);
@@ -73,6 +84,28 @@ int32 UYKTrapWheelWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
     FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
     const int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled) + 1;
+    if (bNoticeOnly)
+    {
+        //스태미나 링과 같은 톤(반투명 검정, 연한 초록 띠, 둥근 모서리)으로 화면 가운데 아래에 그림. 끝 0.3초 동안 흐려짐
+        const float Alpha = FMath::Clamp(NoticeRemaining / 0.3f, 0.f, 1.f);
+        const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", 20);
+        const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(NoticeText, Font);
+        const FVector2D Size = AllottedGeometry.GetLocalSize();
+        //화면 가운데보다 조금 아래, 가로 가운데 정렬
+        const FVector2D NoticePadding(18, 9);
+        const FVector2D BoxSize = TextSize + NoticePadding * 2 + FVector2D(8, 0);
+        //아이템 이름 표시 바로 아래 줄에 오도록 둠
+        const FVector2D BoxPos(Size.X * 0.5 - BoxSize.X * 0.5, Size.Y * 0.67);
+        //스태미나 링 바탕과 같은 반투명 검정, 왼쪽에 스태미나 링과 같은 연한 초록 띠
+        static const FSlateRoundedBoxBrush Background(FLinearColor::White, 10.f);
+        FSlateDrawElement::MakeBox(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxPos)),
+            &Background, ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, 0.45f * Alpha));
+        FSlateDrawElement::MakeBox(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(FVector2D(4, BoxSize.Y - 14), FSlateLayoutTransform(BoxPos + FVector2D(9, 7))),
+            &Background, ESlateDrawEffect::None, FLinearColor(0.75f, 0.95f, 0.75f, Alpha));
+        FSlateDrawElement::MakeText(OutDrawElements, Layer + 2, AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(BoxPos + NoticePadding + FVector2D(8, 0))),
+            NoticeText, Font, ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, Alpha));
+        return Layer + 2;
+    }
     const FVector2f Center = FVector2f(AllottedGeometry.GetLocalSize() * 0.5f);
     //누른 순간 마우스를 가운데 점으로 보고, 움직인 만큼 그대로 따라감
     const FVector2f Tip = Center + FVector2f(Direction);
@@ -99,6 +132,15 @@ int32 UYKTrapWheelWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 void UYKTrapWheelWidget::NativeTick(const FGeometry& Geometry, float DeltaSeconds)
 {
     Super::NativeTick(Geometry, DeltaSeconds);
+    if (bNoticeOnly)
+    {
+        NoticeRemaining -= DeltaSeconds;
+        if (NoticeRemaining <= 0.f)
+        {
+            RemoveFromParent();
+        }
+        return;
+    }
     const auto* GS = GetWorld()->GetGameState();
     if (!Skills.IsValid() || !GS) return;
     const auto& States = Skills->GetStates();
@@ -111,8 +153,12 @@ void UYKTrapWheelWidget::NativeTick(const FGeometry& Geometry, float DeltaSecond
         const float Fill = Row->RechargeSeconds > 0 ? FMath::Clamp(1. - Remaining / Row->RechargeSeconds, 0., 1.) : 1.;
         Segments[i]->SetScalarParameterValue(TEXT("Fill"), Fill);
         Segments[i]->SetScalarParameterValue(TEXT("bHighlighted"), i == Selected);
-        Segments[i]->SetScalarParameterValue(TEXT("bDisabled"), State.Charges <= 0);
-        const FText Text = FText::Format(NSLOCTEXT("TrapWheel","SlotLabel","{0} {1}/{2}"), Row->DisplayName, FText::AsNumber(State.Charges), FText::AsNumber(Row->MaxCharges));
+        //설치할 액터가 아직 정해지지 않은 칸은 회색으로 두고 준비 중이라고 표시함
+        const bool bNotReady = Row->PlaceClass.IsNull();
+        Segments[i]->SetScalarParameterValue(TEXT("bDisabled"), bNotReady || State.Charges <= 0);
+        const FText Text = bNotReady
+            ? FText::Format(NSLOCTEXT("TrapWheel","SlotNotReady","{0}\n준비 중"), Row->DisplayName)
+            : FText::Format(NSLOCTEXT("TrapWheel","SlotLabel","{0} {1}/{2}"), Row->DisplayName, FText::AsNumber(State.Charges), FText::AsNumber(Row->MaxCharges));
         if (!Labels[i]->GetText().EqualTo(Text)) Labels[i]->SetText(Text);
     }
 }

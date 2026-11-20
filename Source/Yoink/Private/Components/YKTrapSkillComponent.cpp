@@ -1,4 +1,4 @@
-#include "Components/YKTrapSkillComponent.h"
+﻿#include "Components/YKTrapSkillComponent.h"
 #include "Characters/YKPlayerCharacter.h"
 #include "Components/YKStatusEffectComponent.h"
 #include "Core/YKPlayerState.h"
@@ -58,7 +58,8 @@ void UYKTrapSkillComponent::ServerUseTrapSkill_Implementation(int32 SlotIndex)
     auto* Player = Cast<AYKPlayerCharacter>(GetOwner());
     const auto* GS = GetWorld()->GetGameState();
     const auto* Match = Cast<AYKStealGameState>(GS);
-    if (!Player || !GS || (Match && Match->IsGameplayInputLocked()) || !States.IsValidIndex(SlotIndex)) return;
+    //함정 설치는 낮(입력 잠금)에도 허용하고 경기가 끝났을 때만 막음
+    if (!Player || !GS || (Match && Match->GetCurrentPhase() == EYKPhase::Finished) || !States.IsValidIndex(SlotIndex)) return;
     const auto* Row = GetRow(SlotIndex);
     auto& State = States[SlotIndex];
     if (!Row || State.Charges <= 0 || Row->RechargeSeconds <= 0) return;
@@ -78,6 +79,12 @@ void UYKTrapSkillComponent::ServerUseTrapSkill_Implementation(int32 SlotIndex)
     if (!bPlaced)
     {
         Player->ClientShowInteractLog(Failure.IsEmpty() ? FString(TEXT("Trap placement failed")) : Failure, FColor::Yellow);
+        //설치 함수가 넘긴 실패 이유를 플레이어가 읽을 안내로 바꿔 보여 줌
+        FText Notice = NSLOCTEXT("TrapWheel", "PlaceFailed", "여기에는 설치할 수 없습니다");
+        if (Failure == TEXT("AlreadyPlaced")) Notice = NSLOCTEXT("TrapWheel", "AlreadyPlaced", "이미 설치된 함정이 있습니다");
+        else if (Failure == TEXT("TeamAlreadyHasMimic")) Notice = NSLOCTEXT("TrapWheel", "TeamHasMimic", "우리 팀 미믹이 이미 있습니다");
+        else if (Failure == TEXT("NotInOwnHideout")) Notice = NSLOCTEXT("TrapWheel", "OutsideHideout", "아지트 안에서 사용하세요");
+        Player->ClientShowNotice(Notice);
         return;
     }
     if (State.Charges == Row->MaxCharges)

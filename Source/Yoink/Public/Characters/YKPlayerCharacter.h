@@ -100,6 +100,10 @@ class YOINK_API AYKPlayerCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
+	//서버 판정 결과를 조종하는 사람 화면 가운데 아래에 안내 문구로 띄움. 이동·운반 컴포넌트에서도 부름
+	UFUNCTION(Client, Reliable)
+	void ClientShowNotice(const FText& Text);
+
 	//캐릭터의 카메라와 공용 스태미나 컴포넌트를 생성함
 	AYKPlayerCharacter(const FObjectInitializer& ObjectInitializer);
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -216,6 +220,7 @@ private:
 
 	UFUNCTION(Client, Unreliable)
 	void ClientShowInteractLog(const FString& Message, FColor Color);
+
 
 	struct FInteractLogLine
 	{
@@ -698,6 +703,13 @@ private:
 	//기절했을 때 한 번 트는 피격 모션임. 전신 슬롯에서 틂
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Status")
 	TObjectPtr<UAnimSequence> HitReactAnimation;
+
+	//주먹에 맞았을 때 Heavy 피격 모션을 전신 슬롯에서 틂. 기절 피격 모션(Light)보다 우선함
+	UFUNCTION(NetMulticast, Unreliable)
+	void MC_PlayPunchHitReact();
+
+	//재생 중인 주먹 피격 모션. 기절 처리에서 Light로 덮지 않게 확인함
+	TWeakObjectPtr<UAnimMontage> PunchHitReactMontage;
 
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastPlayDance(int32 DanceIndex, float MusicStartFraction);

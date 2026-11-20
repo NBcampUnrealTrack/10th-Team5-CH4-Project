@@ -83,7 +83,8 @@ public:
 	bool HasCarrySocket(FName SocketName) const;
 
 	//캐릭터 캡슐과 상호작용 영역이 겹치는 아이템 중 가장 가까운 것을 찾음
-	AYKBaseItem* FindPickupCandidate() const;
+	//bIgnoreCapacity면 들 수 있는 개수·무기 제한을 무시하고 찾음(가득 찼을 때 안내용)
+	AYKBaseItem* FindPickupCandidate(bool bIgnoreCapacity = false) const;
 
 	//서버에서 호출함. 소켓에 붙었을 때만 아이템 상태를 운반 중으로 바꿈
 	bool TryCarry(AYKBaseItem* Item);
