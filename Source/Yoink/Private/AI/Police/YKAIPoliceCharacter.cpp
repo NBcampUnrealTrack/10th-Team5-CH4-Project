@@ -11,7 +11,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
-#include "Core/Steal/YKStealGameState.h"
 #include "Components/DecalComponent.h"
 #include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
@@ -123,7 +122,7 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	PatrolComponent = CreateDefaultSubobject<UYKAIPatrolComponent>(TEXT("PatrolComponent"));
 
 	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
-	//시험용 값임. 플레이어와 같은 시간 동안 걸려 있음. 0.5일 때는 공중에 떠 있는 동안 풀렸음
+	//플레이어와 같은 시간 동안 걸려 있음. 0.5일 때는 공중에 떠 있는 동안 풀렸음
 	StatusEffectComponent->StatusDurationMultiplier = 1.0f;
 	//물리로 쓰러지면 어색해서 래그돌 무기에 맞으면 피격 모션만 재생함
 	StatusEffectComponent->bUseRagdollPhysics = false;
@@ -146,7 +145,7 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	//스포너로 만든 경찰도 AIController가 붙어야 움직임
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
-	//시험용 값임. 플레이어 걷기 600보다 빠르고 달리기 900보다 느림
+	//플레이어 걷기 600보다 빠르고 달리기 900보다 느림
 	GetCharacterMovement()->MaxWalkSpeed = 750.0f;
 }
 
@@ -224,13 +223,13 @@ void AYKAIPoliceCharacter::BeginPlay()
 		AttackHitCollision->OnMeleeHit.AddUObject(this, &AYKAIPoliceCharacter::OnAttackHit);
 	}
 
-	//빛과 판정이 어긋나지 않게 밤 시야 값을 손전등에도 씀
+	//빛과 판정이 어긋나지 않게 시야 값을 손전등에도 씀
 	//손전등 빛은 BP에서 손전등 소품 아래에 단 SpotLight를 찾아 씀
 	if (USpotLightComponent* Flashlight = FindComponentByClass<USpotLightComponent>())
 	{
-		Flashlight->SetAttenuationRadius(NightSightRadius);
-		Flashlight->SetOuterConeAngle(NightSightAngle);
-		Flashlight->SetInnerConeAngle(NightSightAngle * 0.8f);
+		Flashlight->SetAttenuationRadius(SightRadius);
+		Flashlight->SetOuterConeAngle(SightAngle);
+		Flashlight->SetInnerConeAngle(SightAngle * 0.8f);
 	}
 
 	//클라이언트에는 AIController가 없어서 기본 객체의 설정값을 읽음
@@ -244,18 +243,14 @@ void AYKAIPoliceCharacter::BeginPlay()
 		SetRangeDecal(DistanceDecal, FLinearColor::Red, DefaultController->GetDetectionRadius(), 180.0f);
 		SetRangeDecal(HearingDecal, FLinearColor::Green, HearingConfig->HearingRange, 180.0f);
 	}
-	ApplyDayNight();
-
-	//페이즈 변경 델리게이트가 없어서 주기적으로 읽음
-	UpdateDayNight();
-	GetWorldTimerManager().SetTimer(DayNightTimer, this, &AYKAIPoliceCharacter::UpdateDayNight, 0.5f, true);
+	ApplySight();
 }
 
 void AYKAIPoliceCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
 
-	ApplyDayNight();
+	ApplySight();
 }
 
 void AYKAIPoliceCharacter::HandleStatusChanged(EYKStatusEffect NewStatus)
@@ -341,27 +336,15 @@ void AYKAIPoliceCharacter::HandleStatusVisualChanged(EYKStatusEffect NewStatus)
 	}
 }
 
-void AYKAIPoliceCharacter::UpdateDayNight()
+void AYKAIPoliceCharacter::ApplySight()
 {
-	const AYKStealGameState* StealGameState = GetWorld()->GetGameState<AYKStealGameState>();
-	const EYKPhase Phase = StealGameState ? StealGameState->GetCurrentPhase() : EYKPhase::NotStarted;
-	const bool bNight = bTestNight || Phase == EYKPhase::FirstNight || Phase == EYKPhase::SecondNight || Phase == EYKPhase::ThirdNight;
-	if (bNight != bIsNight)
-	{
-		bIsNight = bNight;
-		ApplyDayNight();
-	}
-}
+	//게임이 밤만 있어서 시야 값 하나만 씀. 손전등은 BP의 Visible 값대로 항상 켜 둠
+	SightDecal->SetVisibility(bShowSightDecal);
+	SetRangeDecal(SightDecal, FLinearColor::Yellow, SightRadius, SightAngle);
 
-void AYKAIPoliceCharacter::ApplyDayNight()
-{
-	//낮밤 페이즈가 확정되기 전까지 손전등은 끄지 않고 BP의 Visible 값대로 항상 켜 둠
-	SightDecal->SetVisibility(bShowSightDecal && (bIsNight || bShowDetectionRange));
-	SetRangeDecal(SightDecal, FLinearColor::Yellow, bIsNight ? NightSightRadius : DaySightRadius, bIsNight ? NightSightAngle : DaySightAngle);
-
-	if (AYKAIPoliceController*PoliceController = GetController<AYKAIPoliceController>())
+	if (AYKAIPoliceController* PoliceController = GetController<AYKAIPoliceController>())
 	{
-		PoliceController->SetSight(bIsNight ? NightSightRadius : DaySightRadius, bIsNight ? NightSightAngle : DaySightAngle);
+		PoliceController->SetSight(SightRadius, SightAngle);
 	}
 }
 
