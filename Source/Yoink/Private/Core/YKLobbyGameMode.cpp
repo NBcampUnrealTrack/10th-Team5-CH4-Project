@@ -165,21 +165,7 @@ void AYKLobbyGameMode::ChangePlayerTeam(APlayerController* PlayerController, EYK
 	AYKPlayerState* YoinkPlayerState = PlayerController != nullptr ? PlayerController->GetPlayerState<AYKPlayerState>() : nullptr;
 	if (YoinkPlayerState == nullptr || NewTeam == EYKTeam::None || YoinkPlayerState->GetTeamId() == NewTeam) { return; }
 
-	//바꿀 팀이 이미 팀당 정원이면 안 바꿈. 시작 조건(정확히 3대3)과 같은 기준
-	int32 NewTeamCount = 0;
-	for (APlayerState* PlayerState : GameState->PlayerArray)
-	{
-		const AYKPlayerState* OtherPlayerState = Cast<AYKPlayerState>(PlayerState);
-		if (OtherPlayerState != nullptr && OtherPlayerState->GetTeamId() == NewTeam) { ++NewTeamCount; }
-	}
-
-	const int32 PlayersPerTeam = RequiredPlayerCount / 2;
-	if (NewTeamCount >= PlayersPerTeam)
-	{
-		UE_LOG(LogTemp, Log, TEXT("[Lobby] %s 팀이 가득 차서 %s 님의 팀을 바꾸지 않습니다. (%d/%d)"), *UEnum::GetValueAsString(NewTeam), *YoinkPlayerState->GetPlayerName(), NewTeamCount, PlayersPerTeam);
-		return;
-	}
-
+	//팀은 인원 상관없이 자유롭게 바꿈. 3대3이 맞는지는 게임 시작할 때(StartMatch) 검사함
 	YoinkPlayerState->AssignTeam(NewTeam);
 
 	//옷 색은 캐릭터의 복제 변수로 다른 사람 화면에도 바뀜
