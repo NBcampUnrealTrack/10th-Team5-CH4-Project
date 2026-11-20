@@ -11,7 +11,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
-#include "Components/DecalComponent.h"
 #include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
@@ -19,12 +18,9 @@
 #include "GameFramework/RootMotionSource.h"
 #include "GameFramework/RotatingMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
-#include "Perception/AIPerceptionComponent.h"
-#include "Perception/AISenseConfig_Hearing.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
@@ -135,10 +131,6 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	//플레이어처럼 화면 없는 데디 서버에서도 뼈를 갱신해야 판정 박스가 주먹을 따라감
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
-	SightDecal = CreateRangeDecal(TEXT("SightDecal"));
-	DistanceDecal = CreateRangeDecal(TEXT("DistanceDecal"));
-	HearingDecal = CreateRangeDecal(TEXT("HearingDecal"));
-
 	//대기·달리기·둘러보기 모션 선택은 메시의 AnimBP가 맡아서 Tick이 필요 없음
 	PrimaryActorTick.bCanEverTick = false;
 
@@ -231,26 +223,17 @@ void AYKAIPoliceCharacter::BeginPlay()
 		Flashlight->SetOuterConeAngle(SightAngle);
 		Flashlight->SetInnerConeAngle(SightAngle * 0.8f);
 	}
-
-	//클라이언트에는 AIController가 없어서 기본 객체의 설정값을 읽음
-	const AYKAIPoliceController* DefaultController = AIControllerClass ? Cast<AYKAIPoliceController>(AIControllerClass->GetDefaultObject()) : nullptr;
-	const UAIPerceptionComponent* DefaultPerception = DefaultController ? DefaultController->GetAIPerceptionComponent() : nullptr;
-	const UAISenseConfig_Hearing* HearingConfig = DefaultPerception ? DefaultPerception->GetSenseConfig<UAISenseConfig_Hearing>() : nullptr;
-	if (bShowDetectionRange && DefaultController && HearingConfig)
-	{
-		DistanceDecal->SetVisibility(bShowDistanceDecal);
-		HearingDecal->SetVisibility(bShowHearingDecal);
-		SetRangeDecal(DistanceDecal, FLinearColor::Red, DefaultController->GetDetectionRadius(), 180.0f);
-		SetRangeDecal(HearingDecal, FLinearColor::Green, HearingConfig->HearingRange, 180.0f);
-	}
-	ApplySight();
 }
 
 void AYKAIPoliceCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
 
-	ApplySight();
+	//시야 판정은 서버의 AI 컨트롤러가 함
+	if (AYKAIPoliceController* PoliceController = Cast<AYKAIPoliceController>(NewController))
+	{
+		PoliceController->SetSight(SightRadius, SightAngle);
+	}
 }
 
 void AYKAIPoliceCharacter::HandleStatusChanged(EYKStatusEffect NewStatus)
@@ -334,50 +317,6 @@ void AYKAIPoliceCharacter::HandleStatusVisualChanged(EYKStatusEffect NewStatus)
 		FrozenIce->SetHiddenInGame(false);
 		UGameplayStatics::PlaySoundAtLocation(this, FrozenSound, GetActorLocation());
 	}
-}
-
-void AYKAIPoliceCharacter::ApplySight()
-{
-	//게임이 밤만 있어서 시야 값 하나만 씀. 손전등은 BP의 Visible 값대로 항상 켜 둠
-	SightDecal->SetVisibility(bShowSightDecal);
-	SetRangeDecal(SightDecal, FLinearColor::Yellow, SightRadius, SightAngle);
-
-	if (AYKAIPoliceController* PoliceController = GetController<AYKAIPoliceController>())
-	{
-		PoliceController->SetSight(SightRadius, SightAngle);
-	}
-}
-
-UDecalComponent* AYKAIPoliceCharacter::CreateRangeDecal(FName Name)
-{
-	UDecalComponent* Decal = CreateDefaultSubobject<UDecalComponent>(Name);
-	Decal->SetupAttachment(GetCapsuleComponent());
-	//데칼은 X축 방향으로 투사돼서 아래를 보게 돌림
-	Decal->SetRelativeLocation(FVector(0.0f, 0.0f, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
-	Decal->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
-	Decal->SetVisibility(false);
-	return Decal;
-}
-
-void AYKAIPoliceCharacter::SetRangeDecal(UDecalComponent* Decal, const FLinearColor& Color, float Radius, float HalfAngle) const
-{
-	if (!DetectionDecalMaterial || IsNetMode(NM_DedicatedServer))
-	{
-		return;
-	}
-
-	UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(Decal->GetDecalMaterial());
-	if (!Material)
-	{
-		Decal->SetDecalMaterial(DetectionDecalMaterial);
-		Material = Decal->CreateDynamicMaterialInstance();
-	}
-
-	Material->SetVectorParameterValue(TEXT("Color"), Color);
-	Material->SetScalarParameterValue(TEXT("HalfAngle"), HalfAngle);
-	//투사 깊이가 깊으면 벽을 타고 올라가서 바닥 근처만 칠함
-	Decal->DecalSize = FVector(60.0f, Radius, Radius);
-	Decal->MarkRenderStateDirty();
 }
 
 void AYKAIPoliceCharacter::MC_PlayAttackMontage_Implementation(int32 SwingSoundIndex)

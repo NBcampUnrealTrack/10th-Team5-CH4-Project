@@ -17,6 +17,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Police|Spawn")
 	void StartSpawning();
 
+	//서버의 게임모드가 경기가 끝날 때 호출함. 더 만들지 않고 이 스포너가 만든 경찰과 컨트롤러를 없앰
+	UFUNCTION(BlueprintCallable, Category = "Police|Spawn")
+	void StopSpawning();
+
 private:
 	virtual void BeginPlay() override;
 

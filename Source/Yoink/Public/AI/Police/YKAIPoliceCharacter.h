@@ -8,7 +8,6 @@
 class UAnimMontage;
 class AYKBaseItem;
 class UAudioComponent;
-class UDecalComponent;
 class UMaterialInterface;
 class UNiagaraComponent;
 class URotatingMovementComponent;
@@ -192,42 +191,6 @@ private:
 	//감전 중 몸 위에 겹쳐 그리는 빛나는 머티리얼임. 플레이어 감전과 같은 것을 씀
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Status")
 	TObjectPtr<UMaterialInterface> StunOverlayMaterial;
-
-	//시야 데칼은 모든 기기에서, 시야 판정은 서버에서 맞춤
-	void ApplySight();
-
-	//바닥에 투사할 범위 데칼을 만듦
-	UDecalComponent* CreateRangeDecal(FName Name);
-
-	//데칼 크기와 색, 부채꼴 각도를 바꿈. HalfAngle이 180이면 원임
-	void SetRangeDecal(UDecalComponent* Decal, const FLinearColor& Color, float Radius, float HalfAngle) const;
-
-	//거리·소리 범위를 눈으로 확인할 때 켬. 시야는 항상 보임
-	UPROPERTY(EditAnywhere, Category = "Police|Debug")
-	bool bShowDetectionRange = false;
-
-	//데칼을 하나씩 끄는 칸임. 켜져 있으면 위 규칙대로 보이고, 끄면 그 데칼만 안 보임
-	UPROPERTY(EditAnywhere, Category = "Police|Debug")
-	bool bShowSightDecal = true;
-
-	UPROPERTY(EditAnywhere, Category = "Police|Debug")
-	bool bShowDistanceDecal = true;
-
-	UPROPERTY(EditAnywhere, Category = "Police|Debug")
-	bool bShowHearingDecal = true;
-
-	//Color, HalfAngle 파라미터를 가진 데칼 머티리얼임
-	UPROPERTY(EditDefaultsOnly, Category = "Police|Debug")
-	TObjectPtr<UMaterialInterface> DetectionDecalMaterial;
-
-	UPROPERTY(VisibleAnywhere, Category = "Police|Debug")
-	TObjectPtr<UDecalComponent> SightDecal;
-
-	UPROPERTY(VisibleAnywhere, Category = "Police|Debug")
-	TObjectPtr<UDecalComponent> DistanceDecal;
-
-	UPROPERTY(VisibleAnywhere, Category = "Police|Debug")
-	TObjectPtr<UDecalComponent> HearingDecal;
 
 	//레벨에 놓은 경찰마다 순찰 지점을 넣을 수 있게 UPROPERTY로 노출함
 	UPROPERTY(VisibleAnywhere, Category = "Police|Patrol")

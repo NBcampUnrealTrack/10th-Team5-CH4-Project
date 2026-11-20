@@ -28,7 +28,7 @@ AYKAIPoliceController::AYKAIPoliceController()
 	UAIPerceptionComponent* SightPerception = CreateDefaultSubobject<UAIPerceptionComponent>(TEXT("AIPerception"));
 	UAISenseConfig_Sight* SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(TEXT("SightConfig"));
 
-	//시작값임. 빙의하면 경찰 캐릭터의 낮밤 시야 값으로 바뀜
+	//시작값임. 빙의하면 경찰 캐릭터의 시야 값으로 바뀜
 	SightConfig->SightRadius = 2000.0f;
 	SightConfig->LoseSightRadius = 2200.0f;
 	SightConfig->PeripheralVisionAngleDegrees = 75.0f;
@@ -217,6 +217,9 @@ void AYKAIPoliceController::OnPossess(APawn* InPawn)
 	{
 		return;
 	}
+
+	//기본값은 5초 동안 못 움직여야 막힌 걸로 봐서 0.2초 간격 5번(1초)에 10cm도 못 가면 이동을 실패 처리함. 그러면 BT가 길을 다시 뽑음
+	GetPathFollowingComponent()->SetBlockDetection(10.0f, 0.2f, 5);
 
 	if (!IsValid(BehaviorTreeAsset) || !IsValid(BehaviorTreeAsset->BlackboardAsset))
 	{
