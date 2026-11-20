@@ -490,6 +490,7 @@ void AYKPlayerCharacter::TryInteract(float HeldSeconds, bool bAllowUse)
 		if (Mimic && !Mimic->CanBeCarriedBy(this))
 		{
 			ReportInteractResult(FString::Printf(TEXT("[ItemInteract][Server] %s cannot carry own team mimic."), *GetName()), false);
+			ClientShowNotice(NSLOCTEXT("Interact", "OwnTeamMimic", "우리 팀 미믹은 들 수 없습니다"));
 			return;
 		}
 
@@ -510,6 +511,16 @@ void AYKPlayerCharacter::TryInteract(float HeldSeconds, bool bAllowUse)
 	if (!bAllowUse)
 	{
 		return;
+	}
+
+	//주울 물건이 근처에 있는데 개수·무기 제한 때문에 못 든 경우 화면에 이유를 알려 줌. 먹기는 아래에서 그대로 진행함
+	if (const AYKBaseItem* Blocked = CarryComponent->FindPickupCandidate(true))
+	{
+		const AYKBaseItem* Held = CarryComponent->GetCarriedItem();
+		const bool bWeaponRule = Blocked->IsA<AYKBaseWeapon>() || (Held && Held->IsA<AYKBaseWeapon>());
+		ClientShowNotice(bWeaponRule
+			? NSLOCTEXT("Interact", "WeaponCarryOnly", "무기는 다른 물건과 같이 들 수 없습니다")
+			: FText::Format(NSLOCTEXT("Interact", "CarryFull", "더 이상 들 수 없습니다 (최대 {0}개)"), FText::AsNumber(CarryComponent->GetMaxCarryCount())));
 	}
 
 	//주울 게 없으면 들고 있는 먹을 수 있는 아이템 중 마지막에 든 것을 먹음
@@ -536,6 +547,11 @@ void AYKPlayerCharacter::CTS_InteractTap_Implementation()
 	const bool bSuccess = CarryComponent->ReleaseCarriedItem(EYKItemReleaseReason::Place);
 	ReportInteractResult(FString::Printf(TEXT("[ItemInteract][Server] Carrier=%s Drop=%s Socket=%s Result=%s"),
 		*GetName(), *GetNameSafe(Item), *CarrySocket.ToString(), bSuccess ? TEXT("OK") : TEXT("Skipped")), bSuccess);
+	if (!bSuccess)
+	{
+		//주변 물건이나 벽 때문에 놓을 자리를 못 찾으면 화면에 알려 줌
+		ClientShowNotice(NSLOCTEXT("YKCarry", "NoDropSpace", "내려놓을 공간이 없습니다"));
+	}
 }
 
 void AYKPlayerCharacter::CTS_InteractReleased_Implementation()
@@ -636,6 +652,14 @@ void AYKPlayerCharacter::ClientShowInteractLog_Implementation(const FString& Mes
 	AppendInteractLog(Message, Color);
 }
 
+void AYKPlayerCharacter::ClientShowNotice_Implementation(const FText& Text)
+{
+	if (AYKPlayerController* PC = Cast<AYKPlayerController>(GetController()))
+	{
+		PC->ShowTrapNotice(Text);
+	}
+}
+
 void AYKPlayerCharacter::AppendInteractLog(const FString& Message, FColor Color)
 {
 	constexpr int32 MaxLines = 8;
@@ -702,6 +726,20 @@ void AYKPlayerCharacter::RequestDash()
 	//상태이상 중에는 이동이 꺼져 있어 이동 컴포넌트가 걸러 줌. 여기서는 입력만 기록함
 	if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(GetCharacterMovement()))
 	{
+		//조작하는 화면에서 안 나가는 이유를 바로 알려 줌. 실제 판정은 이동 컴포넌트가 그대로 함
+		AYKPlayerController* NoticePC = IsLocallyControlled() ? Cast<AYKPlayerController>(Controller) : nullptr;
+		const UYKStaminaComponent* Stamina = FindComponentByClass<UYKStaminaComponent>();
+		if (NoticePC && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None && !Movement->IsDashing())
+		{
+			if (IsTrapRooted())
+			{
+				NoticePC->ShowTrapNotice(NSLOCTEXT("Notice", "TrapRooted", "덫에 걸려 움직일 수 없습니다"));
+			}
+			else if (Stamina && Stamina->GetCurrentStamina() < Movement->GetDashStaminaCost())
+			{
+				NoticePC->ShowTrapNotice(NSLOCTEXT("Notice", "DashNoStamina", "스태미나가 부족합니다"));
+			}
+		}
 		Movement->RequestDash();
 	}
 }
@@ -868,6 +906,15 @@ void AYKPlayerCharacter::RequestAttack()
 {
 	if (IsLocallyControlled())
 	{
+		//무기가 아닌 물건을 들고 있으면 공격하지 않으므로 이유를 알려 줌
+		const AYKBaseItem* Held = CarryComponent->GetCarriedItem();
+		if (Held && !Held->IsA<AYKBaseWeapon>() && StatusEffectComponent->GetCurrentStatus() == EYKStatusEffect::None)
+		{
+			if (AYKPlayerController* NoticePC = Cast<AYKPlayerController>(Controller))
+			{
+				NoticePC->ShowTrapNotice(NSLOCTEXT("Notice", "CarryNoAttack", "물건을 든 동안은 공격할 수 없습니다"));
+			}
+		}
 		CTS_Attack();
 	}
 }
@@ -1204,10 +1251,8 @@ void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)
 	//맞은 자리(때린 손 위치)에 피격 이펙트를 모든 화면에 재생함
 	const FVector HitLocation = PunchHitCollision->GetComponentLocation();
 	Target->MC_PlayPunchHitEffect(HitLocation, (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation());
-	if (Target->PunchHitAnimation)
-	{
-		Target->MC_PlayCombatAnimation(Target->PunchHitAnimation, 0.75f);
-	}
+	//주먹은 기절 Light 대신 Heavy 피격 모션을 전신으로 틂
+	Target->MC_PlayPunchHitReact();
 
 	UE_LOG(LogTemp, Log, TEXT("[Punch][Server] %s hit %s (Teammate=%d)."), *GetName(), *Target->GetName(), bTeammate ? 1 : 0);
 }
@@ -1507,6 +1552,17 @@ bool AYKPlayerCharacter::ReceiveMeleeHit()
 		MC_PlayCombatAnimation(LightHitAnimation, 1.f);
 	}
 	return true;
+}
+
+void AYKPlayerCharacter::MC_PlayPunchHitReact_Implementation()
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance || !PunchHitAnimation)
+	{
+		return;
+	}
+	//기절 Light가 먼저 시작됐어도 같은 전신 슬롯에서 덮어써 Heavy가 남음
+	PunchHitReactMontage = AnimInstance->PlaySlotAnimationAsDynamicMontage(PunchHitAnimation, TEXT("FullBody"), 0.05f, 0.2f, 0.75f);
 }
 
 void AYKPlayerCharacter::MC_PlayCombatAnimation_Implementation(UAnimSequence* Animation, float PlayRate, float BlendOutSeconds, float BlendInSeconds, bool bFullBody, float ReleaseFraction)
@@ -1824,7 +1880,9 @@ void AYKPlayerCharacter::HandleStatusVisualChanged(EYKStatusEffect NewStatus)
 	}
 	//기절하면 피격 모션을 틀고, 풀리면 남은 모션을 끊음. 춤은 위에서 따로 멈춰서 회복 때만 슬롯을 멈춤
 	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
-	if (AnimInstance && NewStatus == EYKStatusEffect::Stunned && HitReactAnimation)
+	//주먹 Heavy 피격 모션이 이미 재생 중이면 Light로 덮지 않음
+	const bool bPunchHitReactPlaying = AnimInstance && PunchHitReactMontage.IsValid() && AnimInstance->Montage_IsPlaying(PunchHitReactMontage.Get());
+	if (AnimInstance && NewStatus == EYKStatusEffect::Stunned && HitReactAnimation && !bPunchHitReactPlaying)
 	{
 		AnimInstance->PlaySlotAnimationAsDynamicMontage(HitReactAnimation, TEXT("FullBody"), 0.05f, 0.2f);
 	}

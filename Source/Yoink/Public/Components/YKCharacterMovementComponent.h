@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -53,6 +53,10 @@ public:
 
 	//벽을 향해 입력하며 붙어서 내려가는 중. 입력으로 계산해서 내 화면과 서버에서만 정확함. 다른 화면은 캐릭터의 복제 값을 씀
 	UFUNCTION(BlueprintPure, Category = "Wall Movement")
+	//벽에 붙어 있으면 벽을 정면으로 볼 때의 오른쪽 축과 벽 쪽 축을 돌려준다.
+	bool GetWallAxes(FVector& OutWallIn, FVector& OutWallRight) const;
+	//대시 한 번에 드는 스태미나
+	float GetDashStaminaCost() const;
 	bool IsWallSliding() const { return IsFalling() && bTouchingInputWall && Velocity.Z <= 0.0; }
 
 	int8 GetWallSlidePosePercent() const { return WallSlidePosePercent; }
@@ -201,6 +205,10 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Sprint", meta = (ClampMin = "0.0"))
 	float SprintStaminaCostPerSecond = 100.0f / 4.2f;
+
+	//물건을 들고 달릴 때 무게 1당 늘어나는 스태미나 소모 비율
+	UPROPERTY(VisibleAnywhere, Category = "DataTable|Sprint", meta = (ClampMin = "0.0"))
+	float CarrySprintStaminaPerWeight = 0.02f;
 
 	//이동 입력과 함께 서버에 전달할 의도이며 허용 결과와 구분함
 	bool bWantsToSprint = false;

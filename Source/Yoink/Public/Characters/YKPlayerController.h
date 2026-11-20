@@ -69,7 +69,7 @@ private:
 
 	//이 시간보다 짧게 누르면 내려놓기, 길게 누르면 줍기나 먹기로 봄. 단위는 초
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Input", meta = (ClampMin = "0.05"))
-	float InteractTapSeconds = 0.3f;
+	float InteractTapSeconds = 0.4f;
 
 	FTimerHandle InteractHoldTimer;
 	double InteractPressTime = -1.0;
@@ -91,12 +91,22 @@ private:
 	void OpenTrapWheel();
 	void ConfirmTrapWheel();
 	void CloseTrapWheel();
+public:
+	//짧은 안내 문구를 화면 가운데 아래에 띄움(원판 경고, 아군 미믹 등)
+	void ShowTrapNotice(const FText& Text);
+private:
 	UPROPERTY(EditDefaultsOnly, Category="Input")
 	TObjectPtr<UInputAction> TrapWheelAction;
 	UPROPERTY(EditDefaultsOnly, Category="Trap")
 	TSubclassOf<class UYKTrapWheelWidget> TrapWheelClass;
 	UPROPERTY(Transient)
 	TObjectPtr<class UYKTrapWheelWidget> TrapWheel;
+	//아지트 밖에서 G를 눌렀을 때 띄우는 짧은 안내 문구(같은 위젯 클래스를 안내 모드로 씀)
+	UPROPERTY(Transient)
+	TObjectPtr<class UYKTrapWheelWidget> TrapNotice;
+	//같은 안내가 연달아 다시 뜨지 않게 마지막 안내와 시각을 기억함
+	FText LastNoticeText;
+	double LastNoticeTime = -10.0;
 	TWeakObjectPtr<APawn> WheelPawn;
 
 

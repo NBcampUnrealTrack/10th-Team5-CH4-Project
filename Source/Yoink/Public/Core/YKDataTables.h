@@ -281,6 +281,10 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sprint", meta = (ClampMin = "0.0"))
 	float SprintStaminaCostPerSecond = 100.0f / 4.2f;
 
+	//물건을 들고 달릴 때 무게 1당 늘어나는 스태미나 소모 비율임. 0.02면 무게 60(가장 무거운 3개)에서 2.2배로 닳음. 무기는 무게에 넣지 않음
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sprint", meta = (ClampMin = "0.0"))
+	float CarrySprintStaminaPerWeight = 0.02f;
+
 	//벽에서 미끄러지는 최고 속도임. 단위는 cm/s임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0"))
 	float WallSlideSpeed = 140.0f;
@@ -359,7 +363,7 @@ struct FYKCharacterStatsRow : public FTableRowBase
 
 	//E를 이 시간보다 짧게 누르면 내려놓기, 길게 누르면 줍기·먹기임. 단위는 초임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input", meta = (ClampMin = "0.01"))
-	float InteractTapSeconds = 0.3f;
+	float InteractTapSeconds = 0.4f;
 
 	//맞은 순간부터 다시 맞지 않는 시간임. 단위는 초임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "0.01"))

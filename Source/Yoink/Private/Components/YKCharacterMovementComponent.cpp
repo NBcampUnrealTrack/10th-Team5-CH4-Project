@@ -1,4 +1,4 @@
-#include "Components/YKCharacterMovementComponent.h"
+﻿#include "Components/YKCharacterMovementComponent.h"
 
 #include "Characters/YKPlayerCharacter.h"
 #include "Components/YKCarryComponent.h"
@@ -210,6 +210,7 @@ void UYKCharacterMovementComponent::ApplyCharacterStats(const FYKCharacterStatsR
 	FallingLateralFriction = Stats.FallingLateralFriction;
 	SprintSpeedMultiplier = Stats.SprintSpeedMultiplier;
 	SprintStaminaCostPerSecond = Stats.SprintStaminaCostPerSecond;
+	CarrySprintStaminaPerWeight = Stats.CarrySprintStaminaPerWeight;
 	WallSlideSpeed = Stats.WallSlideSpeed;
 	WallJumpOutSpeed = Stats.WallJumpOutSpeed;
 	WallJumpUpSpeedMultiplier = Stats.WallJumpUpSpeedMultiplier;
@@ -314,6 +315,28 @@ void UYKCharacterMovementComponent::BeginPlay()
 	}
 }
 
+float UYKCharacterMovementComponent::GetDashStaminaCost() const
+{
+	return StaminaComponent ? StaminaComponent->GetMaxStamina() * DashStaminaCostRatio : 0.0f;
+}
+
+bool UYKCharacterMovementComponent::GetWallAxes(FVector& OutWallIn, FVector& OutWallRight) const
+{
+	if (IsLedgeHanging() && UpdatedComponent)
+	{
+		OutWallIn = UpdatedComponent->GetForwardVector().GetSafeNormal2D();
+		OutWallRight = UpdatedComponent->GetRightVector().GetSafeNormal2D();
+		return true;
+	}
+	if (IsFalling() && bTouchingInputWall && !WallRight.IsNearlyZero())
+	{
+		OutWallRight = WallRight;
+		OutWallIn = FVector::CrossProduct(WallRight, FVector::UpVector).GetSafeNormal2D();
+		return true;
+	}
+	return false;
+}
+
 void UYKCharacterMovementComponent::UpdateLedgeInput(const FVector2D& Axes, const FVector& CameraForward, const FVector& CameraRight)
 {
 	const auto InputSign = [](double Axis) { return FMath::Abs(Axis) > LedgeInputDeadZone ? FMath::Sign(Axis) : 0.0; };
@@ -325,26 +348,19 @@ void UYKCharacterMovementComponent::UpdateLedgeInput(const FVector2D& Axes, cons
 		return;
 	}
 
-	//놓기를 시작한 키를 떼면 다음 턱을 다시 잡을 수 있다.
-	if (FVector2D::DotProduct(Signs, ReleaseInputAxis) <= 0.0)
+	//벽 바깥으로 미는 입력을 뗐을 때만 다음 턱을 다시 잡을 수 있다.
+	const FVector WorldInput = (CameraForward.GetSafeNormal2D() * Axes.Y + CameraRight.GetSafeNormal2D() * Axes.X).GetSafeNormal2D();
+	const FVector Outward = UpdatedComponent ? -UpdatedComponent->GetForwardVector().GetSafeNormal2D() : FVector::ZeroVector;
+	const bool bAwayInput = !WorldInput.IsNearlyZero() && FVector::DotProduct(WorldInput, Outward) > LedgeReleaseMinDot;
+	const bool bWasAwayInput = ReleaseInputAxis.X > 0.0;
+	ReleaseInputAxis.X = bAwayInput ? 1.0 : 0.0;
+	if (!bAwayInput)
 	{
 		bWantsLedgeRelease = false;
 	}
-	if (!IsLedgeHanging() || !UpdatedComponent)
+	//키 조합이나 카메라 각도와 상관없이, 실제 이동 방향이 벽 바깥쪽일 때 새로 누른 경우에만 놓는다.
+	if (IsLedgeHanging() && bAwayInput && !bWasAwayInput)
 	{
-		return;
-	}
-
-	//벽 바깥 방향에 가장 가까운 화면 방향키를 매달린 뒤 새로 누를 때만 놓는다.
-	const FVector Outward = -UpdatedComponent->GetForwardVector().GetSafeNormal2D();
-	const FVector2D ScreenOutward(FVector::DotProduct(CameraRight, Outward), FVector::DotProduct(CameraForward, Outward));
-	const FVector2D AwayKey = FMath::Abs(ScreenOutward.X) > FMath::Abs(ScreenOutward.Y)
-		? FVector2D(FMath::Sign(ScreenOutward.X), 0.0)
-		: FVector2D(0.0, FMath::Sign(ScreenOutward.Y));
-	if (FVector2D::DotProduct(Signs, AwayKey) > 0.0 && FVector2D::DotProduct(PreviousSigns, AwayKey) <= 0.0
-		&& FVector2D::DotProduct(Axes.GetSafeNormal(), ScreenOutward) > LedgeReleaseMinDot)
-	{
-		ReleaseInputAxis = AwayKey;
 		bWantsLedgeRelease = true;
 	}
 }
@@ -593,8 +609,21 @@ void UYKCharacterMovementComponent::UpdateWallContact(FLedgeMove& Move)
 	Move.Input = Acceleration.GetSafeNormal2D();
 	Move.ProbeDirection = Move.bWasHanging ? UpdatedComponent->GetForwardVector().GetSafeNormal2D() : Move.Input;
 	bNearInputWall = FindInputWall(Move.ProbeDirection, Move.WallHit);
+	//비스듬히 눌러도 입력에 벽 쪽 성분이 있으면 그 벽을 정면으로 다시 재서 붙기·턱 검사를 키 조합과 무관하게 함
+	if (bNearInputWall && !Move.bWasHanging)
+	{
+		const FVector WallInward = -Move.WallHit.ImpactNormal.GetSafeNormal2D();
+		FHitResult StraightHit;
+		if (FindInputWall(WallInward, StraightHit))
+		{
+			Move.ProbeDirection = WallInward;
+			Move.WallHit = StraightHit;
+		}
+	}
 	const bool bPreviousContact = bTouchingInputWall;
-	bTouchingInputWall = bNearInputWall && Move.WallHit.Distance <= WallContactDistance;
+	//비스듬히 누르면 누른 방향으로 잰 거리가 실제보다 길어지므로 벽까지의 수직 거리로 붙음을 판정함
+	const float FacingDot = FMath::Abs(FVector::DotProduct(Move.ProbeDirection, Move.WallHit.ImpactNormal.GetSafeNormal2D()));
+	bTouchingInputWall = bNearInputWall && Move.WallHit.Distance * FacingDot <= WallContactDistance;
 	//벽을 정면으로 볼 때의 오른쪽 축. 낙하 속도와 캐릭터 회전에 영향받지 않는다.
 	WallRight = bTouchingInputWall
 		? FVector::CrossProduct(Move.WallHit.ImpactNormal.GetSafeNormal2D(), FVector::UpVector)
@@ -810,7 +839,10 @@ void UYKCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	if (bShouldConsume)
 	{
 		//마지막 잔량도 소비해 0에 도달하도록 하며, 공격의 전액 지불 규칙은 유지함
-		const float Cost = FMath::Min(StaminaComponent->GetCurrentStamina(), SprintStaminaCostPerSecond * DeltaTime);
+		//물건을 들고 있으면 무게(무기 제외)에 비례해 더 빨리 닳음
+		const int32 CarriedWeight = CarryComponent ? CarryComponent->GetCarriedWeight() : 0;
+		const float CarryCostScale = 1.0f + FMath::Max(0.0f, CarrySprintStaminaPerWeight) * CarriedWeight;
+		const float Cost = FMath::Min(StaminaComponent->GetCurrentStamina(), SprintStaminaCostPerSecond * CarryCostScale * DeltaTime);
 		StaminaComponent->TryConsumeStamina(Cost);
 		if (StaminaComponent->GetCurrentStamina() <= 0.0f)
 		{

@@ -104,9 +104,8 @@ AYKPlayerController::AYKPlayerController()
 	}
 	InteractAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Interact.IA_Interact"));
 	DashAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_Dash.IA_Dash"));
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	//T 래그돌은 정식 조작이라 모든 빌드에서 연결함
 	DebugRagdollAction = FSoftObjectPath(TEXT("/Game/AYoink/Characters/Inputs/Actions/IA_DebugRagdoll.IA_DebugRagdoll"));
-#endif
 }
 
 void AYKPlayerController::BeginPlay()
@@ -262,7 +261,7 @@ void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AYKPlayerController::CTS_DebugRagdoll_Implementation()
 {
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	//T 래그돌(스스로 넘어지기)은 정식 조작이라 모든 빌드에서 동작함
 	//페이즈입력잠금 희중
 	if (IsGameplayInputLocked())
 	{
@@ -280,7 +279,6 @@ void AYKPlayerController::CTS_DebugRagdoll_Implementation()
 			}
 		}
 	}
-#endif
 }
 
 // 연결 실패 UI 표시
@@ -417,7 +415,6 @@ void AYKPlayerController::SetupInputComponent()
 	}
 
 	//입력이 활성화된 동안 각 액션의 값을 처리 함수에 전달함
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	if (UInputAction* Action = DebugRagdollAction.LoadSynchronous())
 	{
 		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::CTS_DebugRagdoll);
@@ -426,7 +423,6 @@ void AYKPlayerController::SetupInputComponent()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[DebugRagdoll] Missing IA_DebugRagdoll."));
 	}
-#endif
 	if (UInputAction* Action = DashAction.LoadSynchronous())
 	{
 		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &AYKPlayerController::Dash);
@@ -507,12 +503,27 @@ void AYKPlayerController::Move(const FInputActionValue& Value)
 	const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
 	const AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(ControlledPawn);
 	auto* Movement = PlayerCharacter ? Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()) : nullptr;
+	//벽에 붙어 있으면 W/S는 벽 쪽/바깥, A/D는 화면 왼쪽/오른쪽에 가까운 벽 방향으로 바꿈
+	//비스듬한 카메라에서 화면에 보이는 방향과 실제 벽 방향이 어긋나 키 조합이 헷갈리는 문제를 막음
+	FVector MoveForward = ForwardDirection;
+	FVector MoveRight = RightDirection;
+	FVector WallIn;
+	FVector WallRight;
+	if (Movement && Movement->GetWallAxes(WallIn, WallRight))
+	{
+		const float ScreenSide = FVector::DotProduct(WallRight, RightDirection);
+		if (FMath::Abs(ScreenSide) > 0.3f)
+		{
+			MoveForward = WallIn;
+			MoveRight = WallRight * FMath::Sign(ScreenSide);
+		}
+	}
 	if (Movement)
 	{
-		Movement->UpdateLedgeInput(MovementInput, ForwardDirection, RightDirection);
+		Movement->UpdateLedgeInput(MovementInput, MoveForward, MoveRight);
 	}
-	ControlledPawn->AddMovementInput(ForwardDirection, MovementInput.Y);
-	ControlledPawn->AddMovementInput(RightDirection, MovementInput.X);
+	ControlledPawn->AddMovementInput(MoveForward, MovementInput.Y);
+	ControlledPawn->AddMovementInput(MoveRight, MovementInput.X);
 }
 
 void AYKPlayerController::StopMove()
@@ -529,19 +540,12 @@ void AYKPlayerController::StopMove()
 
 void AYKPlayerController::Look(const FInputActionValue& Value)
 {
-	//페이즈입력잠금희중
-	if (IsGameplayInputLocked())
-	{
-		return;
-	}
-
 	if (!GetPawn())
 	{
 		return;
 	}
 
-	//마우스 이동량을 사용하므로 DeltaTime을 추가로 곱하지 않음
-	const FVector2D LookInput = Value.Get<FVector2D>();
+	//함정 원판은 낮(입력 잠금)에도 방향을 고를 수 있어야 해서 잠금 검사보다 먼저 처리함
 	if (TrapWheel)
 	{
 		//IA_Look 감도 대신 실제 마우스 이동량을 화면 픽셀 기준으로 써서 평소 커서처럼 움직이게 함. 마우스 Y는 위가 +라 화면 좌표로 뒤집음
@@ -560,6 +564,15 @@ void AYKPlayerController::Look(const FInputActionValue& Value)
 		TrapWheel->AddDirection(FVector2D(MouseX, -MouseY) / (MouseSensitivity * ViewportScale));
 		return;
 	}
+
+	//페이즈입력잠금희중
+	if (IsGameplayInputLocked())
+	{
+		return;
+	}
+
+	//마우스 이동량을 사용하므로 DeltaTime을 추가로 곱하지 않음
+	const FVector2D LookInput = Value.Get<FVector2D>();
 	AddYawInput(LookInput.X);
 	AddPitchInput(LookInput.Y);
 }
@@ -614,6 +627,10 @@ void AYKPlayerController::StartJump()
 
 	if (AYKPlayerCharacter* PlayerCharacter = Cast<AYKPlayerCharacter>(GetPawn()))
 	{
+		if (PlayerCharacter->IsTrapRooted())
+		{
+			ShowTrapNotice(NSLOCTEXT("Notice", "TrapRooted", "덫에 걸려 움직일 수 없습니다"));
+		}
 		//지상 점프는 그대로 처리하고, 공중에서 새로 누른 입력은 이동 예측에도 기록함
 		if (UYKCharacterMovementComponent* Movement = Cast<UYKCharacterMovementComponent>(PlayerCharacter->GetCharacterMovement()))
 		{
@@ -685,7 +702,12 @@ void AYKPlayerController::UpdateInteractRetry()
 	}
 
 	//줍기나 먹기가 시작됐으면 이번 누르기는 끝까지 그것만 진행함
-	if (Carry->GetPickupProgress() >= 0.0f)
+	//진행이 0.1초 사이에 끝나 진행 중을 못 보고 지나가도, 요청한 아이템을 이미 들었으면 이번 누르기를 끝냄
+	//E 한 번에 한 개만 줍게 해 주변 아이템이 연달아 주워지지 않게 함
+	const AActor* Requested = LastInteractCandidate.Get();
+	const bool bRequestedCarried = Requested && Carry->GetCarriedItems().ContainsByPredicate(
+		[Requested](const TObjectPtr<AYKBaseItem>& Item) { return Item.Get() == Requested; });
+	if (Carry->GetPickupProgress() >= 0.0f || bRequestedCarried)
 	{
 		bInteractProgressBegan = true;
 	}
@@ -734,12 +756,15 @@ void AYKPlayerController::InteractReleased()
 
 void AYKPlayerController::OpenTrapWheel()
 {
-	if (!IsLocalController() || TrapWheel || IsGameplayInputLocked() || !GetPawn()) return;
+	//함정 설치는 낮(입력 잠금)에도 허용하고 경기가 끝났을 때만 막음
+	const AYKStealGameState* StealGameState = GetWorld()->GetGameState<AYKStealGameState>();
+	const bool bMatchFinished = StealGameState && StealGameState->GetCurrentPhase() == EYKPhase::Finished;
+	if (!IsLocalController() || TrapWheel || bMatchFinished || !GetPawn()) return;
 	auto* Skills = GetPawn()->FindComponentByClass<UYKTrapSkillComponent>();
 	if (!Skills) return;
 	if (!Skills->IsInOwnHideout())
 	{
-		ClientMessage(TEXT("우리 아지트 안에서만 설치할 수 있습니다."));
+		ShowTrapNotice(NSLOCTEXT("TrapWheel", "OutsideHideout", "아지트 안에서 사용하세요"));
 		return;
 	}
 	if (!TrapWheelClass || Skills->GetStates().IsEmpty()) return;
@@ -753,14 +778,49 @@ void AYKPlayerController::OpenTrapWheel()
 
 void AYKPlayerController::ConfirmTrapWheel()
 {
-	if (TrapWheel && WheelPawn.IsValid() && WheelPawn.Get() == GetPawn() && !IsGameplayInputLocked())
+	const AYKStealGameState* StealGameState = GetWorld()->GetGameState<AYKStealGameState>();
+	const bool bMatchFinished = StealGameState && StealGameState->GetCurrentPhase() == EYKPhase::Finished;
+	if (TrapWheel && WheelPawn.IsValid() && WheelPawn.Get() == GetPawn() && !bMatchFinished)
 	{
 		auto* Skills = GetPawn()->FindComponentByClass<UYKTrapSkillComponent>();
 		const int32 Index = TrapWheel->GetSelection();
-		if (Skills && Skills->GetStates().IsValidIndex(Index) && Skills->GetStates()[Index].Charges > 0)
+		const auto* Row = Skills ? Skills->GetRow(Index) : nullptr;
+		if (Row && Row->PlaceClass.IsNull())
+		{
+			//설치할 액터가 아직 없는 칸은 서버에 요청하지 않고 안내만 함
+			ShowTrapNotice(NSLOCTEXT("TrapWheel", "NotReady", "아직 준비 중인 함정입니다"));
+		}
+		else if (Skills && Skills->GetStates().IsValidIndex(Index) && Skills->GetStates()[Index].Charges > 0)
+		{
 			Skills->ServerUseTrapSkill(Index);
+		}
+		else if (Skills && Skills->GetStates().IsValidIndex(Index))
+		{
+			ShowTrapNotice(NSLOCTEXT("TrapWheel", "Recharging", "충전 중입니다"));
+		}
 	}
 	CloseTrapWheel();
+}
+
+void AYKPlayerController::ShowTrapNotice(const FText& Text)
+{
+	//같은 안내를 1초 안에 다시 띄우지 않음. 연타해도 깜빡이지 않고 처음 안내가 그대로 보임
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (TrapNotice && Text.EqualTo(LastNoticeText) && Now - LastNoticeTime < 1.0)
+	{
+		return;
+	}
+	LastNoticeText = Text;
+	LastNoticeTime = Now;
+	//화면에 짧게 안내함. 이전 안내가 떠 있으면 바꿔 씀
+	if (TrapNotice) TrapNotice->RemoveFromParent();
+	TrapNotice = TrapWheelClass ? CreateWidget<UYKTrapWheelWidget>(this, TrapWheelClass) : nullptr;
+	if (TrapNotice)
+	{
+		TrapNotice->AddToPlayerScreen(20);
+		TrapNotice->SetVisibility(ESlateVisibility::HitTestInvisible);
+		TrapNotice->ShowNotice(Text, 1.5f);
+	}
 }
 
 void AYKPlayerController::CloseTrapWheel()
@@ -1259,8 +1319,7 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 		return;
 	}
 
-	// 이동과 시점 입력 제한
-	if (bLocked) CloseTrapWheel();
+	// 이동과 시점 입력 제한. 함정 원판은 낮에도 쓸 수 있어서 닫지 않음
 	SetIgnoreMoveInput(bLocked);
 	SetIgnoreLookInput(bLocked);
 

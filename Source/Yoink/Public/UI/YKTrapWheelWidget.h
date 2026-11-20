@@ -18,6 +18,8 @@ public:
     void Open(UYKTrapSkillComponent* Source);
     void AddDirection(FVector2D Delta);
     int32 GetSelection() const { return Selected; }
+    //원판 대신 화면 가운데 아래에 짧은 안내 문구만 띄우고, 시간이 지나면 스스로 사라짐
+    void ShowNotice(const FText& Text, float Seconds);
 protected:
     virtual void NativeTick(const FGeometry& Geometry, float DeltaSeconds) override;
     //가운데 점에서 지금 고르는 방향까지 선을 그려 마우스 위치를 보여 줌
@@ -38,4 +40,8 @@ private:
     TArray<TObjectPtr<UTextBlock>> Labels;
     FVector2D Direction = FVector2D::ZeroVector;
     int32 Selected = INDEX_NONE;
+    //안내 문구 모드일 때 띄울 글과 남은 시간
+    FText NoticeText;
+    float NoticeRemaining = 0.f;
+    bool bNoticeOnly = false;
 };
