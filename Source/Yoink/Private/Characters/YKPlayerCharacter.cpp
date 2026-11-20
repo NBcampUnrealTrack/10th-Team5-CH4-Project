@@ -3,6 +3,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Core/YKPlayerState.h"
+#include "Core/YKPunchingStand.h"
 #include "Net/UnrealNetwork.h"
 #include "Components/YKCarryComponent.h"
 #include "Components/YKTrapSkillComponent.h"
@@ -287,6 +288,11 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 void AYKPlayerCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
+	RefreshTeamAppearance();
+}
+
+void AYKPlayerCharacter::RefreshTeamAppearance()
+{
 	if (const AYKPlayerState* State = GetPlayerState<AYKPlayerState>())
 	{
 		//팀 번호가 enum으로 바뀌어서 Team0=0, Team1=1로 바꿔 넣음. None을 그대로 바꾸면 2라 Team2Palette가 칠해져서 INDEX_NONE으로 둠
@@ -1119,6 +1125,13 @@ void AYKPlayerCharacter::OnPunchHit(AActor* OtherActor)
 	if (StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None)
 	{
 		EndPunch();
+		return;
+	}
+
+	//누리 서버: 로비 샌드백은 흔들리고, 팀이 정해진 샌드백이면 팀 변경을 요청함
+	if (AYKPunchingStand* PunchingStand = Cast<AYKPunchingStand>(OtherActor))
+	{
+		PunchingStand->ReceivePunch(this);
 		return;
 	}
 
