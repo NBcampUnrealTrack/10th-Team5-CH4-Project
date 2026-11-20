@@ -293,6 +293,14 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0"))
 	float WallJumpUpSpeedMultiplier = 0.9f;
 
+	//최대 약화 시 벽점프 높이가 빈손 높이에서 차지하는 비율임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float WallJumpCarryMinHeightRatio = 0.4f;
+
+	//벽점프가 최소 높이에 도달하는 운반 무게임. 단위는 아이템 무게 단위임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "1"))
+	float WallJumpCarryFullWeight = 60.0f;
+
 	//매달린 채 옆으로 움직이는 속도임. 단위는 cm/s임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wall", meta = (ClampMin = "0.0"))
 	float LedgeShimmySpeed = 80.0f;
@@ -423,7 +431,7 @@ struct FYKCharacterStatsRow : public FTableRowBase
 
 	//피격 깜빡임 처음 밝기임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Punch|Flash", meta = (ClampMin = "0.0"))
-	float PunchFlashMaxAmount = 0.15f;
+	float PunchFlashMaxAmount = 1.0f;
 
 	//피격 깜빡임 마지막 밝기를 처음 밝기에 곱하는 비율임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Punch|Flash", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -476,6 +484,14 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	//투사체 중력 배율임. 0이면 직선, 클수록 많이 휘어 떨어짐. 쏠 때 평지에서 사거리쯤에 떨어지도록 위로 띄우는 각도를 자동으로 맞춤
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "0.0"))
 	float ProjectileGravityScale = 0.5f;
+
+	//투사체 지름임. 보이는 공 크기와 맞는 판정 크기를 함께 정함. 단위는 cm임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "5.0"))
+	float ProjectileDiameter = 28.0f;
+
+	//판정 크기 배율임. 판정 지름 = ProjectileDiameter × 이 값. 1이면 보이는 공과 같고, 1보다 크면 맞히기 쉬워짐
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "0.1", ClampMax = "3.0"))
+	float ProjectileHitScale = 1.0f;
 };
 USTRUCT(BlueprintType)
 struct FYKTrapSkillRow : public FTableRowBase

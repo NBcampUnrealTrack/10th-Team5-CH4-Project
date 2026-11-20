@@ -2,6 +2,8 @@
 #include "Characters/YKPlayerController.h"
 
 #include "Camera/CameraComponent.h"
+#include "Camera/CameraShakeBase.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Core/YKPlayerState.h"
 #include "Core/YKPunchingStand.h"
 #include "Net/UnrealNetwork.h"
@@ -49,6 +51,7 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Misc/PackageName.h"
 #include "Components/YKTestStatusComponent.h" //[테스트 UI] 제거 시 삭제
 //희중
 #include "Core/Steal/YKStealGameState.h"
@@ -201,6 +204,15 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	CatHitSound = CatHit.Object;
 	CatShockSounds = { Shock03.Object, Shock04.Object };
 	CatShockAttenuation = CombatAttenuation.Object;
+	//피격 셰이크 에셋이 준비된 경우에만 기본 클래스를 불러옴
+	if (FPackageName::DoesPackageExist(TEXT("/Game/AYoink/Characters/Camera/CS_YKSelfHit")))
+	{
+		static ConstructorHelpers::FClassFinder<UCameraShakeBase> HitShake(TEXT("/Game/AYoink/Characters/Camera/CS_YKSelfHit"));
+		if (HitShake.Succeeded())
+		{
+			HitCameraShake = HitShake.Class;
+		}
+	}
 	//캡슐 중심에서 재생해 감전 중 몸 메시의 표시 전환과 관계없이 유지함
 	StunElectricity = CreateDefaultSubobject<UNiagaraComponent>(TEXT("StunElectricity"));
 	StunElectricity->SetupAttachment(GetCapsuleComponent());
@@ -1247,6 +1259,16 @@ void AYKPlayerCharacter::MC_PlayVictimCry_Implementation(USoundBase* Sound, FVec
 	{
 		//일반 피격은 큐 자체의 감쇠를 쓰고, 감전 단일 음원에는 전투 감쇠를 적용한다.
 		UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, 1.f, 1.f, 0.f, bShock ? CatShockAttenuation.Get() : nullptr);
+	}
+
+	//맞은 캐릭터를 직접 조종하는 플레이어의 카메라만 흔듦
+	if (HitCameraShake && IsLocallyControlled())
+	{
+		const APlayerController* PlayerController = Cast<APlayerController>(GetController());
+		if (PlayerController && PlayerController->PlayerCameraManager)
+		{
+			PlayerController->PlayerCameraManager->StartCameraShake(HitCameraShake, HitCameraShakeScale);
+		}
 	}
 }
 

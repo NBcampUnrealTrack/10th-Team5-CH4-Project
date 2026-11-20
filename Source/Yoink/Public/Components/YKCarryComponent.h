@@ -64,8 +64,8 @@ public:
 	int32 GetMaxCarryCount() const { return MaxCarryCount; }
 
 	bool IsCarrying() const;
+	int32 GetCarriedWeight() const;
 	float GetGroundSpeedMultiplier() const;
-	bool AllowsWallJump() const;
 
 	//무기는 다른 아이템과 함께 들 수 없고, 일반 아이템은 빈 칸이 있어야 들 수 있음
 	bool CanCarry(const AYKBaseItem* Item) const;
