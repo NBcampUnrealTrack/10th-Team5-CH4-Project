@@ -66,6 +66,13 @@ AYKProjectile::AYKProjectile()
 void AYKProjectile::Init(AActor* InShooter, AActor* InWeapon, EYKStatusEffect InStatus, float InDamage,
 	UNiagaraSystem* InHitParticle, USoundBase* InHitSound, USoundAttenuation* InAttenuation, float InRange, float InSpeed, float InGravityScale)
 {
+	//크기는 무기 코드를 거치지 않고 쏜 캐릭터의 DT_CharacterStats에서 직접 읽음. 플레이어가 아니면 표 기본값
+	const AYKPlayerCharacter* ShooterCharacter = Cast<AYKPlayerCharacter>(InShooter);
+	const FYKCharacterStatsRow DefaultStats;
+	const FYKCharacterStatsRow& Stats = ShooterCharacter ? ShooterCharacter->GetCharacterStats() : DefaultStats;
+	Diameter = FMath::Max(5.f, Stats.ProjectileDiameter);
+	HitScale = FMath::Clamp(Stats.ProjectileHitScale, 0.1f, 3.f);
+	ApplyDiameter();
 	Speed = FMath::Max(100.f, InSpeed);
 	GravityScale = FMath::Max(0.f, InGravityScale);
 	Movement->ProjectileGravityScale = GravityScale;
@@ -87,7 +94,8 @@ void AYKProjectile::Init(AActor* InShooter, AActor* InWeapon, EYKStatusEffect In
 void AYKProjectile::BeginPlay()
 {
 	Super::BeginPlay();
-	//클라이언트는 복제받은 속도·중력으로 맞춤
+	//클라이언트는 복제받은 크기·속도·중력으로 맞춤
+	ApplyDiameter();
 	Movement->MaxSpeed = Speed;
 	Movement->ProjectileGravityScale = GravityScale;
 	Movement->Velocity = GetActorForwardVector() * Speed;
@@ -114,11 +122,20 @@ void AYKProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AYKProjectile, Status);
 	DOREPLIFETIME_CONDITION(AYKProjectile, Speed, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AYKProjectile, GravityScale, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AYKProjectile, Diameter, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AYKProjectile, HitScale, COND_InitialOnly);
 	DOREPLIFETIME(AYKProjectile, bSpent);
 	//맞은 자리 효과는 모든 클라이언트가 재생해서 에셋 참조를 같이 복제함
 	DOREPLIFETIME(AYKProjectile, HitParticle);
 	DOREPLIFETIME(AYKProjectile, HitSound);
 	DOREPLIFETIME(AYKProjectile, HitAttenuation);
+}
+
+void AYKProjectile::ApplyDiameter()
+{
+	//엔진 기본 구는 지름 100cm라서 지름/100 배로 줄이고, 판정 반지름은 지름의 절반에 판정 배율을 곱함
+	Mesh->SetRelativeScale3D(FVector(Diameter / 100.f));
+	Collision->SetSphereRadius(Diameter * 0.5f * HitScale);
 }
 
 void AYKProjectile::OnRep_Status()

@@ -484,6 +484,14 @@ struct FYKCharacterStatsRow : public FTableRowBase
 	//투사체 중력 배율임. 0이면 직선, 클수록 많이 휘어 떨어짐. 쏠 때 평지에서 사거리쯤에 떨어지도록 위로 띄우는 각도를 자동으로 맞춤
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "0.0"))
 	float ProjectileGravityScale = 0.5f;
+
+	//투사체 지름임. 보이는 공 크기와 맞는 판정 크기를 함께 정함. 단위는 cm임
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "5.0"))
+	float ProjectileDiameter = 28.0f;
+
+	//판정 크기 배율임. 판정 지름 = ProjectileDiameter × 이 값. 1이면 보이는 공과 같고, 1보다 크면 맞히기 쉬워짐
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "0.1", ClampMax = "3.0"))
+	float ProjectileHitScale = 1.0f;
 };
 USTRUCT(BlueprintType)
 struct FYKTrapSkillRow : public FTableRowBase

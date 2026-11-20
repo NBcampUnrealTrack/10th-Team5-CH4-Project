@@ -52,6 +52,17 @@ private:
 	UPROPERTY(Replicated)
 	float GravityScale = 0.f;
 
+	//공 지름(cm). 쏜 캐릭터의 DT_CharacterStats(ProjectileDiameter)에서 받아 보이는 크기와 판정 크기에 함께 씀. 처음 한 번 복제함
+	UPROPERTY(Replicated)
+	float Diameter = 28.f;
+
+	//판정 크기 배율. 판정 지름 = Diameter × HitScale. 쏜 캐릭터의 DT_CharacterStats(ProjectileHitScale)에서 받아 처음 한 번 복제함
+	UPROPERTY(Replicated)
+	float HitScale = 1.f;
+
+	//Diameter에 맞춰 공 메시 크기와 판정 반지름을 맞춤
+	void ApplyDiameter();
+
 	//맞거나 사거리 끝에 닿은 뒤 바닥에 처음 닿고 사라지기까지의 시간
 	UPROPERTY(EditDefaultsOnly, Category = "Projectile")
 	float DestroyDelayAfterGround = 1.f;
