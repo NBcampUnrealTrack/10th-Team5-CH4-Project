@@ -107,10 +107,6 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Audio")
 	TObjectPtr<USoundAttenuation> PoliceSoundAttenuation;
 
-	//근접 무기처럼 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 맞힌 선을 그림
-	UFUNCTION(NetMulticast, Unreliable)
-	void MC_DrawAttackDebug(FVector Start, FVector End);
-
 	//공격 모션 길이임. 애셋 자체의 RateScale과 AttackPlayRate도 반영함
 	float GetAttackLength() const;
 

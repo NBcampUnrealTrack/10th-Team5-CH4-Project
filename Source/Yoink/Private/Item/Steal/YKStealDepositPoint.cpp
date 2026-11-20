@@ -126,7 +126,8 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 
     if (ItemValue <= 0)
     {
-        UE_LOG(LogTemp, Warning, TEXT("[Deposit] Invalid Item Value"));
+        //미믹·다 쓴 무기처럼 원래 0점인 아이템도 있어서 경고 대신 Verbose로 남김
+        UE_LOG(LogTemp, Verbose, TEXT("[Deposit] Zero Item Value: %s"), *Item->GetName());
         return;
     }
 

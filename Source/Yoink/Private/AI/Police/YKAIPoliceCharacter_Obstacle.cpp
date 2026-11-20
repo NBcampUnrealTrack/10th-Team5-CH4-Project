@@ -19,14 +19,6 @@
 
 namespace
 {
-	//확인용 로그임. 막혔는데 밀지 못한 이유를 남김
-	bool LogPushFail(const AActor* Police, const TCHAR* Reason, const AActor* Target = nullptr)
-	{
-		//이동 중 자주 불려서 평소엔 안 보이게 Verbose로 둠. 볼 때는 콘솔에 log LogTemp Verbose
-		UE_LOG(LogTemp, Verbose, TEXT("[PolicePush] %s fail=%s target=%s"), *GetNameSafe(Police), Reason, *GetNameSafe(Target));
-		return false;
-	}
-
 	bool CanPlayItemPushMontage(const UAnimMontage* Montage)
 	{
 		return IsValid(Montage) && !Montage->HasRootMotion()
@@ -126,7 +118,7 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 		|| StatusEffectComponent->GetCurrentStatus() != EYKStatusEffect::None
 		|| !Path.IsValid() || !Path->IsValid() || !Path->IsUpToDate() || PathFollowing->HasStartedNavLinkMove())
 	{
-		return LogPushFail(this, TEXT("PoliceState"));
+		return false;
 	}
 
 	const UCapsuleComponent* Capsule = GetCapsuleComponent();
@@ -137,7 +129,7 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 	const float FeetZ = GetActorLocation().Z - HalfHeight;
 	if (Direction.IsNearlyZero())
 	{
-		return LogPushFail(this, TEXT("NoDirection"));
+		return false;
 	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(PolicePushObstacle), false, this);
 	Params.bFindInitialOverlaps = true;
@@ -162,7 +154,7 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 			{
 				continue;
 			}
-			return LogPushFail(this, Candidate ? TEXT("ItemNotPushable") : TEXT("BlockedByNonItem"), Obstacle.GetActor());
+			return false;
 		}
 		const FBox Bounds = Candidate->ItemMesh->Bounds.GetBox();
 		const FVector Extent = Bounds.GetExtent();
@@ -187,14 +179,14 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 	}
 	if (!Item || Item->ItemMesh->IsSimulatingPhysics())
 	{
-		return LogPushFail(this, Item ? TEXT("ItemSimulating") : TEXT("NoItemInFront"), Item);
+		return false;
 	}
 	for (TActorIterator<AYKAIPoliceCharacter> It(GetWorld()); It; ++It)
 	{
 		//같은 물건을 경찰 둘이 서로 다른 방향으로 끌지 않게 함
 		if (*It != this && It->IsPushingItem() && It->PushedItem.Get() == Item)
 		{
-			return LogPushFail(this, TEXT("OtherPolicePushing"), Item);
+			return false;
 		}
 	}
 
@@ -204,7 +196,7 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 	const float NegativeSpace = GetItemPushSpace(Item, -Side, ProbeDistance, this);
 	if (FMath::Max(PositiveSpace, NegativeSpace) <= KINDA_SMALL_NUMBER)
 	{
-		return LogPushFail(this, TEXT("NoSideSpace"), Item);
+		return false;
 	}
 	const FVector PushDirection = PositiveSpace >= NegativeSpace ? Side : -Side;
 	//실제 이동할 방향을 경찰의 오른쪽 축과 비교함
@@ -212,7 +204,7 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 		? ItemPushRightMontage.Get() : ItemPushLeftMontage.Get();
 	if (!CanPlayItemPushMontage(Montage))
 	{
-		return LogPushFail(this, TEXT("NoPushMontage"), Item);
+		return false;
 	}
 	PushedItem = Item;
 	ItemPushDirection = PushDirection;
@@ -221,7 +213,6 @@ bool AYKAIPoliceCharacter::TryPushBlockingItem(const FVector& MoveDestination)
 	//쫓는 속도에 맞게 팔 모션을 짧게 빨리 틂. 경찰은 그동안에도 계속 걸음
 	ItemPushDuration = 0.4f;
 	SetLookingAround(false);
-	UE_LOG(LogTemp, Log, TEXT("[PolicePush] %s push=%s"), *GetName(), *Item->GetName());
 	GetWorldTimerManager().SetTimer(ItemPushTimer, this, &AYKAIPoliceCharacter::AdvanceItemPush, 0.02f, true);
 	MC_PlayItemPush(Montage, ItemPushDuration);
 	return true;

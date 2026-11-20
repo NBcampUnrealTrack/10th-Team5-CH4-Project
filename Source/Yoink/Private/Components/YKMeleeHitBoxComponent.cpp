@@ -1,6 +1,5 @@
 #include "Components/YKMeleeHitBoxComponent.h"
 
-#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 
@@ -55,17 +54,6 @@ void UYKMeleeHitBoxComponent::TraceFrom(const FVector& Start)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKMeleeHit), false, GetOwner());
 	TArray<FHitResult> Hits;
 	GetWorld()->SweepMultiByObjectType(Hits, Start, End, Rotation, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeBox(Extent), Params);
-
-#if ENABLE_DRAW_DEBUG
-	//무기 판정 선과 같이 yk.Weapon.Debug 1일 때만 그림. 서버 월드에 그려서 리슨 서버 호스트 화면에서 보임
-	static const IConsoleVariable* WeaponDebug = IConsoleManager::Get().FindConsoleVariable(TEXT("yk.Weapon.Debug"));
-	if (WeaponDebug && WeaponDebug->GetInt() != 0)
-	{
-		const FColor Color = Hits.IsEmpty() ? FColor::Green : FColor::Red;
-		DrawDebugBox(GetWorld(), End, Extent, Rotation, Color, false, 2.0f);
-		DrawDebugLine(GetWorld(), Start, End, Color, false, 2.0f);
-	}
-#endif
 
 	for (const FHitResult& Hit : Hits)
 	{
