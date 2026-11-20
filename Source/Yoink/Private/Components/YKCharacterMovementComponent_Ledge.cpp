@@ -9,6 +9,12 @@ namespace
 {
 	constexpr float SeamTolerance = 2.0f;
 
+	//벽에 붙는 입력 각도. 누른 방향이 벽 정면에서 이 각도 안이면 벽으로 봄. 이미 붙어 있으면 더 넓게 허용해 벽을 따라 옆으로 미끄러질 수 있게 함
+	TAutoConsoleVariable<float> CVarWallEnterMaxAngle(TEXT("yk.Wall.EnterMaxAngle"), 70.0f,
+		TEXT("Max angle (deg) between input and wall-facing direction to start sticking to a wall."));
+	TAutoConsoleVariable<float> CVarWallStayMaxAngle(TEXT("yk.Wall.StayMaxAngle"), 80.0f,
+		TEXT("Max angle (deg) between input and wall-facing direction to stay on a wall."));
+
 	//머리에 든 아이템이나 손에 든 무기가 벽·턱 검사에 걸려 매달리기가 풀리지 않도록 붙어 있는 액터도 무시함
 	void IgnoreAttachedActors(FCollisionQueryParams& Params, const ACharacter* Character)
 	{
@@ -58,9 +64,13 @@ bool UYKCharacterMovementComponent::FindInputWall(const FVector& Direction, FHit
 	const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Start, Start + Direction * 48.0f,
 		FQuat::Identity, Capsule->GetCollisionObjectType(), FCollisionShape::MakeSphere(Radius),
 		Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()));
+	//처음 붙을 때와 이미 붙어 있을 때 허용 각도를 다르게 둠
+	const bool bAlreadyOnWall = bTouchingInputWall || IsLedgeHanging();
+	const float MaxAngle = FMath::Clamp(bAlreadyOnWall ? CVarWallStayMaxAngle.GetValueOnGameThread() : CVarWallEnterMaxAngle.GetValueOnGameThread(), 10.0f, 89.0f);
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(MaxAngle));
 	return bHit && !Hit.bStartPenetrating && Hit.GetComponent()
 		&& Hit.GetComponent()->GetCollisionObjectType() == ECC_WorldStatic
-		&& FMath::Abs(Hit.ImpactNormal.Z) <= 0.2f && FVector::DotProduct(Direction, IsLedgeHanging() ? Hit.Normal : Hit.ImpactNormal) < -0.5f;
+		&& FMath::Abs(Hit.ImpactNormal.Z) <= 0.2f && FVector::DotProduct(Direction, IsLedgeHanging() ? Hit.Normal : Hit.ImpactNormal) < -MinDot;
 }
 
 bool UYKCharacterMovementComponent::FindLedgeTop(const FHitResult& Wall, FHitResult& Top) const
