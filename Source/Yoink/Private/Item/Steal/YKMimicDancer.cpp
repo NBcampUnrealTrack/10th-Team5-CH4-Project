@@ -1,6 +1,5 @@
 #include "Item/Steal/YKMimicDancer.h"
 
-#include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Net/UnrealNetwork.h"
 
@@ -19,17 +18,6 @@ void AYKMimicDancer::StartDance(AActor* Target)
 {
 	DanceTarget = Target;
 	SetLifeSpan(DanceDuration);
-}
-
-void AYKMimicDancer::BeginPlay()
-{
-	Super::BeginPlay();
-
-	//데디 서버는 화면이 없어서 애니메이션을 틀지 않음
-	if (DanceAnimation && !IsNetMode(NM_DedicatedServer))
-	{
-		Mesh->PlayAnimation(DanceAnimation, true);
-	}
 }
 
 void AYKMimicDancer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
