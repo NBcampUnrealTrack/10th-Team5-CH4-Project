@@ -18,6 +18,9 @@ public:
 	//인원이 다 모였으면 게임 맵으로 이동함. PlayerController의 CTS_StartMatch가 부를 예정
 	void TravelToMatch();
 
+	//누리 서버: 로비 샌드백(AYKPunchingStand)을 친 사람을 그 팀으로 바꿈. 그 팀이 이미 팀당 정원(3명)이면 안 바꿈
+	void ChangePlayerTeam(APlayerController* PlayerController, EYKTeam NewTeam);
+
 private:
 	virtual void BeginPlay() override;
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;

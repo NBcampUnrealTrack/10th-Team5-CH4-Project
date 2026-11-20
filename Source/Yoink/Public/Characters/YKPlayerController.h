@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "Core/YKDataTables.h"
+#include "Core/YKPlayerState.h"
 #include "YKPlayerController.generated.h"
 
 class UInputAction;
@@ -14,6 +15,8 @@ class UYKStealHUDWidget;
 class UYKDayPhaseWidget;
 class UYKLobbyWidget;
 class UYKResultWidget;
+class UYKPauseMenuWidget;
+class UYKConnectionFailureWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -194,10 +197,54 @@ private:
 	UFUNCTION()
 	void HandleStealPhaseChanged();
 
-	
+	// ESC 메뉴 UI
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKPauseMenuWidget> PauseMenuWidgetClass;
+
+	UPROPERTY()
+	TObjectPtr<UYKPauseMenuWidget> PauseMenuWidget;
+
+	// ESC 메뉴 열림 상태
+	bool bPauseMenuOpen = false;
+
+	// ESC 입력 처리
+	void HandleEscapePressed();
+
+	// ESC 메뉴 열기 및 닫기
+	void OpenPauseMenu();
+	void ClosePauseMenu();
+
+	// ESC 메뉴 이벤트
+	UFUNCTION()
+	void HandlePauseMenuResume();
+
+	UFUNCTION()
+	void HandlePauseMenuLeave();
+
+	// 연결 실패 UI 클래스
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UYKConnectionFailureWidget> ConnectionFailureWidgetClass;
+
+	// 생성된 연결 실패 UI
+	UPROPERTY()
+	TObjectPtr<UYKConnectionFailureWidget> ConnectionFailureWidget;
+
+	// 연결 실패 메시지 수신
+	UFUNCTION()
+	void HandleConnectionFailure(const FString& Reason);
+
+	// 메인 메뉴 이동 버튼 처리
+	UFUNCTION()
+	void HandleConnectionFailureMainMenu();
+
+	// Seamless Travel 완료 후 경기 UI 초기화 시도
+	virtual void PostSeamlessTravel() override;
 
 public:
-		
+
+	// 경기 UI 초기화. GameState와 Controller 중 나중에 준비된 쪽에서 호출함
+	void InitializeStealUI();
+
 	// 낮 페이즈 작전 선택 요청
 	UFUNCTION(Server, Reliable, BlueprintCallable)
 	void CTS_SelectStrategy(EYKStrategy NewStrategy);
@@ -236,7 +283,37 @@ private:
 		UFUNCTION(Server, Reliable)
 		void CTS_SendChatMessage(const FString& Message);
 
+		//지금 말하는 채널을 서버에 알림. 팀 대화면 서버가 상대 팀 쪽에서 내 목소리를 막음
+		UFUNCTION(Server, Reliable)
+		void CTS_ChangeVoiceChannel(EYKVoiceChannel NewVoiceChannel);
+
+		//설정 화면용. 항상 켜기면 키를 안 눌러도 AlwaysOnChannel로 계속 말함 (false면 누르고 말하기)
+		UFUNCTION(BlueprintCallable, Category = "Voice")
+		void ChangeVoiceMode(bool bNewAlwaysOn, EYKVoiceChannel NewAlwaysOnChannel);
+
 	private:
-		//준비 임시 키 입력 
+		//준비 임시 키 입력
 		void ToggleReady();
+
+		//V를 누르는 동안 전체, B를 누르는 동안 팀 대화
+		void StartAllVoice();
+		void StartTeamVoice();
+		void StartVoice(EYKVoiceChannel NewVoiceChannel);
+
+		//키를 떼면 말을 멈춤. 항상 켜기면 설정한 채널로 돌아감
+		void StopVoice();
+
+		//서버가 접속, 맵 이동 때마다 보내는 "보이스 시작 상태". 저장된 설정이 항상 켜기면 여기서 켬
+		virtual void ClientEnableNetworkVoice_Implementation(bool bEnable) override;
+
+		//누리 서버: 맵 이동 직전에 다른 사람 목소리 재생 컴포넌트를 정리함. 안 하면 옛 월드가 지워진 뒤 오디오 스레드가 터짐
+		virtual void PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel) override;
+
+		//항상 켜기 모드인지 (설정 화면에서 바꿈)
+		UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Voice", meta = (AllowPrivateAccess = "true"))
+		bool bAlwaysOnVoice = false;
+
+		//항상 켜기일 때 키를 안 누르면 켜져 있을 채널
+		UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Voice", meta = (AllowPrivateAccess = "true"))
+		EYKVoiceChannel AlwaysOnVoiceChannel = EYKVoiceChannel::Team;
 };

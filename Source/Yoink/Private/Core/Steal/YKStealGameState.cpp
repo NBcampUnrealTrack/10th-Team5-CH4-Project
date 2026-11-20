@@ -5,6 +5,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Core/YKDataTables.h"
 #include "GameFramework/PlayerState.h"
+#include "Characters/YKPlayerController.h"
 
 AYKStealGameState::AYKStealGameState()
 {
@@ -359,4 +360,39 @@ const TArray<FPhaseResult>& AYKStealGameState::GetPhaseResults() const
 const TArray<FPlayerStatistics>& AYKStealGameState::GetPlayerStatistics() const
 {
     return PlayerStatistics;
+}
+
+void AYKStealGameState::BeginPlay()
+{
+    Super::BeginPlay();
+
+    // 로컬 PlayerController를 찾아 경기 UI 초기화를 요청함
+    APlayerController* PlayerController =
+        GetWorld()->GetFirstPlayerController();
+
+    if (!PlayerController)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[StealUI] GameState BeginPlay: PlayerController not found.")
+        );
+        return;
+    }
+
+    AYKPlayerController* YKPlayerController =
+        Cast<AYKPlayerController>(PlayerController);
+
+    if (!YKPlayerController)
+    {
+        UE_LOG(
+            LogTemp,
+            Error,
+            TEXT("[StealUI] Unexpected PlayerController class: %s"),
+            *GetNameSafe(PlayerController)
+        );
+        return;
+    }
+
+    YKPlayerController->InitializeStealUI();
 }

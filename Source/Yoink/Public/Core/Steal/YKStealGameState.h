@@ -163,4 +163,9 @@ protected:
     // 플레이어별 경기 통계
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Steal|Result")
     TArray<FPlayerStatistics> PlayerStatistics;
+
+    protected:
+
+        // GameState 초기화
+        virtual void BeginPlay() override;
 };
