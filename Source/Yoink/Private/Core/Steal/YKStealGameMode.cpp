@@ -2,6 +2,7 @@
 
 
 #include "Core/Steal/YKStealGameMode.h"
+#include "AI/Police/YKAIPoliceSpawner.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Core/Steal/YKStealPhaseData.h"
 #include "Core/YKDataTables.h"
@@ -56,6 +57,12 @@ void AYKStealGameMode::StartPlay()
     if (!ValidatePhaseData())
     {
         return;
+    }
+
+    //경기가 시작될 때 맵에 놓인 경찰 스포너를 켬. 이미 켜져 있으면 스포너가 무시함
+    for (TActorIterator<AYKAIPoliceSpawner> It(GetWorld()); It; ++It)
+    {
+        It->StartSpawning();
     }
 
     StartPhase(0);
@@ -519,6 +526,12 @@ void AYKStealGameMode::FinishMatch()
     }
 
     StealGameState->SetMatchResult(Result);
+
+    //결과 화면에서 경찰이 계속 쫓지 않게 스포너가 만든 경찰을 없앰
+    for (TActorIterator<AYKAIPoliceSpawner> It(GetWorld()); It; ++It)
+    {
+        It->StopSpawning();
+    }
 
     
     StealGameState->SetPhaseState(
