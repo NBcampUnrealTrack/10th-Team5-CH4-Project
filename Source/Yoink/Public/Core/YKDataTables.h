@@ -423,7 +423,7 @@ struct FYKCharacterStatsRow : public FTableRowBase
 
 	//피격 깜빡임 처음 밝기임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Punch|Flash", meta = (ClampMin = "0.0"))
-	float PunchFlashMaxAmount = 0.15f;
+	float PunchFlashMaxAmount = 1.0f;
 
 	//피격 깜빡임 마지막 밝기를 처음 밝기에 곱하는 비율임
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Punch|Flash", meta = (ClampMin = "0.0", ClampMax = "1.0"))

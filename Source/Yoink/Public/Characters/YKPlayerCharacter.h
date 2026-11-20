@@ -28,6 +28,7 @@ class UNiagaraComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class USoundBase;
+class UCameraShakeBase;
 class USoundAttenuation;
 class UAudioComponent;
 
@@ -285,7 +286,7 @@ private:
 
 	//맞는 순간의 최대 밝기이며 1이면 완전한 흰색임
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float PunchFlashMaxAmount = 0.15f;
+	float PunchFlashMaxAmount = 1.0f;
 
 	//무적이 끝날 때의 밝기 비율. 0이면 끝에서 완전히 사라지고, 1이면 끝까지 같은 밝기임
 	UPROPERTY(VisibleAnywhere, Category = "DataTable|Combat|Punch", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -454,6 +455,12 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Sound|Hit")
 	TObjectPtr<USoundAttenuation> CatShockAttenuation;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Hit")
+	TSubclassOf<UCameraShakeBase> HitCameraShake;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Hit", meta = (ClampMin = "0"))
+	float HitCameraShakeScale = 1.0f;
 
 	void PlayVictimCry(EYKStatusEffect Status);
 
