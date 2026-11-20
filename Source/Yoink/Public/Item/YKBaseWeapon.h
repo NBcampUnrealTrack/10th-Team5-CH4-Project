@@ -111,10 +111,6 @@ public:
 
 protected:
 
-    //판정 범위를 화면에 그림. 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 보냄. 기본은 꺼져 있고 yk.Weapon.Debug 1로 켬
-    UFUNCTION(NetMulticast, Unreliable)
-    void MC_DrawAttackDebug(FVector Start, FVector End, float Radius, bool bHit);
-
     //맞은 자리에 HitParticle을 띄우고 HitSound를 냄. 판정은 서버에서 해서 모든 클라이언트에 보냄
     UFUNCTION(NetMulticast, Unreliable)
     void MC_PlayHitEffect(FVector_NetQuantize Location);

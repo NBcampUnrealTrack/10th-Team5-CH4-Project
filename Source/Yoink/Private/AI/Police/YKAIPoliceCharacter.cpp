@@ -11,7 +11,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
-#include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -462,27 +461,8 @@ void AYKAIPoliceCharacter::OnAttackHit(AActor* OtherActor)
 
 	AttackHitActors.Add(OtherActor);
 
-	//서버에서 닿은 대상을 경찰에서 이어 보여 줌
-	MC_DrawAttackDebug(GetActorLocation(), OtherActor->GetActorLocation());
-
 	//근접 무기처럼 경찰이 보는 방향으로 날림
 	TargetStatus->ApplyRagdoll(GetActorForwardVector(), AttackDamage);
 	MC_PlayAttackHitSound(OtherActor->GetActorLocation());
-
-	UE_LOG(LogTemp, Log, TEXT("[PoliceAttack][Server] %s hit %s."), *GetName(), *OtherActor->GetName());
 }
 
-void AYKAIPoliceCharacter::MC_DrawAttackDebug_Implementation(FVector Start, FVector End)
-{
-#if ENABLE_DRAW_DEBUG
-	//무기 판정과 같이 yk.Weapon.Debug 1일 때만 그림
-	static const IConsoleVariable* WeaponDebug = IConsoleManager::Get().FindConsoleVariable(TEXT("yk.Weapon.Debug"));
-	if (WeaponDebug && WeaponDebug->GetInt() == 0)
-	{
-		return;
-	}
-
-	//무기 판정처럼 맞힌 선을 초록으로 2초 동안 보여 줌
-	DrawDebugLine(GetWorld(), Start, End, FColor::Green, false, 2.0f, 0, 2.0f);
-#endif
-}
