@@ -59,13 +59,13 @@ void AYKStealGameMode::StartPlay()
         return;
     }
 
-    //경기가 시작될 때 맵에 놓인 경찰 스포너를 켬. 이미 켜져 있으면 스포너가 무시함
+    StartPhase(0);
+
+    //첫 페이즈 아이템을 뿌린 뒤에 켜야 경찰이 아이템과 겹치지 않는 빈자리에 생김. 이미 켜져 있으면 스포너가 무시함
     for (TActorIterator<AYKAIPoliceSpawner> It(GetWorld()); It; ++It)
     {
         It->StartSpawning();
     }
-
-    StartPhase(0);
 }
 
 void AYKStealGameMode::SpawnItemsForPhase(EYKPhase Phase)

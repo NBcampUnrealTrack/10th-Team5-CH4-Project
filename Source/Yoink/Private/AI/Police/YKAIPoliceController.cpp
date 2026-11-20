@@ -218,9 +218,6 @@ void AYKAIPoliceController::OnPossess(APawn* InPawn)
 		return;
 	}
 
-	//기본값은 5초 동안 못 움직여야 막힌 걸로 봐서 0.2초 간격 5번(1초)에 10cm도 못 가면 이동을 실패 처리함. 그러면 BT가 길을 다시 뽑음
-	GetPathFollowingComponent()->SetBlockDetection(10.0f, 0.2f, 5);
-
 	if (!IsValid(BehaviorTreeAsset) || !IsValid(BehaviorTreeAsset->BlackboardAsset))
 	{
 		UE_LOG(LogYKAIPolice, Warning, TEXT("Police controller needs a Behavior Tree with a Blackboard asset."));
