@@ -62,10 +62,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Window") bool IsAnimating() const;
 	UFUNCTION(BlueprintPure, Category="Window") float GetOpenAlpha() const;
 	UFUNCTION(BlueprintPure, Category="Window") virtual float GetClearOpeningHeight() const;
-	UFUNCTION(BlueprintPure, Category="Window") bool CanInteract(APawn* Interactor) const;
+	UFUNCTION(BlueprintPure, Category="Window") virtual bool CanInteract(APawn* Interactor) const;
 	UFUNCTION(BlueprintPure, Category="Window") bool IsPassageOccupied() const;
 	// 소유하지 않은 창문에 직접 RPC를 보내지 않고, 플레이어 소유 중계 액터가 서버에서 호출한다.
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Window") bool RequestToggle(APawn* Interactor);
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Window") virtual bool RequestToggle(APawn* Interactor);
 	// 연출·검증용 서버 API다. 클라이언트에서 호출해도 상태를 변경하지 않는다.
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Window") bool SetWindowOpen(bool bOpen);
 	UFUNCTION(BlueprintCallable, Category="Window") virtual void SetLocalFocusHighlight(bool bFocused);
@@ -74,6 +74,8 @@ public:
 
 protected:
 	UFUNCTION() void OnRep_WindowState();
+	bool MeetsInteractionRequirements(APawn* Interactor, bool bYieldToNearbyPickup) const;
+	bool CanSeeInteractionPoint(APawn* Interactor, const FVector& Target) const;
 
 private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> FixedFrame;

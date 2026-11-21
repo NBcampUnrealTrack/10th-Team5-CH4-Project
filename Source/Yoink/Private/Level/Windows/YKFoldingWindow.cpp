@@ -235,7 +235,7 @@ float AYKFoldingWindow::DistanceSquaredToOpening(const FVector& WorldPoint) cons
 	return FVector::DistSquared(WorldPoint, GetActorTransform().TransformPosition(Closest));
 }
 
-bool AYKFoldingWindow::CanInteract(APawn* Interactor) const
+bool AYKFoldingWindow::MeetsInteractionRequirements(APawn* Interactor, bool bYieldToNearbyPickup) const
 {
 	if (!IsValid(Interactor) || !Interactor->GetController() || DistanceSquaredToOpening(Interactor->GetActorLocation()) > FMath::Square(InteractionDistance)) return false;
 	if (const AYKStealGameState* GS = GetWorld()->GetGameState<AYKStealGameState>(); GS && GS->IsGameplayInputLocked()) return false;
@@ -243,18 +243,33 @@ bool AYKFoldingWindow::CanInteract(APawn* Interactor) const
 	// 아이템을 줍거나 사용 중인 입력은 창문이 가로채지 않는다.
 	if (const UYKCarryComponent* Carry = Interactor->FindComponentByClass<UYKCarryComponent>())
 	{
-		const AYKBaseItem* Item = Carry->FindPickupCandidate();
-		if ((Item && Carry->CanCarry(Item)) || Carry->GetPickupProgress() >= 0.0f) return false;
+		if (Carry->GetPickupProgress() >= 0.0f) return false;
+		if (bYieldToNearbyPickup)
+		{
+			const AYKBaseItem* Item = Carry->FindPickupCandidate();
+			if (Item && Carry->CanCarry(Item)) return false;
+		}
 	}
-	const FVector FocusPoint = InteractionFocusPoint();
-	const FVector Toward = (FocusPoint - Interactor->GetActorLocation()).GetSafeNormal2D();
-	if (!Toward.IsNearlyZero() && FVector::DotProduct(Interactor->GetActorForwardVector().GetSafeNormal2D(), Toward) < MinimumFacingDot) return false;
+	return true;
+}
+
+bool AYKFoldingWindow::CanSeeInteractionPoint(APawn* Interactor, const FVector& Target) const
+{
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKWindowInteract), false, Interactor);
 	TArray<AActor*> Attached;
 	Interactor->GetAttachedActors(Attached, true, true);
 	Params.AddIgnoredActors(Attached);
 	FHitResult Hit;
-	return !GetWorld()->LineTraceSingleByChannel(Hit, Interactor->GetPawnViewLocation(), FocusPoint, ECC_Visibility, Params) || Hit.GetActor() == this;
+	return !GetWorld()->LineTraceSingleByChannel(Hit, Interactor->GetPawnViewLocation(), Target, ECC_Visibility, Params) || Hit.GetActor() == this;
+}
+
+bool AYKFoldingWindow::CanInteract(APawn* Interactor) const
+{
+	if (!MeetsInteractionRequirements(Interactor, true)) return false;
+	const FVector FocusPoint = InteractionFocusPoint();
+	const FVector Toward = (FocusPoint - Interactor->GetActorLocation()).GetSafeNormal2D();
+	if (!Toward.IsNearlyZero() && FVector::DotProduct(Interactor->GetActorForwardVector().GetSafeNormal2D(), Toward) < MinimumFacingDot) return false;
+	return CanSeeInteractionPoint(Interactor, FocusPoint);
 }
 
 bool AYKFoldingWindow::RequestToggle(APawn* Interactor)
