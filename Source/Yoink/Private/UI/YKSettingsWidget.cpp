@@ -14,6 +14,23 @@ static const TCHAR* YKWindowModeBorderless = TEXT("전체 창 모드");
 static const TCHAR* YKWindowModeWindowed = TEXT("창 모드");
 
 
+UYKSettingsWidget::UYKSettingsWidget(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer)
+{
+    //키 입력(ESC)을 받으려면 포커스를 받을 수 있어야 함. 만들 때만 정할 수 있는 값
+    SetIsFocusable(true);
+}
+
+FReply UYKSettingsWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+    if (InKeyEvent.GetKey() == EKeys::Escape)
+    {
+        OnCloseClicked();
+        return FReply::Handled();
+    }
+    return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
 void UYKSettingsWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
@@ -213,6 +230,9 @@ void UYKSettingsWidget::OnCloseClicked()
         ParentWidget->SetVisibility(
             ESlateVisibility::Visible
         );
+
+        //닫힌 설정창 버튼에 남은 포커스를 부모로 돌려줌 → 일시정지 메뉴에서 ESC가 다시 먹음
+        ParentWidget->SetFocus();
     }
 }
 

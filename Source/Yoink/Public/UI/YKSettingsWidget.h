@@ -15,9 +15,16 @@ class YOINK_API UYKSettingsWidget : public UUserWidget
 {
 	GENERATED_BODY()
 	
+public:
+
+    UYKSettingsWidget(const FObjectInitializer& ObjectInitializer);
+
 protected:
 
     virtual void NativeOnInitialized() override;
+
+    //ESC = 닫기 버튼과 같음 (적용 안 한 값은 버림)
+    virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
     // 화면 설정
     UPROPERTY(meta = (BindWidget))
