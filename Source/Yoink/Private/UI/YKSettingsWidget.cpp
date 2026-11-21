@@ -98,6 +98,10 @@ void UYKSettingsWidget::NativeOnInitialized()
         BGMVolumeSlider->OnValueChanged.AddDynamic(
             this, &UYKSettingsWidget::OnBGMVolumeChanged);
 
+    if (VoiceVolumeSlider)
+        VoiceVolumeSlider->OnValueChanged.AddDynamic(
+            this, &UYKSettingsWidget::OnVoiceVolumeChanged);
+
 
     // 콤보박스
     if (WindowModeComboBox)
@@ -149,6 +153,17 @@ void UYKSettingsWidget::ShowSavedSettings()
     {
         const FIntPoint Resolution = GameUserSettings->GetScreenResolution();
         ResolutionComboBox->SetSelectedOption(FString::Printf(TEXT("%d x %d"), Resolution.X, Resolution.Y));
+    }
+
+    //누리 서버: 저장된 슬라이더 값 채우기 (SetValue는 OnValueChanged를 부르지 않음)
+    if (const UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())
+    {
+        if (MouseSensitivitySlider) { MouseSensitivitySlider->SetValue(YKSettings->GetMouseSensitivitySlider()); }
+        if (MasterVolumeSlider) { MasterVolumeSlider->SetValue(YKSettings->GetMasterVolumeSlider()); }
+        if (SFXVolumeSlider) { SFXVolumeSlider->SetValue(YKSettings->GetSFXVolumeSlider()); }
+        if (BGMVolumeSlider) { BGMVolumeSlider->SetValue(YKSettings->GetMusicVolumeSlider()); }
+        if (VoiceVolumeSlider) { VoiceVolumeSlider->SetValue(YKSettings->GetVoiceVolumeSlider()); }
+        YKSettings->ApplyVolumes(this);
     }
 }
 
@@ -218,8 +233,10 @@ void UYKSettingsWidget::OnApplyClicked()
 
 void UYKSettingsWidget::OnCloseClicked()
 {
-    //누리 서버: 적용 안 하고 닫으면 바꿔 둔 값은 버림
+    //누리 서버: 적용 안 하고 닫으면 바꿔 둔 값은 버림. 위젯은 지우지 않고 숨겼다가 다시 보여 주므로
+    //슬라이더도 저장된 값으로 다시 채워야 함 (안 하면 다음에 열 때 0인데 소리는 1배인 상태가 됨). 볼륨 되돌리기도 그 안에서 함
     UGameUserSettings::GetGameUserSettings()->LoadSettings(true);
+    ShowSavedSettings();
 
     // 설정창 숨기기
     SetVisibility(ESlateVisibility::Collapsed);
@@ -238,24 +255,50 @@ void UYKSettingsWidget::OnCloseClicked()
 
 
 // 슬라이더
+//누리 서버: 값만 바꾸고 바로 느낄 수 있게 반영(미리 듣기). 저장은 적용 버튼, 취소/닫기는 ini 값으로 되돌림
 void UYKSettingsWidget::OnMouseSensitivityChanged(float Value)
 {
-    UE_LOG(LogTemp, Log, TEXT("Mouse Sensitivity: %f"), Value);
+    //감도는 Look이 매 프레임 이 값을 읽어서 따로 적용할 게 없음
+    if (UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())
+    {
+        YKSettings->ChangeMouseSensitivitySlider(Value);
+    }
 }
 
 void UYKSettingsWidget::OnMasterVolumeChanged(float Value)
 {
-    UE_LOG(LogTemp, Log, TEXT("Master Volume: %f"), Value);
+    if (UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())
+    {
+        YKSettings->ChangeMasterVolumeSlider(Value);
+        YKSettings->ApplyVolumes(this);
+    }
 }
 
 void UYKSettingsWidget::OnSFXVolumeChanged(float Value)
 {
-    UE_LOG(LogTemp, Log, TEXT("SFX Volume: %f"), Value);
+    if (UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())
+    {
+        YKSettings->ChangeSFXVolumeSlider(Value);
+        YKSettings->ApplyVolumes(this);
+    }
 }
 
 void UYKSettingsWidget::OnBGMVolumeChanged(float Value)
 {
-    UE_LOG(LogTemp, Log, TEXT("BGM Volume: %f"), Value);
+    if (UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())
+    {
+        YKSettings->ChangeMusicVolumeSlider(Value);
+        YKSettings->ApplyVolumes(this);
+    }
+}
+
+void UYKSettingsWidget::OnVoiceVolumeChanged(float Value)
+{
+    if (UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())
+    {
+        YKSettings->ChangeVoiceVolumeSlider(Value);
+        YKSettings->ApplyVolumes(this);
+    }
 }
 
 

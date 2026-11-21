@@ -118,6 +118,12 @@ void AYKPlayerController::BeginPlay()
 		return;
 	}
 
+	//누리 서버: 저장된 볼륨 반영 (로비/경기 맵에서 바로 시작하는 PIE도 적용되게)
+	if (const UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())
+	{
+		YKSettings->ApplyVolumes(this);
+	}
+
 	//엔진의 시점 갱신 과정에서 Pitch를 지정 범위로 제한함
 	if (PlayerCameraManager)
 	{
@@ -571,8 +577,9 @@ void AYKPlayerController::Look(const FInputActionValue& Value)
 		return;
 	}
 
-	//마우스 이동량을 사용하므로 DeltaTime을 추가로 곱하지 않음
-	const FVector2D LookInput = Value.Get<FVector2D>();
+	//마우스 이동량을 사용하므로 DeltaTime을 추가로 곱하지 않음. 설정의 감도 배수를 곱함 (가운데 = 1배)
+	const UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings();
+	const FVector2D LookInput = Value.Get<FVector2D>() * (YKSettings ? YKSettings->GetMouseSensitivityScale() : 1.0f);
 	AddYawInput(LookInput.X);
 	AddPitchInput(LookInput.Y);
 }
@@ -1040,9 +1047,10 @@ void AYKPlayerController::HandleEscapePressed()
 		{
 			return;
 		}
-
-		OpenPauseMenu();
 	}
+
+	//누리 서버: 경기 맵뿐 아니라 로비에서도 메뉴(설정/나가기)를 열 수 있게 함
+	OpenPauseMenu();
 }
 
 //메뉴열기
@@ -1146,6 +1154,19 @@ void AYKPlayerController::ClosePauseMenu()
 		PauseMenuWidget->SetVisibility(
 			ESlateVisibility::Collapsed
 		);
+	}
+
+	//누리 서버: 로비는 마우스로 로비 UI(준비/시작/채팅)를 눌러야 해서 커서를 보이는 GameAndUI로 되돌림
+	//ApplyGameplayInputLock(false)는 경기용이라 커서를 숨기는 GameOnly로 바꿈
+	if (IsValid(LobbyWidget) && LobbyWidget->IsInViewport())
+	{
+		SetIgnoreMoveInput(false);
+		SetIgnoreLookInput(false);
+		bShowMouseCursor = true;
+		FInputModeGameAndUI LobbyInputMode;
+		LobbyInputMode.SetHideCursorDuringCapture(false);
+		SetInputMode(LobbyInputMode);
+		return;
 	}
 
 	// 현재 페이즈에 맞는 입력 상태 복구

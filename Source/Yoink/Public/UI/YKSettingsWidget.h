@@ -63,6 +63,10 @@ protected:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<USlider> BGMVolumeSlider;
 
+    //누리 서버: 보이스(상대 목소리) 크기. WBP_Settings에 이 이름의 Slider를 넣으면 바로 동작함 (없어도 컴파일 에러 없음)
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<USlider> VoiceVolumeSlider;
+
 
     // 보이스 설정
     UPROPERTY(meta = (BindWidget))
@@ -129,6 +133,9 @@ protected:
 
     UFUNCTION()
     void OnBGMVolumeChanged(float Value);
+
+    UFUNCTION()
+    void OnVoiceVolumeChanged(float Value);
 
 
     // 콤보박스 이벤트
