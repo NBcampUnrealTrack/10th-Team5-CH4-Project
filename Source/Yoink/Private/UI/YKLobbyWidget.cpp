@@ -17,6 +17,12 @@
 #include "Engine/GameInstance.h"
 #include "Core/YKLobbyGameState.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Components/EditableTextBox.h"
+#include "Components/ScrollBox.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/GameViewportClient.h"
+#include "Widgets/SViewport.h"
 
 void UYKLobbyWidget::NativeConstruct()
 {
@@ -35,6 +41,16 @@ void UYKLobbyWidget::NativeConstruct()
             0.5f,
             true
         );
+    }
+
+    //누리 서버: 채팅 입력 연결. 채팅칸 안에 입력칸/안내 글자가 같이 들어 있을 수 있어서 ClearChildren은 쓰지 않음
+    if (IsValid(ChatInput))
+    {
+        ChatInput->OnTextCommitted.AddDynamic(this, &UYKLobbyWidget::OnChatTextCommitted);
+
+        //입력칸 기본값은 Enter 확정 직후 키보드 포커스를 "아무 데도 없음"으로 지움 (SlateEditableTextLayout.cpp 1673-1675)
+        //→ 우리가 OnChatTextCommitted에서 게임 화면으로 돌려준 포커스까지 지워져서 다음 Enter가 안 먹었음. 포커스는 우리가 직접 옮김
+        ChatInput->SetClearKeyboardFocusOnCommit(false);
     }
 
     // 최초 생성 시 즉시 갱신
@@ -151,11 +167,25 @@ void UYKLobbyWidget::NativeDestruct()
         );
     }
 
+    //누리 서버: GameState는 위젯보다 오래 살 수 있음 → 사라진 위젯을 부르지 않게 등록 해제
+    if (IsValid(ChatInput))
+    {
+        ChatInput->OnTextCommitted.RemoveDynamic(this, &UYKLobbyWidget::OnChatTextCommitted);
+    }
+
+    if (AYKLobbyGameState* LobbyGameState = GetWorld() ? GetWorld()->GetGameState<AYKLobbyGameState>() : nullptr)
+    {
+        LobbyGameState->OnChatMessageReceived.RemoveDynamic(this, &UYKLobbyWidget::OnChatMessageReceived);
+    }
+    bChatBound = false;
+
     Super::NativeDestruct();
 }
 
 void UYKLobbyWidget::RefreshPlayerList()
 {
+    TryBindChat();
+
     // 방 정보 갱신
     RefreshRoomInfo();
 
@@ -751,4 +781,100 @@ void UYKLobbyWidget::OnCopyRoomCodeClicked()
         TEXT("[LobbyUI] 방 코드 복사 완료: %s"),
         *RoomCode
     );
+}
+
+void UYKLobbyWidget::TryBindChat()
+{
+    if (bChatBound)
+    {
+        return;
+    }
+
+    AYKLobbyGameState* LobbyGameState = GetWorld() ? GetWorld()->GetGameState<AYKLobbyGameState>() : nullptr;
+    if (!IsValid(LobbyGameState))
+    {
+        return;
+    }
+
+    LobbyGameState->OnChatMessageReceived.AddUniqueDynamic(this, &UYKLobbyWidget::OnChatMessageReceived);
+    bChatBound = true;
+    UE_LOG(LogTemp, Log, TEXT("[LobbyChat] 채팅 받기 연결됨"));
+}
+
+void UYKLobbyWidget::FocusChatInput()
+{
+    UE_LOG(LogTemp, Log, TEXT("[LobbyChat] Enter: 입력칸 %s, 화면에 있음 %d"), IsValid(ChatInput) ? TEXT("있음") : TEXT("없음"), IsInViewport());
+    if (!IsValid(ChatInput) || !IsInViewport() || !GetWorld())
+    {
+        return;
+    }
+
+    //Enter 키 처리 도중에 포커스를 옮기면 게임 화면(뷰포트)이 키 처리를 끝내면서 포커스를 다시 가져감
+    //→ 한 프레임 뒤에 옮김 (UE 포럼: 커밋 후 SetKeyboardFocus가 두 번째부터 안 먹는 문제)
+    TWeakObjectPtr<UEditableTextBox> WeakChatInput = ChatInput;
+    GetWorld()->GetTimerManager().SetTimerForNextTick([WeakChatInput]()
+    {
+        if (WeakChatInput.IsValid())
+        {
+            WeakChatInput->SetKeyboardFocus();
+            UE_LOG(LogTemp, Log, TEXT("[LobbyChat] 입력칸 포커스: %d"), WeakChatInput->HasKeyboardFocus());
+        }
+    });
+}
+
+void UYKLobbyWidget::OnChatTextCommitted(const FText& Text, ETextCommit::Type CommitMethod)
+{
+    UE_LOG(LogTemp, Log, TEXT("[LobbyChat] 입력 확정: %s (방법 %d)"), *Text.ToString(), static_cast<int32>(CommitMethod));
+    if (CommitMethod == ETextCommit::OnEnter)
+    {
+        const FString Message = Text.ToString().TrimStartAndEnd();
+        AYKPlayerController* PlayerController = Cast<AYKPlayerController>(GetOwningPlayer());
+        if (!Message.IsEmpty() && PlayerController)
+        {
+            PlayerController->CTS_SendChatMessage(Message);
+        }
+        ChatInput->SetText(FText::GetEmpty());
+    }
+
+    //Enter로 보냈든 ESC로 취소했든 키보드를 게임으로 돌려줘야 WASD가 다시 캐릭터를 움직임
+    //SetAllUserFocusToGameViewport는 Slate가 기억하는 뷰포트 하나(마지막에 등록된 것)로만 보냄 → PIE 창이 여러 개면 다른 창으로 감
+    //그래서 이 위젯 주인(로컬 플레이어)의 뷰포트로 직접 보냄
+    if (CommitMethod == ETextCommit::OnEnter || CommitMethod == ETextCommit::OnCleared)
+    {
+        const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+        const TSharedPtr<SViewport> OwnViewport = (LocalPlayer && LocalPlayer->ViewportClient) ? LocalPlayer->ViewportClient->GetGameViewportWidget() : nullptr;
+        if (OwnViewport.IsValid())
+        {
+            FSlateApplication::Get().SetKeyboardFocus(OwnViewport);
+        }
+    }
+}
+
+void UYKLobbyWidget::OnChatMessageReceived(const FString& SenderName, const FString& Message)
+{
+    if (!IsValid(ChatHistoryPanel))
+    {
+        return;
+    }
+
+    UTextBlock* ChatLine = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+    ChatLine->SetText(FText::FromString(FString::Printf(TEXT("%s: %s"), *SenderName, *Message)));
+    FSlateFontInfo ChatFont = ChatLine->GetFont();
+    ChatFont.Size = ChatLineFontSize;
+    ChatLine->SetFont(ChatFont);
+    ChatLine->SetColorAndOpacity(FSlateColor(ChatLineColor));
+    ChatLine->SetAutoWrapText(true);
+    ChatHistoryPanel->AddChild(ChatLine);
+    ChatLines.Add(ChatLine);
+    UE_LOG(LogTemp, Log, TEXT("[LobbyChat] 받음 %s: %s"), *SenderName, *Message);
+
+    //내가 넣은 줄만 지움 (디자인에 있던 입력칸/안내 글자는 건드리지 않음)
+    while (ChatLines.Num() > MaxChatLines)
+    {
+        ChatLines[0]->RemoveFromParent();
+        ChatLines.RemoveAt(0);
+    }
+
+    //새 메시지가 보이게 맨 아래로. 다음 레이아웃 때 적용됨 (UScrollBox::ScrollToEnd)
+    ChatHistoryPanel->ScrollToEnd();
 }

@@ -383,15 +383,15 @@ void AYKPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 
-	//시연용 임시 시작 키. (현재 enter, 방장만 작동)
-	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
-
 	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
 
 
 
 	//누리 서버: 로비 준비 임시 키 (현재 R). IMC_Player에서 안 쓰는 키이고, 대기실 UI 버튼이 생기면 같은 함수를 부름
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AYKPlayerController::ToggleReady);
+
+	//누리 서버: Enter = 로비 채팅 입력 시작. 입력칸에 포커스가 가면 키는 입력칸이 먼저 받아서 WASD로 캐릭터가 안 움직임
+	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::FocusLobbyChat);
 
 	//누리 서버: 보이스 키. V = 전체(거리 감쇠), B = 팀 대화. 누르는 동안만 말함. IMC_Player에서 안 쓰는 키
 	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &AYKPlayerController::StartAllVoice);
@@ -1618,6 +1618,14 @@ void AYKPlayerController::ToggleReady()
 	if (YoinkPlayerState == nullptr) { return; }
 
 	CTS_ChangeReady(!YoinkPlayerState->IsReady());
+}
+
+void AYKPlayerController::FocusLobbyChat()
+{
+	if (IsValid(LobbyWidget))
+	{
+		LobbyWidget->FocusChatInput();
+	}
 }
 
 void AYKPlayerController::CTS_SendChatMessage_Implementation(const FString& Message)

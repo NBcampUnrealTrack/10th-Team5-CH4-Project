@@ -305,6 +305,9 @@ private:
 		//준비 임시 키 입력
 		void ToggleReady();
 
+		//Enter: 로비 채팅 입력칸으로 포커스 이동 (로비 위젯이 없으면 아무것도 안 함)
+		void FocusLobbyChat();
+
 		//V를 누르는 동안 전체, B를 누르는 동안 팀 대화
 		void StartAllVoice();
 		void StartTeamVoice();
