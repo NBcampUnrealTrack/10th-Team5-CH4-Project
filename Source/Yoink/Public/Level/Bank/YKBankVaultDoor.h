@@ -3,6 +3,9 @@
 #include "Level/Windows/YKFoldingWindow.h"
 #include "YKBankVaultDoor.generated.h"
 
+class UAudioComponent;
+class USoundBase;
+
 // The existing vault art is stored in closed-door space. No mesh imports are needed.
 USTRUCT(BlueprintType)
 struct FYKVaultDoorPiece
@@ -31,15 +34,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vault") FVector HandleOffset = FVector(49,0,0);
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vault", meta=(ClampMin="30",ClampMax="180")) float HandleTurnDegrees = 90.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vault") TArray<FYKVaultDoorPiece> Pieces;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Vault|Audio") TObjectPtr<USoundBase> WheelTurnSound;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Vault|Audio") TObjectPtr<USoundBase> LeafOpenSound;
 
 	virtual float GetClearOpeningHeight() const override;
 	virtual void SetLocalFocusHighlight(bool bFocused) override;
 	virtual float DistanceSquaredToOpening(const FVector& WorldPoint) const override;
 
 private:
+	enum class EOpeningAudioPhase : uint8 { None, Wheel, Leaf };
+
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PieceComponents;
+	UPROPERTY(VisibleAnywhere, Category="Vault|Audio") TObjectPtr<UAudioComponent> WheelAudio;
+	UPROPERTY(VisibleAnywhere, Category="Vault|Audio") TObjectPtr<UAudioComponent> LeafAudio;
+	int32 AudioRevision = INDEX_NONE;
+	EOpeningAudioPhase OpeningAudioPhase = EOpeningAudioPhase::None;
 
 	virtual void ConfigureGeometry() override;
 	virtual void ApplyOpeningPose(float Alpha) override;
 	virtual FVector InteractionFocusPoint() const override;
+	void PlayOpeningSounds(float Alpha);
 };

@@ -1,10 +1,18 @@
 #include "Level/Bank/YKBankVaultDoor.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	constexpr float UnlockEnd = 0.34f;
+}
 
 AYKBankVaultDoor::AYKBankVaultDoor()
 {
@@ -18,6 +26,23 @@ AYKBankVaultDoor::AYKBankVaultDoor()
 	LeafPivot->SetupAttachment(WindowRoot);
 	HandlePivot = CreateDefaultSubobject<USceneComponent>(TEXT("VaultHandlePivot"));
 	HandlePivot->SetupAttachment(LeafPivot);
+	WheelAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("VaultWheelAudio"));
+	WheelAudio->SetupAttachment(HandlePivot);
+	LeafAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("VaultLeafAudio"));
+	LeafAudio->SetupAttachment(LeafPivot);
+	for (UAudioComponent* Audio : {WheelAudio.Get(), LeafAudio.Get()})
+	{
+		Audio->bAutoActivate = false;
+		Audio->bOverrideAttenuation = true;
+		Audio->AttenuationOverrides.bAttenuate = true;
+		Audio->AttenuationOverrides.bSpatialize = true;
+		Audio->AttenuationOverrides.AttenuationShapeExtents = FVector(180.0f, 0.0f, 0.0f);
+		Audio->AttenuationOverrides.FalloffDistance = 1400.0f;
+	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> WheelAsset(TEXT("/Game/AYoink/Maps/Sound/S_BankVaultWheel.S_BankVaultWheel"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DoorAsset(TEXT("/Game/AYoink/Maps/Sound/S_BankVaultDoor.S_BankVaultDoor"));
+	WheelTurnSound = WheelAsset.Object;
+	LeafOpenSound = DoorAsset.Object;
 
 	// The original plate, ring, bolts and handle use fewer than 24 components per door.
 	for (int32 Index = 0; Index < 24; ++Index)
@@ -66,11 +91,49 @@ void AYKBankVaultDoor::ConfigureGeometry()
 void AYKBankVaultDoor::ApplyOpeningPose(float Alpha)
 {
 	// Open: unlock first, then swing. Close: the same curve in reverse.
-	constexpr float UnlockEnd = 0.34f;
 	const float HandleProgress = FMath::SmoothStep(0.0f, UnlockEnd, Alpha);
 	const float LeafProgress = FMath::SmoothStep(UnlockEnd, 1.0f, Alpha);
 	HandlePivot->SetRelativeRotation(FRotator(0, 0, HandleTurnDegrees * HandleProgress));
 	LeafPivot->SetRelativeRotation(FRotator(0, OpenAngle * LeafProgress, 0));
+	PlayOpeningSounds(Alpha);
+}
+
+void AYKBankVaultDoor::PlayOpeningSounds(float Alpha)
+{
+	if (!HasActorBegunPlay() || GetNetMode() == NM_DedicatedServer || !IsOpen() || WindowState.Revision == 0)
+	{
+		return;
+	}
+	// 애니메이션과 같은 시간축을 사용하고, 한 번 열리는 동안 각 효과음을 한 번만 재생한다.
+	if (AudioRevision != WindowState.Revision)
+	{
+		AudioRevision = WindowState.Revision;
+		OpeningAudioPhase = EOpeningAudioPhase::None;
+	}
+	if (Alpha <= 0.0f || (Alpha >= 0.999f && OpeningAudioPhase == EOpeningAudioPhase::None))
+	{
+		return;
+	}
+	if (Alpha <= UnlockEnd && OpeningAudioPhase == EOpeningAudioPhase::None)
+	{
+		OpeningAudioPhase = EOpeningAudioPhase::Wheel;
+		if (WheelTurnSound)
+		{
+			WheelAudio->SetSound(WheelTurnSound);
+			WheelAudio->Play();
+		}
+	}
+	else if (Alpha > UnlockEnd && OpeningAudioPhase != EOpeningAudioPhase::Leaf)
+	{
+		OpeningAudioPhase = EOpeningAudioPhase::Leaf;
+		// 문짝이 움직이는 순간 손잡이 재생을 즉시 중지한다.
+		WheelAudio->SetSound(nullptr);
+		if (LeafOpenSound)
+		{
+			LeafAudio->SetSound(LeafOpenSound);
+			LeafAudio->Play();
+		}
+	}
 }
 
 float AYKBankVaultDoor::GetClearOpeningHeight() const
