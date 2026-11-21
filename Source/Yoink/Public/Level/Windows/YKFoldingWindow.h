@@ -61,16 +61,16 @@ public:
 	UFUNCTION(BlueprintPure, Category="Window") bool IsOpen() const { return WindowState.bOpen; }
 	UFUNCTION(BlueprintPure, Category="Window") bool IsAnimating() const;
 	UFUNCTION(BlueprintPure, Category="Window") float GetOpenAlpha() const;
-	UFUNCTION(BlueprintPure, Category="Window") float GetClearOpeningHeight() const;
+	UFUNCTION(BlueprintPure, Category="Window") virtual float GetClearOpeningHeight() const;
 	UFUNCTION(BlueprintPure, Category="Window") bool CanInteract(APawn* Interactor) const;
 	UFUNCTION(BlueprintPure, Category="Window") bool IsPassageOccupied() const;
 	// 소유하지 않은 창문에 직접 RPC를 보내지 않고, 플레이어 소유 중계 액터가 서버에서 호출한다.
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Window") bool RequestToggle(APawn* Interactor);
 	// 연출·검증용 서버 API다. 클라이언트에서 호출해도 상태를 변경하지 않는다.
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Window") bool SetWindowOpen(bool bOpen);
-	UFUNCTION(BlueprintCallable, Category="Window") void SetLocalFocusHighlight(bool bFocused);
+	UFUNCTION(BlueprintCallable, Category="Window") virtual void SetLocalFocusHighlight(bool bFocused);
 	UFUNCTION(BlueprintCallable, CallInEditor, Category="Window") void RebuildWindow();
-	float DistanceSquaredToOpening(const FVector& WorldPoint) const;
+	virtual float DistanceSquaredToOpening(const FVector& WorldPoint) const;
 
 protected:
 	UFUNCTION() void OnRep_WindowState();
@@ -86,7 +86,9 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> LowerGlass;
 	float LastAppliedAlpha = -1.0f;
 	float ServerTime() const;
-	void ConfigureGeometry();
+	virtual void ConfigureGeometry();
+	virtual void ApplyOpeningPose(float Alpha);
+	virtual FVector InteractionFocusPoint() const { return GetActorLocation(); }
 	void ApplyPose(float Alpha);
 	UStaticMeshComponent* MakePart(FName Name, USceneComponent* Parent);
 	void SizePart(UStaticMeshComponent* Part, const FVector& Center, const FVector& Size, UMaterialInterface* Material, bool bSolid);
