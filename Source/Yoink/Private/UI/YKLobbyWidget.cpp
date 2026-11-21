@@ -19,6 +19,11 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Components/EditableTextBox.h"
 #include "Components/ScrollBox.h"
+#include "Components/WidgetComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/Character.h"
+#include "EngineUtils.h"
+#include "UI/YKNameplateWidget.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameViewportClient.h"
@@ -185,6 +190,7 @@ void UYKLobbyWidget::NativeDestruct()
 void UYKLobbyWidget::RefreshPlayerList()
 {
     TryBindChat();
+    RefreshNameplates();
 
     // 방 정보 갱신
     RefreshRoomInfo();
@@ -877,4 +883,46 @@ void UYKLobbyWidget::OnChatMessageReceived(const FString& SenderName, const FStr
 
     //새 메시지가 보이게 맨 아래로. 다음 레이아웃 때 적용됨 (UScrollBox::ScrollToEnd)
     ChatHistoryPanel->ScrollToEnd();
+}
+
+void UYKLobbyWidget::RefreshNameplates()
+{
+    static const FName NameplateTag(TEXT("YKNameplate"));
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    for (TActorIterator<ACharacter> It(World); It; ++It)
+    {
+        ACharacter* LobbyCharacter = *It;
+        //각 캐릭터 자기 PlayerState의 이름을 씀 (로컬 플레이어 것을 쓰면 모두 내 이름이 됨). 클라에선 PlayerState가 늦게 올 수 있어 다음 갱신 때 다시 봄
+        const APlayerState* OwnerPlayerState = LobbyCharacter->GetPlayerState();
+        if (!OwnerPlayerState || LobbyCharacter->IsLocallyControlled())
+        {
+            continue;
+        }
+
+        UWidgetComponent* Nameplate = LobbyCharacter->FindComponentByTag<UWidgetComponent>(NameplateTag);
+        if (!Nameplate)
+        {
+            //내 화면에만 있는 컴포넌트 (복제 안 함). Screen 모드라 카메라 방향과 상관없이 정면으로 보임
+            Nameplate = NewObject<UWidgetComponent>(LobbyCharacter);
+            Nameplate->ComponentTags.Add(NameplateTag);
+            Nameplate->SetWidgetSpace(EWidgetSpace::Screen);
+            Nameplate->SetWidgetClass(UYKNameplateWidget::StaticClass());
+            Nameplate->SetDrawAtDesiredSize(true);
+            Nameplate->SetPivot(FVector2D(0.5f, 1.0f));
+            Nameplate->SetupAttachment(LobbyCharacter->GetRootComponent());
+            Nameplate->SetRelativeLocation(FVector(0.0f, 0.0f, LobbyCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 15.0f));
+            Nameplate->RegisterComponent();
+            Nameplate->InitWidget();
+        }
+
+        if (UYKNameplateWidget* NameplateWidget = Cast<UYKNameplateWidget>(Nameplate->GetUserWidgetObject()))
+        {
+            NameplateWidget->SetPlayerName(OwnerPlayerState->GetPlayerName());
+        }
+    }
 }

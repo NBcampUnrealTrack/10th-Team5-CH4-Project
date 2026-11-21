@@ -168,6 +168,9 @@ private:
     //누리 서버: 클라에서는 위젯이 GameState보다 먼저 생길 수 있어서, 생길 때까지 목록 갱신 타이머에서 다시 시도
     void TryBindChat();
 
+    //누리 서버: 로비 캐릭터 머리 위 이름표. 없으면 붙이고 있으면 이름만 갱신 (목록 갱신 타이머에서 부름)
+    void RefreshNameplates();
+
     bool bChatBound = false;
 
     //스크롤로 지난 메시지를 볼 수 있게 남겨 두는 최대 줄 수. 넘으면 오래된 줄부터 지움
