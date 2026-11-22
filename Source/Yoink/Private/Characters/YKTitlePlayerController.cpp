@@ -2,6 +2,7 @@
 #include "Components/InputComponent.h"
 #include "InputCoreTypes.h"
 #include "Core/YKGameUserSettings.h"
+#include "Engine/Engine.h"
 //타이틀 UI 작업 희중
 #include "UI/YKMainMenuWidget.h"
 #include "Blueprint/UserWidget.h"
@@ -33,6 +34,16 @@ void AYKTitlePlayerController::BeginPlay()
     {
         return;
     }
+
+    //누리 서버: 패키징 게임에서는 엔진/블루프린트 화면 디버그 글자(AddOnScreenDebugMessage, Print String)를 전부 끔
+    //에디터(PIE)에서는 팀원 디버깅용으로 그대로 보임. 엔진 설정 값 bEnableOnScreenDebugMessages (Engine.h 1784-1790)
+#if !WITH_EDITOR
+    if (GEngine)
+    {
+        GEngine->bEnableOnScreenDebugMessages = false;
+        GEngine->bEnableOnScreenDebugMessagesDisplay = false;
+    }
+#endif
 
     //누리 서버: 게임 켜자마자 저장된 볼륨 반영 (타이틀 BGM부터)
     if (const UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())

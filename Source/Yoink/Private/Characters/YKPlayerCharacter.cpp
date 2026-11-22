@@ -649,7 +649,9 @@ void AYKPlayerCharacter::UpdateInteractCandidate()
 
 void AYKPlayerCharacter::ClientShowInteractLog_Implementation(const FString& Message, FColor Color)
 {
-	AppendInteractLog(Message, Color);
+	//누리 서버: 화면 디버그 글자([ItemInteract] 등)는 테스트/패키징 화면에 안 보이게 끔. 같은 내용은 서버 로그(UE_LOG)에 남음
+	//다시 보려면 아래 줄 주석 해제
+	//AppendInteractLog(Message, Color);
 }
 
 void AYKPlayerCharacter::ClientShowNotice_Implementation(const FText& Text)
