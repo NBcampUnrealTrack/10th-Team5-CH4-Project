@@ -1216,12 +1216,23 @@ bool UYKCarryComponent::FindCarriedItemPlacement(AYKBaseItem* Item, FTransform& 
 		return false;
 	}
 
-	//재시도는 처음 놓으려던 위치에 고정함. 이동/점프로 탐색 위치가 바뀌지 않음.
+	const FVector CurrentLocation = Character->GetActorLocation();
 	const FTransform* Anchor = PendingDropOrigins.Find(Item);
-	const FVector Origin = Anchor ? Anchor->GetLocation() : Character->GetActorLocation();
-	const FVector Forward = Anchor ? Anchor->GetRotation().GetForwardVector().GetSafeNormal2D()
-		: Character->GetActorForwardVector().GetSafeNormal2D();
-	return FindGroundPlacement(Item, Origin, Forward, Character, OutTransform);
+	if (Anchor)
+	{
+		//처음 떨어뜨린 위치를 우선하고, 거기가 계속 막히면 착지한 위치에서 복구함.
+		if (FindGroundPlacement(Item, Anchor->GetLocation(), Anchor->GetRotation().GetForwardVector().GetSafeNormal2D(),
+			Character, OutTransform))
+		{
+			return true;
+		}
+		const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+		if (!Movement || !Movement->IsMovingOnGround() || Anchor->GetLocation().Equals(CurrentLocation, 10.0))
+		{
+			return false;
+		}
+	}
+	return FindGroundPlacement(Item, CurrentLocation, Character->GetActorForwardVector().GetSafeNormal2D(), Character, OutTransform);
 }
 
 bool UYKCarryComponent::ReleaseCarriedItem(EYKItemReleaseReason Reason)
@@ -1319,7 +1330,11 @@ bool UYKCarryComponent::ReleaseItem(AYKBaseItem* Item, EYKItemReleaseReason Reas
 				Item->ForceNetUpdate();
 				UE_LOG(LogTemp, Warning, TEXT("[ItemCarry] Placement pending: %s"), *Item->GetName());
 			}
-			GetWorld()->GetTimerManager().SetTimer(PendingDropTimer, this, &UYKCarryComponent::RetryPendingDrops, 0.25f, true);
+			FTimerManager& Timers = GetWorld()->GetTimerManager();
+		if (!Timers.TimerExists(PendingDropTimer))
+		{
+			Timers.SetTimer(PendingDropTimer, this, &UYKCarryComponent::RetryPendingDrops, 0.25f, true);
+		}
 			return false;
 		}
 

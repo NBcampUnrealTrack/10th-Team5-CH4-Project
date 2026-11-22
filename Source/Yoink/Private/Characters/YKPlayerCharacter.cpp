@@ -142,8 +142,8 @@ AYKPlayerCharacter::AYKPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	//360 회전 모션은 전신으로 나오고, 서 있든 걷든 다른 모션과 같은 확률로 나옴
 	//가로 베기는 칼처럼 상체로 틀어서 하체는 걷기를 유지하고 공격 중에도 그대로 움직임
 	//360 회전은 79프레임부터 섞여 빠지면서 다시 움직일 수 있음
-	//명중 판정은 공격 타이밍 6프레임 전부터 켬
-	ExtraMeleeAttacks = { FYKMeleeAttackClip{ HighSpinClip.Object, 62, true, 1.2f, false, 79, 56 }, FYKMeleeAttackClip{ HorizontalClip.Object, 57, false, 1.2f, false, -1, 51 } };
+	//명중 판정 시작은 모션별로 지정함.
+	ExtraMeleeAttacks = { FYKMeleeAttackClip{ HighSpinClip.Object, 62, true, 1.2f, false, 79, 63.0f }, FYKMeleeAttackClip{ HorizontalClip.Object, 57, false, 1.2f, false, -1, 58.0f } };
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitClip(
 		TEXT("/Game/AYoink/Characters/Animations/TuxedoCat/Vexa_Manual/Anim_Vexa_RecivingLightDamage.Anim_Vexa_RecivingLightDamage"));
 	LightHitAnimation = HitClip.Object;
@@ -513,14 +513,23 @@ void AYKPlayerCharacter::TryInteract(float HeldSeconds, bool bAllowUse)
 		return;
 	}
 
-	//주울 물건이 근처에 있는데 개수·무기 제한 때문에 못 든 경우 화면에 이유를 알려 줌. 먹기는 아래에서 그대로 진행함
+	//줍기가 막힌 이유를 CanCarry의 검사 순서에 맞춰 안내함.
 	if (const AYKBaseItem* Blocked = CarryComponent->FindPickupCandidate(true))
 	{
 		const AYKBaseItem* Held = CarryComponent->GetCarriedItem();
-		const bool bWeaponRule = Blocked->IsA<AYKBaseWeapon>() || (Held && Held->IsA<AYKBaseWeapon>());
-		ClientShowNotice(bWeaponRule
-			? NSLOCTEXT("Interact", "WeaponCarryOnly", "무기는 다른 물건과 같이 들 수 없습니다")
-			: FText::Format(NSLOCTEXT("Interact", "CarryFull", "더 이상 들 수 없습니다 (최대 {0}개)"), FText::AsNumber(CarryComponent->GetMaxCarryCount())));
+		if (CarryComponent->HasPendingDrops())
+		{
+			ClientShowNotice(NSLOCTEXT("Interact", "CarryDropPending", "놓을 자리가 없어요. 조금 이동해 주세요."));
+		}
+		else if (Blocked->IsA<AYKBaseWeapon>() || (Held && Held->IsA<AYKBaseWeapon>()))
+		{
+			ClientShowNotice(NSLOCTEXT("Interact", "WeaponCarryOnly", "무기는 다른 물건과 같이 들 수 없습니다"));
+		}
+		else if (CarryComponent->GetCarriedItems().Num() >= CarryComponent->GetMaxCarryCount())
+		{
+			ClientShowNotice(FText::Format(NSLOCTEXT("Interact", "CarryFull", "더 이상 들 수 없습니다 (최대 {0}개)"),
+				FText::AsNumber(CarryComponent->GetMaxCarryCount())));
+		}
 	}
 
 	//주울 게 없으면 들고 있는 먹을 수 있는 아이템 중 마지막에 든 것을 먹음
@@ -649,9 +658,7 @@ void AYKPlayerCharacter::UpdateInteractCandidate()
 
 void AYKPlayerCharacter::ClientShowInteractLog_Implementation(const FString& Message, FColor Color)
 {
-	//누리 서버: 화면 디버그 글자([ItemInteract] 등)는 테스트/패키징 화면에 안 보이게 끔. 같은 내용은 서버 로그(UE_LOG)에 남음
-	//다시 보려면 아래 줄 주석 해제
-	//AppendInteractLog(Message, Color);
+	AppendInteractLog(Message, Color);
 }
 
 void AYKPlayerCharacter::ClientShowNotice_Implementation(const FText& Text)
@@ -664,6 +671,10 @@ void AYKPlayerCharacter::ClientShowNotice_Implementation(const FText& Text)
 
 void AYKPlayerCharacter::AppendInteractLog(const FString& Message, FColor Color)
 {
+	//누리 서버: 화면 왼쪽 위 [ItemInteract] 디버그 글자를 모든 경로(서버 결과, 로컬 In range 등)에서 끔. 같은 내용은 UE_LOG로 로그 파일에 남음
+	//다시 보려면 아래 return 한 줄만 지우면 됨
+	return;
+
 	constexpr int32 MaxLines = 8;
 	if (InteractLogLines.Num() >= MaxLines)
 	{
@@ -960,11 +971,11 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 		TArray<FYKMeleeAttackClip, TInlineAllocator<4>> Candidates;
 		if (SwordAttackAnimation)
 		{
-			Candidates.Add({ SwordAttackAnimation, SwordAttackLungeFrame, false, 0.0f });
+			Candidates.Add({ SwordAttackAnimation, SwordAttackLungeFrame, false, 0.0f, false, -1, 18.5f });
 		}
 		if (SwordSlashAnimation)
 		{
-			Candidates.Add({ SwordSlashAnimation, SwordSlashLungeFrame, false, 0.0f });
+			Candidates.Add({ SwordSlashAnimation, SwordSlashLungeFrame, false, 0.0f, false, -1, 5.5f });
 		}
 		const bool bStanding = GetVelocity().SizeSquared2D() < FMath::Square(50.0f);
 		for (const FYKMeleeAttackClip& Extra : ExtraMeleeAttacks)
@@ -999,7 +1010,7 @@ void AYKPlayerCharacter::CTS_Attack_Implementation()
 		//한 번의 휘두르기에 한 번만 호출한다. 명중 판정과 내구도 소모는 무기가 처리함
 		//판정은 켠 뒤 모션이 끝날 때까지 이어짐. 시작 프레임이 정해진 모션은 그때까지 미뤄서 들어 올리는 중에 맞지 않게 함
 		const double HitClipFrameRate = FMath::Max(1.0, Clip->GetSamplingFrameRate().AsDecimal());
-		const float HitDelay = Picked.HitStartFrame > 0 ? static_cast<float>(Picked.HitStartFrame / HitClipFrameRate / (AssetRate * Rate)) : 0.0f;
+		const float HitDelay = Picked.HitStartFrame > 0.0f ? static_cast<float>(Picked.HitStartFrame / HitClipFrameRate / (AssetRate * Rate)) : 0.0f;
 		if (HitDelay > 0.0f)
 		{
 			TWeakObjectPtr<AYKMeleeWeapon> WeakMelee = Melee;
