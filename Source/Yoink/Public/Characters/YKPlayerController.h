@@ -246,6 +246,9 @@ private:
 	void OpenPauseMenu();
 	void ClosePauseMenu();
 
+	//누리 서버: 키보드 포커스를 이 플레이어의 게임 화면으로 옮김. GameAndUI는 포커스를 안 옮겨서 로비 입장 직후 클릭해야 WASD가 먹던 문제
+	void FocusOwnGameViewport();
+
 	// ESC 메뉴 이벤트
 	UFUNCTION()
 	void HandlePauseMenuResume();
