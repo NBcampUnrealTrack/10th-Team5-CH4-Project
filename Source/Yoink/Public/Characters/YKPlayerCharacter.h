@@ -78,9 +78,9 @@ struct FYKMeleeAttackClip
 	UPROPERTY(EditAnywhere, Category = "Combat")
 	int32 ReleaseFrame = -1;
 
-	//무기 명중 판정을 켜는 프레임임. 준비 동작이 긴 모션에서 들어 올리는 중에 맞지 않게 함. 0보다 작으면 모션 시작과 함께 켬
+	//무기 명중 판정을 켜는 프레임. 소수 프레임도 허용하고 0 이하면 모션 시작과 함께 켬.
 	UPROPERTY(EditAnywhere, Category = "Combat")
-	int32 HitStartFrame = -1;
+	float HitStartFrame = -1.0f;
 };
 
 //덫이 캐릭터에 거는 효과. 상태이상 시스템과 따로 플레이어 이동 쪽에서 처리함

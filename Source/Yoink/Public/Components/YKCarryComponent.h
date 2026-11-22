@@ -69,6 +69,7 @@ public:
 
 	//무기는 다른 아이템과 함께 들 수 없고, 일반 아이템은 빈 칸이 있어야 들 수 있음
 	bool CanCarry(const AYKBaseItem* Item) const;
+	bool HasPendingDrops() const { return !PendingDrops.IsEmpty(); }
 
 	//들고 있으면 붙어 있는 소켓, 아니면 새로 들 때 붙을 소켓 이름을 돌려줌
 	FName GetCarrySocketName(const AYKBaseItem* Item) const;
