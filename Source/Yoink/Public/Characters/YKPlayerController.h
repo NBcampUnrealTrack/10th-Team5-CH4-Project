@@ -17,6 +17,10 @@ class UYKLobbyWidget;
 class UYKResultWidget;
 class UYKPauseMenuWidget;
 class UYKConnectionFailureWidget;
+class USoundBase;
+class UAudioComponent;
+class UTexture2D;
+class UYKVoiceIndicatorWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -306,6 +310,63 @@ private:
 	private:
 		//준비 임시 키 입력
 		void ToggleReady();
+
+		//Enter: 로비 채팅 입력칸으로 포커스 이동 (로비 위젯이 없으면 아무것도 안 함)
+		void FocusLobbyChat();
+
+		//경기 음악: 낮(작전) = 작전 BGM, 밤 = 기본 BGM → 남은 시간이 MatchTenseSeconds 이하면 긴박 BGM, 밤이 끝나면 종소리 한 번, 결과 화면 = 결과 BGM
+		//각 클라가 복제된 페이즈/끝나는 시간으로 직접 판단 (서버 일 없음). BP_YKPlayerController Class Defaults에서 소리 지정
+		UPROPERTY(EditDefaultsOnly, Category = "Match Music")
+		TObjectPtr<USoundBase> MatchStrategyBGM;
+
+		UPROPERTY(EditDefaultsOnly, Category = "Match Music")
+		TObjectPtr<USoundBase> MatchNightBGM;
+
+		UPROPERTY(EditDefaultsOnly, Category = "Match Music")
+		TObjectPtr<USoundBase> MatchTenseBGM;
+
+		//밤이 0초가 될 때 한 번만 울림 (반복 X)
+		UPROPERTY(EditDefaultsOnly, Category = "Match Music")
+		TObjectPtr<USoundBase> MatchEndBell;
+
+		//경기 끝 결과 화면 BGM
+		UPROPERTY(EditDefaultsOnly, Category = "Match Music")
+		TObjectPtr<USoundBase> MatchResultBGM;
+
+		UPROPERTY(EditDefaultsOnly, Category = "Match Music")
+		float MatchTenseSeconds = 20.0f;
+
+		void UpdateMatchMusic();
+
+		UPROPERTY()
+		TObjectPtr<UAudioComponent> MatchMusicComponent;
+
+		//지금 틀고 있는 곡 (같은 곡이면 다시 틀지 않음)
+		UPROPERTY()
+		TObjectPtr<USoundBase> CurrentMatchMusic;
+
+		bool bWasNight = false;
+
+		FTimerHandle MatchMusicTimer;
+
+		//보이스 표시: 내 목소리가 실제로 나가면 이 아이콘, 다른 사람이 말하면 이름 (엔진 OnPlayerTalkingStateChanged 신호)
+		UPROPERTY(EditDefaultsOnly, Category = "Voice UI")
+		TObjectPtr<UTexture2D> VoiceMicOnTexture;
+
+		UPROPERTY()
+		TObjectPtr<UYKVoiceIndicatorWidget> VoiceIndicatorWidget;
+
+		void OnPlayerTalkingStateChanged(TSharedRef<const FUniqueNetId> TalkerId, bool bIsTalking);
+
+		//맵이 바뀌면 화면 위젯이 지워져서, 신호가 올 때 없으면 다시 띄움
+		void ShowVoiceIndicator();
+
+		FDelegateHandle TalkingStateChangedHandle;
+
+		bool bLocalVoiceTalking = false;
+
+		//말하는 사람: 네트워크 ID 문자열 → 이름
+		TMap<FString, FString> RemoteTalkerNames;
 
 		//V를 누르는 동안 전체, B를 누르는 동안 팀 대화
 		void StartAllVoice();

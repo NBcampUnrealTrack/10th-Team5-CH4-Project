@@ -1,6 +1,7 @@
 ﻿#include "Characters/YKTitlePlayerController.h"
 #include "Components/InputComponent.h"
 #include "InputCoreTypes.h"
+#include "Core/YKGameUserSettings.h"
 //타이틀 UI 작업 희중
 #include "UI/YKMainMenuWidget.h"
 #include "Blueprint/UserWidget.h"
@@ -31,6 +32,12 @@ void AYKTitlePlayerController::BeginPlay()
     if (!IsLocalController())
     {
         return;
+    }
+
+    //누리 서버: 게임 켜자마자 저장된 볼륨 반영 (타이틀 BGM부터)
+    if (const UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())
+    {
+        YKSettings->ApplyVolumes(this);
     }
 
     // 캐릭터 이동 및 시점 입력 차단

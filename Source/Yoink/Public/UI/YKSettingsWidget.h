@@ -15,9 +15,16 @@ class YOINK_API UYKSettingsWidget : public UUserWidget
 {
 	GENERATED_BODY()
 	
+public:
+
+    UYKSettingsWidget(const FObjectInitializer& ObjectInitializer);
+
 protected:
 
     virtual void NativeOnInitialized() override;
+
+    //ESC = 닫기 버튼과 같음 (적용 안 한 값은 버림)
+    virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
     // 화면 설정
     UPROPERTY(meta = (BindWidget))
@@ -55,6 +62,10 @@ protected:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<USlider> BGMVolumeSlider;
+
+    //누리 서버: 보이스(상대 목소리) 크기. WBP_Settings에 이 이름의 Slider를 넣으면 바로 동작함 (없어도 컴파일 에러 없음)
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<USlider> VoiceVolumeSlider;
 
 
     // 보이스 설정
@@ -122,6 +133,9 @@ protected:
 
     UFUNCTION()
     void OnBGMVolumeChanged(float Value);
+
+    UFUNCTION()
+    void OnVoiceVolumeChanged(float Value);
 
 
     // 콤보박스 이벤트

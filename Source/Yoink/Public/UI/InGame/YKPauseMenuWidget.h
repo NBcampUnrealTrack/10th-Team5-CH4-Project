@@ -17,9 +17,16 @@ class YOINK_API UYKPauseMenuWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
+public:
+
+    UYKPauseMenuWidget(const FObjectInitializer& ObjectInitializer);
+
 protected:
 
     virtual void NativeOnInitialized() override;
+
+    //메뉴가 열려 있으면 UIOnly라 ESC가 컨트롤러까지 안 감 → 위젯이 직접 받아서 닫음
+    virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
     // 버튼
     UPROPERTY(meta = (BindWidget))
