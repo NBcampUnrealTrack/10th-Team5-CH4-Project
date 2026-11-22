@@ -13,6 +13,8 @@ struct FInputActionValue;
 class UUserWidget;
 class UYKStealHUDWidget;
 class UYKDayPhaseWidget;
+class UYKMatchIntroWidget;
+class AYKStealGameState;
 class UYKLobbyWidget;
 class UYKResultWidget;
 class UYKPauseMenuWidget;
@@ -190,6 +192,19 @@ private:
 
 	// 클라이언트 HUD 생성 함수
 	void CreateStealHUD();
+
+    UPROPERTY(EditDefaultsOnly, Category = "UI|Match Intro")
+    TSubclassOf<UYKMatchIntroWidget> MatchIntroWidgetClass;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UYKMatchIntroWidget> MatchIntroWidget;
+
+    TWeakObjectPtr<AYKStealGameState> MatchIntroAttemptedState;
+    void TryShowMatchIntro(AYKStealGameState* StealGameState);
+    bool RemoveMatchIntro();
+
+    // Track the phase input lock independently of pause and other UI.
+    bool bPhaseMovementLockApplied = false;
 
 	// 로비 UI 클래스
 	UPROPERTY(EditDefaultsOnly, Category = "UI")

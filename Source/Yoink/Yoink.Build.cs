@@ -10,7 +10,7 @@ public class Yoink : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "AIModule", "NavigationSystem", "Niagara", });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG", "OnlineSubsystem", "ApplicationCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG", "OnlineSubsystem", "ApplicationCore", "MediaAssets" });
 
         PublicIncludePaths.AddRange(new string[] { "Yoink" });
 
