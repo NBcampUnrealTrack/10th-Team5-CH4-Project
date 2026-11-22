@@ -78,10 +78,6 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Weapon|Socket")
     FName HandSocketName;
 
-    //두 손으로 드는 무기인지임. 표에서 읽음
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
-    bool bTwoHanded = false;
-
     //표의 무기 값을 변수에 옮김. 내구도는 서버에서만 가득 채움
     virtual void InitializeItemData() override;
 
@@ -110,10 +106,6 @@ public:
     static bool ApplyHitEffectTo(AActor* HitActor, const FVector& HitDirection, EYKStatusEffect Status, float Damage, AActor* Attacker);
 
 protected:
-
-    //판정 범위를 화면에 그림. 판정은 서버에서 하는데 서버 화면은 없어서 모든 클라이언트에 보냄. 기본은 꺼져 있고 yk.Weapon.Debug 1로 켬
-    UFUNCTION(NetMulticast, Unreliable)
-    void MC_DrawAttackDebug(FVector Start, FVector End, float Radius, bool bHit);
 
     //맞은 자리에 HitParticle을 띄우고 HitSound를 냄. 판정은 서버에서 해서 모든 클라이언트에 보냄
     UFUNCTION(NetMulticast, Unreliable)
@@ -145,35 +137,10 @@ public:
 
     virtual int32 GetCurrentItemValue() const override;
 
-    // 내구도 확인
-    UFUNCTION(BlueprintPure, Category = "Weapon")
-    float GetCurrentDurability() const;
-
-    FORCEINLINE float GetMaxDurability() const
-    {
-        return MaxDurability;
-    }
-
-    FORCEINLINE float GetWeaponDamage() const
-    {
-        return WeaponDamage;
-    }
-
     FORCEINLINE float GetAttackInterval() const
     {
         return AttackInterval;
     }
-
-    //애니메이션 BP에서 두 손 모션을 고를 때 씀
-    UFUNCTION(BlueprintPure, Category = "Weapon")
-    bool IsTwoHanded() const
-    {
-        return bTwoHanded;
-    }
-
-    //두 손 무기에서 왼손이 갈 월드 위치임. 무기 메시의 LeftHand 소켓 위치를 줌. 한 손 무기거나 소켓이 없으면 false
-    UFUNCTION(BlueprintPure, Category = "Weapon")
-    bool GetLeftHandTarget(FVector& OutLocation) const;
 
     //든 사람 메시에서 붙을 소켓 이름임. 표의 무기 종류가 원거리면 왼손, 나머지는 None이라 운반 컴포넌트의 기본 무기 소켓(오른손)에 붙음
     virtual FName GetHandSocketName() const

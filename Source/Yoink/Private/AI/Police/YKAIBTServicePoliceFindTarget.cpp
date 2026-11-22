@@ -14,7 +14,7 @@ UYKAIBTServicePoliceFindTarget::UYKAIBTServicePoliceFindTarget(const FObjectInit
 	BlackboardKey.AddObjectFilter(this, GET_MEMBER_NAME_CHECKED(UYKAIBTServicePoliceFindTarget, BlackboardKey), AActor::StaticClass());
 	BlackboardKey.SelectedKeyName = TEXT("TargetActor");
 
-	//시험용 값임. 기본 0.5초면 거리 감지 300cm를 걷는 속도로 지나가는 시간과 같아서 늦게 잡힘. 단위는 초임
+	//기본 0.5초면 거리 감지 300cm를 걷는 속도로 지나가는 시간과 같아서 늦게 잡힘. 단위는 초임
 	Interval = 0.1f;
 	RandomDeviation = 0.0f;
 }

@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+ï»¿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "Item/YKItemSpawnManager.h"
@@ -12,10 +12,12 @@ AYKItemSpawnManager::AYKItemSpawnManager()
 
 }
 
-AYKBaseItem* AYKItemSpawnManager::TrySpawnItem(TSubclassOf<AYKBaseItem> ItemClass, const FTransform& SpawnTransform)
+AYKBaseItem* AYKItemSpawnManager::TrySpawnItem(
+    TSubclassOf<AYKBaseItem> ItemClass,
+    const FTransform& SpawnTransform,
+    bool bIgnoreSpawnLimit)
 {
-
-    // ¼­¹ö¿¡¼­¸¸ ½ÇÇà
+    // ì„œë²„ì—ì„œë§Œ ì‹¤í–‰
     if (!HasAuthority())
     {
         return nullptr;
@@ -26,40 +28,52 @@ AYKBaseItem* AYKItemSpawnManager::TrySpawnItem(TSubclassOf<AYKBaseItem> ItemClas
         return nullptr;
     }
 
-    // ÃÖ´ë ½ºÆù °³¼ö °Ë»ö
+    // ìµœëŒ€ ìŠ¤í° ê°œìˆ˜ ê²€ìƒ‰
     const FYKItemSpawnLimit* Limit = FindSpawnLimit(ItemClass);
 
-    if (!Limit)
+    // ì œí•œì„ ë¬´ì‹œí•˜ì§€ ì•ŠëŠ” ê²½ìš°ì—ë§Œ ì œí•œ ì •ë³´ í•„ìš”
+    if (!bIgnoreSpawnLimit && !Limit)
     {
         UE_LOG(LogTemp, Warning,
-            TEXT("Item spawn limit not found."));
-        return nullptr;
-    }
-
-    // ÃÖ´ë °³¼ö °Ë»ç
-    const UClass* ItemClassKey = ItemClass.Get();
-    const int32 CurrentCount = SpawnedCounts.FindRef(
-        const_cast<UClass*>(ItemClassKey)
-    );
-
-    if (CurrentCount >= Limit->MaxSpawnCount)
-    {
-        UE_LOG(LogTemp, Warning,
-            TEXT("Item spawn limit reached: %s"),
+            TEXT("Item spawn limit not found: %s"),
             *ItemClass->GetName());
 
         return nullptr;
     }
 
-    // ½ÇÁ¦ ¾ÆÀÌÅÛ »ı¼º
+    const UClass* ItemClassKey = ItemClass.Get();
+
+    // ìµœëŒ€ ê°œìˆ˜ ê²€ì‚¬
+    if (!bIgnoreSpawnLimit)
+    {
+        const int32 CurrentCount = SpawnedCounts.FindRef(
+            const_cast<UClass*>(ItemClassKey)
+        );
+
+        if (CurrentCount >= Limit->MaxSpawnCount)
+        {
+            UE_LOG(LogTemp, Warning,
+                TEXT("Item spawn limit reached: %s"),
+                *ItemClass->GetName());
+
+            return nullptr;
+        }
+    }
+
+    // ì‹¤ì œ ì•„ì´í…œ ìƒì„±
     AYKBaseItem* SpawnedItem =
         GetWorld()->SpawnActor<AYKBaseItem>(
             ItemClass,
             SpawnTransform
         );
 
-    // »ı¼º ¼º°ø ½Ã¿¡¸¸ ´©Àû °³¼ö Áõ°¡
-    if (IsValid(SpawnedItem))
+    if (!IsValid(SpawnedItem))
+    {
+        return nullptr;
+    }
+
+    // ì¼ë°˜ ìŠ¤í°ë§Œ ê°œìˆ˜ ê´€ë¦¬
+    if (!bIgnoreSpawnLimit)
     {
         SpawnedCounts.FindOrAdd(
             const_cast<UClass*>(ItemClassKey)
@@ -72,6 +86,12 @@ AYKBaseItem* AYKItemSpawnManager::TrySpawnItem(TSubclassOf<AYKBaseItem> ItemClas
                 const_cast<UClass*>(ItemClassKey)
             ),
             Limit->MaxSpawnCount);
+    }
+    else
+    {
+        UE_LOG(LogTemp, Log,
+            TEXT("Persistent item spawned: %s"),
+            *ItemClass->GetName());
     }
 
     return SpawnedItem;

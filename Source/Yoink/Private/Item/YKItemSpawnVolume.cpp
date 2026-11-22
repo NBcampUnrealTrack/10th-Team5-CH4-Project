@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "Item/YKItemSpawnVolume.h"
@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
 #include "Components/StaticMeshComponent.h"
+#include "Item/YKItemSpawnLocationModifier.h"
 
 // Sets default values
 AYKItemSpawnVolume::AYKItemSpawnVolume()
@@ -78,7 +79,6 @@ void AYKItemSpawnVolume::SpawnInitialItems(
     AYKItemSpawnManager* InSpawnManager,
     EYKPhase CurrentPhase)
 {
-
     // 서버에서만 실행
     if (!HasAuthority())
     {
@@ -112,6 +112,9 @@ void AYKItemSpawnVolume::SpawnInitialItems(
         return;
     }
 
+    // 스폰 관리자 저장
+    SpawnManager = InSpawnManager;
+
     bHasSpawnedInitialItems = true;
 
     // 랜덤 스폰 개수 결정
@@ -119,17 +122,6 @@ void AYKItemSpawnVolume::SpawnInitialItems(
         MinSpawnCount,
         MaxSpawnCount
     );
-
-    // Box 영역 크기
-    const FVector Extent = SpawnCollision->GetScaledBoxExtent();
-
-    // Box Transform
-    const FTransform BoxTransform =
-        SpawnCollision->GetComponentTransform();
-
-    // 바닥 탐색 충돌 설정
-    FCollisionQueryParams QueryParams;
-    QueryParams.AddIgnoredActor(this);
 
     UE_LOG(LogTemp, Log,
         TEXT("SpawnVolume: Attempting to spawn %d items."),
@@ -151,52 +143,8 @@ void AYKItemSpawnVolume::SpawnInitialItems(
             continue;
         }
 
-        // Box 내부 랜덤 X, Y 좌표 계산
-        const FVector LocalOffset(
-            FMath::FRandRange(-Extent.X, Extent.X),
-            FMath::FRandRange(-Extent.Y, Extent.Y),
-            Extent.Z + 50.0f
-        );
-
-        // 월드 좌표 변환
-        const FVector TraceStart =
-            BoxTransform.TransformPosition(LocalOffset);
-
-        // 월드 Z축 아래 방향으로 탐색
-        const FVector TraceEnd =
-            TraceStart - FVector(0.0f, 0.0f, FloorTraceDistance);
-
-        FHitResult HitResult;
-
-        const bool bHitFloor = GetWorld()->LineTraceSingleByChannel(
-            HitResult,
-            TraceStart,
-            TraceEnd,
-            ECC_Visibility,
-            QueryParams
-        );
-
-        // 바닥을 찾지 못하면 생성하지 않음
-        if (!bHitFloor)
-        {
-            UE_LOG(LogTemp, Warning,
-                TEXT("SpawnVolume: Floor not found. Index: %d"),
-                i);
-
-            continue;
-        }
-
-        // 바닥 충돌 위치에 아이템 생성
-        const FTransform SpawnTransform(
-            FRotator::ZeroRotator,
-            HitResult.ImpactPoint
-        );
-
         AYKBaseItem* SpawnedItem =
-            InSpawnManager->TrySpawnItem(
-                SelectedItemClass,
-                SpawnTransform
-            );
+            SpawnSingleItem(SelectedItemClass);
 
         if (!IsValid(SpawnedItem))
         {
@@ -206,42 +154,171 @@ void AYKItemSpawnVolume::SpawnInitialItems(
 
             continue;
         }
+    }
+}
 
-        // Static Mesh 유효성 검사
-        if (!IsValid(SpawnedItem->ItemMesh) ||
-            !SpawnedItem->ItemMesh->GetStaticMesh())
+// 아이템 하나 생성
+AYKBaseItem* AYKItemSpawnVolume::SpawnSingleItem(
+    TSubclassOf<AYKBaseItem> ItemClass,
+    bool bIgnoreSpawnLimit)
+{
+    if (!HasAuthority())
+    {
+        return nullptr;
+    }
+
+    if (!IsValid(SpawnManager) ||
+        !IsValid(SpawnCollision) ||
+        !ItemClass)
+    {
+        return nullptr;
+    }
+
+    // Box 영역 크기
+    const FVector Extent =
+        SpawnCollision->GetUnscaledBoxExtent();
+
+    // Box Transform
+    const FTransform BoxTransform =
+        SpawnCollision->GetComponentTransform();
+
+    // 바닥 탐색 충돌 설정
+    FCollisionQueryParams QueryParams;
+    QueryParams.AddIgnoredActor(this);
+
+    // LocationModifier 수집
+    TArray<AYKItemSpawnLocationModifier*> LocationModifiers;
+
+    for (TActorIterator<AYKItemSpawnLocationModifier> It(GetWorld());
+        It;
+        ++It)
+    {
+        LocationModifiers.Add(*It);
+    }
+
+    // Box 내부 랜덤 X, Y 좌표 계산
+    const FVector LocalOffset(
+        FMath::FRandRange(-Extent.X, Extent.X),
+        FMath::FRandRange(-Extent.Y, Extent.Y),
+        Extent.Z
+    );
+
+    // 월드 좌표 변환
+    const FVector TraceStart =
+        BoxTransform.TransformPosition(LocalOffset)
+        + FVector(0.0f, 0.0f, 50.0f);
+
+    // 월드 Z축 아래 방향으로 탐색
+    const FVector TraceEnd =
+        TraceStart - FVector(0.0f, 0.0f, FloorTraceDistance);
+
+    FHitResult HitResult;
+
+    bool bHitFloor = GetWorld()->LineTraceSingleByChannel(
+        HitResult,
+        TraceStart,
+        TraceEnd,
+        ECC_Visibility,
+        QueryParams
+    );
+
+    // 바닥을 찾지 못하면 생성하지 않음
+    if (!bHitFloor)
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("SpawnVolume: Floor not found."));
+
+        return nullptr;
+    }
+
+    // Modifier 영역 검사
+    for (const AYKItemSpawnLocationModifier* Modifier : LocationModifiers)
+    {
+        FVector MovedPoint = HitResult.ImpactPoint;
+
+        if (IsValid(Modifier) && Modifier->PushOutside(MovedPoint))
         {
-            UE_LOG(LogTemp, Warning,
-                TEXT("SpawnVolume: Item Mesh is invalid."));
+            bHitFloor = GetWorld()->LineTraceSingleByChannel(
+                HitResult,
+                FVector(MovedPoint.X, MovedPoint.Y, TraceStart.Z),
+                FVector(MovedPoint.X, MovedPoint.Y, TraceEnd.Z),
+                ECC_Visibility,
+                QueryParams
+            );
 
-            continue;
+            break;
         }
+    }
 
-        // Static Mesh의 월드 바운딩 박스 계산
-        const FBox MeshBounds =
-            SpawnedItem->ItemMesh->Bounds.GetBox();
+    if (!bHitFloor)
+    {
+        return nullptr;
+    }
 
-        if (!MeshBounds.IsValid)
-        {
-            continue;
-        }
+    // 바닥 충돌 위치에 아이템 생성
+    const FTransform SpawnTransform(
+        FRotator::ZeroRotator,
+        HitResult.ImpactPoint
+    );
 
-        // 메시 최하단을 바닥에 맞추기 위한 Z 보정
-        FVector CorrectedLocation =
-            SpawnedItem->GetActorLocation();
-
-        CorrectedLocation.Z +=
-            HitResult.ImpactPoint.Z - MeshBounds.Min.Z + 1.0f;
-
-        SpawnedItem->SetActorLocation(
-            CorrectedLocation,
-            false,
-            nullptr,
-            ETeleportType::TeleportPhysics
+    AYKBaseItem* SpawnedItem =
+        SpawnManager->TrySpawnItem(
+            ItemClass,
+            SpawnTransform,
+            bIgnoreSpawnLimit
         );
 
-        UE_LOG(LogTemp, Log,
-            TEXT("SpawnVolume: Item spawned on floor: %s"),
-            *SelectedItemClass->GetName());
+    if (!IsValid(SpawnedItem))
+    {
+        return nullptr;
     }
+
+    // 스폰 성공 알림
+    OnItemSpawned(SpawnedItem);
+
+    // Static Mesh 유효성 검사
+    if (!IsValid(SpawnedItem->ItemMesh) ||
+        !SpawnedItem->ItemMesh->GetStaticMesh())
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("SpawnVolume: Item Mesh is invalid: %s"),
+            *ItemClass->GetName());
+
+        return SpawnedItem;
+    }
+
+    // Static Mesh 월드 바운딩 박스 계산
+    const FBox MeshBounds =
+        SpawnedItem->ItemMesh->Bounds.GetBox();
+
+    if (!MeshBounds.IsValid)
+    {
+        return SpawnedItem;
+    }
+
+    // 메시 최하단을 바닥에 맞추기 위한 Z 보정
+    FVector CorrectedLocation =
+        SpawnedItem->GetActorLocation();
+
+    CorrectedLocation.Z +=
+        HitResult.ImpactPoint.Z - MeshBounds.Min.Z + 1.0f;
+
+    SpawnedItem->SetActorLocation(
+        CorrectedLocation,
+        false,
+        nullptr,
+        ETeleportType::TeleportPhysics
+    );
+
+    UE_LOG(LogTemp, Log,
+        TEXT("SpawnVolume: Item spawned: %s"),
+        *ItemClass->GetName());
+
+    return SpawnedItem;
+}
+
+
+// 아이템 생성 성공 시 호출되는 기본 함수
+void AYKItemSpawnVolume::OnItemSpawned(AYKBaseItem* SpawnedItem)
+{
 }

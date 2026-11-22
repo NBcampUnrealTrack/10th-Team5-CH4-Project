@@ -12,7 +12,10 @@
 #include "Engine/OverlapResult.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 AYKFoldingWindow::AYKFoldingWindow()
@@ -190,6 +193,13 @@ void AYKFoldingWindow::ApplyPose(float Alpha)
 {
 	if (FMath::IsNearlyEqual(LastAppliedAlpha, Alpha, .00001f)) return;
 	LastAppliedAlpha = Alpha;
+	ApplyOpeningPose(Alpha);
+	// Keep the passage blocked until the opening motion is complete.
+	PassageBlocker->SetCollisionEnabled(Alpha >= .999f ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+}
+
+void AYKFoldingWindow::ApplyOpeningPose(float Alpha)
+{
 	const float Angle = FMath::Clamp(OpenAngle, 45.0f, 89.0f) * Alpha;
 	UpperPivot->SetRelativeRotation(FRotator(Angle, 0, 0));
 	// 아래 창짝은 위 창짝의 자식이다. 상대각을 -2배로 주면 최종 각도는 위 창짝과 반대가 된다.
@@ -200,8 +210,6 @@ void AYKFoldingWindow::ApplyPose(float Alpha)
 	{
 		Rollers[I]->SetRelativeLocation(FVector(-FrameDepth * .5f, (I == 0 ? -1 : 1) * (WindowWidth * .5f - FrameThickness), BottomZ));
 	}
-	// 움직이는 창짝으로 캐릭터를 밀지 않고, 별도 통과 차단면을 서버·클라이언트에 같은 시점에 적용한다.
-	PassageBlocker->SetCollisionEnabled(Alpha >= .999f ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
 }
 
 bool AYKFoldingWindow::IsPassageOccupied() const
@@ -230,7 +238,7 @@ float AYKFoldingWindow::DistanceSquaredToOpening(const FVector& WorldPoint) cons
 	return FVector::DistSquared(WorldPoint, GetActorTransform().TransformPosition(Closest));
 }
 
-bool AYKFoldingWindow::CanInteract(APawn* Interactor) const
+bool AYKFoldingWindow::MeetsInteractionRequirements(APawn* Interactor, bool bYieldToNearbyPickup) const
 {
 	if (!IsValid(Interactor) || !Interactor->GetController() || DistanceSquaredToOpening(Interactor->GetActorLocation()) > FMath::Square(InteractionDistance)) return false;
 	if (const AYKStealGameState* GS = GetWorld()->GetGameState<AYKStealGameState>(); GS && GS->IsGameplayInputLocked()) return false;
@@ -238,17 +246,33 @@ bool AYKFoldingWindow::CanInteract(APawn* Interactor) const
 	// 아이템을 줍거나 사용 중인 입력은 창문이 가로채지 않는다.
 	if (const UYKCarryComponent* Carry = Interactor->FindComponentByClass<UYKCarryComponent>())
 	{
-		const AYKBaseItem* Item = Carry->FindPickupCandidate();
-		if ((Item && Carry->CanCarry(Item)) || Carry->GetPickupProgress() >= 0.0f) return false;
+		if (Carry->GetPickupProgress() >= 0.0f) return false;
+		if (bYieldToNearbyPickup)
+		{
+			const AYKBaseItem* Item = Carry->FindPickupCandidate();
+			if (Item && Carry->CanCarry(Item)) return false;
+		}
 	}
-	const FVector Toward = (GetActorLocation() - Interactor->GetActorLocation()).GetSafeNormal2D();
-	if (!Toward.IsNearlyZero() && FVector::DotProduct(Interactor->GetActorForwardVector().GetSafeNormal2D(), Toward) < MinimumFacingDot) return false;
+	return true;
+}
+
+bool AYKFoldingWindow::CanSeeInteractionPoint(APawn* Interactor, const FVector& Target) const
+{
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(YKWindowInteract), false, Interactor);
 	TArray<AActor*> Attached;
 	Interactor->GetAttachedActors(Attached, true, true);
 	Params.AddIgnoredActors(Attached);
 	FHitResult Hit;
-	return !GetWorld()->LineTraceSingleByChannel(Hit, Interactor->GetPawnViewLocation(), GetActorLocation(), ECC_Visibility, Params) || Hit.GetActor() == this;
+	return !GetWorld()->LineTraceSingleByChannel(Hit, Interactor->GetPawnViewLocation(), Target, ECC_Visibility, Params) || Hit.GetActor() == this;
+}
+
+bool AYKFoldingWindow::CanInteract(APawn* Interactor) const
+{
+	if (!MeetsInteractionRequirements(Interactor, true)) return false;
+	const FVector FocusPoint = InteractionFocusPoint();
+	const FVector Toward = (FocusPoint - Interactor->GetActorLocation()).GetSafeNormal2D();
+	if (!Toward.IsNearlyZero() && FVector::DotProduct(Interactor->GetActorForwardVector().GetSafeNormal2D(), Toward) < MinimumFacingDot) return false;
+	return CanSeeInteractionPoint(Interactor, FocusPoint);
 }
 
 bool AYKFoldingWindow::RequestToggle(APawn* Interactor)
@@ -279,6 +303,11 @@ void AYKFoldingWindow::OnRep_WindowState()
 {
 	SetActorTickEnabled(true);
 	ApplyPose(GetOpenAlpha());
+	// 초기 복제나 이미 끝난 움직임에는 소리를 재생하지 않는다.
+	if (WindowMotionSound && HasActorBegunPlay() && WindowState.Revision > 0 && IsAnimating() && GetNetMode() != NM_DedicatedServer)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, WindowMotionSound, GetActorLocation(), 1.0f, 1.0f, 0.0f, WindowSoundAttenuation);
+	}
 	OnOpenStateChanged.Broadcast(WindowState.bOpen);
 }
 

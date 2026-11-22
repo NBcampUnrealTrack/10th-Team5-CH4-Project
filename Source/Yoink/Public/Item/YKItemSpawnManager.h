@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+ï»¿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -32,8 +32,8 @@ public:
 	// Sets default values for this actor's properties
 	AYKItemSpawnManager();
 
-	// ¾ÆÀÌÅÛ ½ºÆù ¿äÃ»
-	AYKBaseItem* TrySpawnItem(TSubclassOf<AYKBaseItem> ItemClass, const FTransform& SpawnTransform);
+	// ì•„ì´í…œ ìŠ¤í° ìš”ì²­
+	AYKBaseItem* TrySpawnItem(TSubclassOf<AYKBaseItem> ItemClass, const FTransform& SpawnTransform, bool bIgnoreSpawnLimit = false);
 
 protected:
 	// Called when the game starts or when spawned
@@ -51,6 +51,6 @@ private:
 	UPROPERTY(Transient)
 	TMap<UClass*, int32> SpawnedCounts;
 
-	// ¾ÆÀÌÅÛÀÇ ÃÖ´ë ½ºÆù °³¼ö °Ë»ö
+	// ì•„ì´í…œì˜ ìµœëŒ€ ìŠ¤í° ê°œìˆ˜ ê²€ìƒ‰
 	const FYKItemSpawnLimit* FindSpawnLimit(TSubclassOf<AYKBaseItem> ItemClass) const;
 };

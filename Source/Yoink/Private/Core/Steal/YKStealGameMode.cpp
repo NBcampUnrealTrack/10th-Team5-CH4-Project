@@ -2,6 +2,7 @@
 
 
 #include "Core/Steal/YKStealGameMode.h"
+#include "AI/Police/YKAIPoliceSpawner.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Core/Steal/YKStealPhaseData.h"
 #include "Core/YKDataTables.h"
@@ -59,6 +60,12 @@ void AYKStealGameMode::StartPlay()
     }
 
     StartPhase(0);
+
+    //첫 페이즈 아이템을 뿌린 뒤에 켜야 경찰이 아이템과 겹치지 않는 빈자리에 생김. 이미 켜져 있으면 스포너가 무시함
+    for (TActorIterator<AYKAIPoliceSpawner> It(GetWorld()); It; ++It)
+    {
+        It->StartSpawning();
+    }
 }
 
 void AYKStealGameMode::SpawnItemsForPhase(EYKPhase Phase)
@@ -184,9 +191,16 @@ void AYKStealGameMode::ResetPlayersToTeamSpawnPoints()
             continue;
         }
 
+        //누리 서버: 기지에 쌓인 물건이나 먼저 옮긴 플레이어와 겹치면 끼임 → 막히면 가장 가까운 빈 자리로 보정 (엔진 PlayerStart 배치와 같은 함수)
+        FVector SpawnLocation = TargetSpawnPoint->GetActorLocation();
+        if (!GetWorld()->FindTeleportSpot(PlayerPawn, SpawnLocation, TargetSpawnPoint->GetActorRotation()))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Spawn] %s 주변에 빈 자리가 없어 원래 위치로 이동"), *TargetSpawnPoint->GetName());
+        }
+
         // 캐릭터 위치 및 방향 변경
         PlayerPawn->SetActorLocationAndRotation(
-            TargetSpawnPoint->GetActorLocation(),
+            SpawnLocation,
             TargetSpawnPoint->GetActorRotation(),
             false,
             nullptr,
@@ -427,20 +441,7 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
 
     TeamScores[TeamIndex] = NewScore;
 
-    if (GEngine)
-    {
-        GEngine->AddOnScreenDebugMessage(
-            -1,
-            3.0f,
-            FColor::Green,
-            FString::Printf(
-                TEXT("Team %d Score: %d -> %d"),
-                TeamIndex,
-                PreviousScore,
-                NewScore
-            )
-        );
-    }
+    //누리 서버: 화면 초록 글자(Team N Score) 삭제. 같은 내용은 아래 로그에 남음
 
     UE_LOG(
         LogTemp,
@@ -519,6 +520,12 @@ void AYKStealGameMode::FinishMatch()
     }
 
     StealGameState->SetMatchResult(Result);
+
+    //결과 화면에서 경찰이 계속 쫓지 않게 스포너가 만든 경찰을 없앰
+    for (TActorIterator<AYKAIPoliceSpawner> It(GetWorld()); It; ++It)
+    {
+        It->StopSpawning();
+    }
 
     
     StealGameState->SetPhaseState(

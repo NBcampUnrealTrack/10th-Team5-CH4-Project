@@ -28,8 +28,13 @@
 //HUD희중
 #include "Blueprint/UserWidget.h"
 #include "Core/Steal/YKStealGameState.h"
+#include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundBase.h"
 #include "OnlineSubsystem.h"
 #include "Interfaces/VoiceInterface.h"
+#include "UI/YKVoiceIndicatorWidget.h"
+#include "Engine/Texture2D.h"
 #include "UI/Steal/YKStealHUDWidget.h"
 #include "UI/Steal/YKDayPhaseWidget.h"
 #include "UI/YKLobbyWidget.h"
@@ -39,6 +44,7 @@
 #include "Core/YKSessionSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "UI/InGame/YKConnectionFailureWidget.h"
+#include "UI/InGame/YKStealItemHUDWidget.h"
 
 namespace
 {
@@ -116,6 +122,24 @@ void AYKPlayerController::BeginPlay()
 	if (!IsLocalController())
 	{
 		return;
+	}
+
+	//누리 서버: 저장된 볼륨 반영 (로비/경기 맵에서 바로 시작하는 PIE도 적용되게)
+	if (const UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings())
+	{
+		YKSettings->ApplyVolumes(this);
+	}
+
+	//누리 서버: 경기 음악. 0.2초마다 페이즈와 남은 시간을 보고 곡을 고름 (로비에는 경기 GameState가 없어 아무것도 안 함)
+	GetWorldTimerManager().SetTimer(MatchMusicTimer, this, &AYKPlayerController::UpdateMatchMusic, 0.2f, true);
+
+	//누리 서버: 보이스 표시. 엔진이 실제 음성이 오가기 시작/끝날 때 알려 줌 (내 것은 Trigger Local, 남은 Trigger Remote)
+	IOnlineSubsystem* VoiceOnlineSubsystem = IOnlineSubsystem::Get();
+	IOnlineVoicePtr TalkingVoiceInterface = VoiceOnlineSubsystem ? VoiceOnlineSubsystem->GetVoiceInterface() : nullptr;
+	if (TalkingVoiceInterface.IsValid())
+	{
+		TalkingStateChangedHandle = TalkingVoiceInterface->AddOnPlayerTalkingStateChangedDelegate_Handle(
+			FOnPlayerTalkingStateChangedDelegate::CreateUObject(this, &AYKPlayerController::OnPlayerTalkingStateChanged));
 	}
 
 	//엔진의 시점 갱신 과정에서 Pitch를 지정 범위로 제한함
@@ -256,6 +280,16 @@ void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 
+	//누리 서버: 엔진 보이스 신호 등록 해제 (컨트롤러가 사라진 뒤 불리지 않게)
+	if (TalkingStateChangedHandle.IsValid())
+	{
+		IOnlineSubsystem* VoiceOnlineSubsystem = IOnlineSubsystem::Get();
+		if (IOnlineVoicePtr TalkingVoiceInterface = VoiceOnlineSubsystem ? VoiceOnlineSubsystem->GetVoiceInterface() : nullptr)
+		{
+			TalkingVoiceInterface->ClearOnPlayerTalkingStateChangedDelegate_Handle(TalkingStateChangedHandle);
+		}
+	}
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -383,15 +417,15 @@ void AYKPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 
-	//시연용 임시 시작 키. (현재 enter, 방장만 작동)
-	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::CTS_StartMatch);
-
 	//미믹 설치 임시 키 (현재 G). IMC_Player에서 안 쓰는 키로 골랐고, 입력 에셋이 정해지면 IA로 옮김
 
 
 
 	//누리 서버: 로비 준비 임시 키 (현재 R). IMC_Player에서 안 쓰는 키이고, 대기실 UI 버튼이 생기면 같은 함수를 부름
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AYKPlayerController::ToggleReady);
+
+	//누리 서버: Enter = 로비 채팅 입력 시작. 입력칸에 포커스가 가면 키는 입력칸이 먼저 받아서 WASD로 캐릭터가 안 움직임
+	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AYKPlayerController::FocusLobbyChat);
 
 	//누리 서버: 보이스 키. V = 전체(거리 감쇠), B = 팀 대화. 누르는 동안만 말함. IMC_Player에서 안 쓰는 키
 	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &AYKPlayerController::StartAllVoice);
@@ -586,8 +620,9 @@ void AYKPlayerController::Look(const FInputActionValue& Value)
 		return;
 	}
 
-	//마우스 이동량을 사용하므로 DeltaTime을 추가로 곱하지 않음
-	const FVector2D LookInput = Value.Get<FVector2D>();
+	//마우스 이동량을 사용하므로 DeltaTime을 추가로 곱하지 않음. 설정의 감도 배수를 곱함 (가운데 = 1배)
+	const UYKGameUserSettings* YKSettings = UYKGameUserSettings::GetYKGameUserSettings();
+	const FVector2D LookInput = Value.Get<FVector2D>() * (YKSettings ? YKSettings->GetMouseSensitivityScale() : 1.0f);
 	AddYawInput(LookInput.X);
 	AddPitchInput(LookInput.Y);
 }
@@ -1055,9 +1090,10 @@ void AYKPlayerController::HandleEscapePressed()
 		{
 			return;
 		}
-
-		OpenPauseMenu();
 	}
+
+	//누리 서버: 경기 맵뿐 아니라 로비에서도 메뉴(설정/나가기)를 열 수 있게 함
+	OpenPauseMenu();
 }
 
 //메뉴열기
@@ -1161,6 +1197,19 @@ void AYKPlayerController::ClosePauseMenu()
 		PauseMenuWidget->SetVisibility(
 			ESlateVisibility::Collapsed
 		);
+	}
+
+	//누리 서버: 로비는 마우스로 로비 UI(준비/시작/채팅)를 눌러야 해서 커서를 보이는 GameAndUI로 되돌림
+	//ApplyGameplayInputLock(false)는 경기용이라 커서를 숨기는 GameOnly로 바꿈
+	if (IsValid(LobbyWidget) && LobbyWidget->IsInViewport())
+	{
+		SetIgnoreMoveInput(false);
+		SetIgnoreLookInput(false);
+		bShowMouseCursor = true;
+		FInputModeGameAndUI LobbyInputMode;
+		LobbyInputMode.SetHideCursorDuringCapture(false);
+		SetInputMode(LobbyInputMode);
+		return;
 	}
 
 	// 현재 페이즈에 맞는 입력 상태 복구
@@ -1551,6 +1600,41 @@ void AYKPlayerController::CreateResultWidget()
 		TEXT("[ResultUI] Result screen displayed.")
 	);
 }
+
+// E 키 안내 표시 / 숨김
+void AYKPlayerController::SetPickupPromptVisible(bool bVisible)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	UYKStealItemHUDWidget* ItemHUD =
+		Cast<UYKStealItemHUDWidget>(StealItemHUD);
+
+	if (IsValid(ItemHUD))
+	{
+		ItemHUD->SetPickupPromptVisible(bVisible);
+	}
+}
+
+// G 키 안내 표시 / 숨김
+void AYKPlayerController::SetGeneratePromptVisible(bool bVisible)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	UYKStealItemHUDWidget* ItemHUD =
+		Cast<UYKStealItemHUDWidget>(StealItemHUD);
+
+	if (IsValid(ItemHUD))
+	{
+		ItemHUD->SetGeneratePromptVisible(bVisible);
+	}
+}
+
 //희중
 // 경기 종료 후 로비 복귀 요청
 void AYKPlayerController::CTS_ReturnToLobby_Implementation()
@@ -1635,6 +1719,134 @@ void AYKPlayerController::ToggleReady()
 	CTS_ChangeReady(!YoinkPlayerState->IsReady());
 }
 
+void AYKPlayerController::UpdateMatchMusic()
+{
+	const AYKStealGameState* StealGameState = GetWorld()->GetGameState<AYKStealGameState>();
+	if (!StealGameState)
+	{
+		return;
+	}
+
+	const EYKPhase Phase = StealGameState->GetCurrentPhase();
+	const bool bMatchRunning = Phase != EYKPhase::NotStarted && Phase != EYKPhase::Finished;
+	//낮(작전)은 서버가 이동을 잠그는 시간. 페이즈 enum 이름 대신 잠금 여부로 낮/밤을 구분함
+	const bool bNight = bMatchRunning && !StealGameState->IsGameplayInputLocked();
+
+	//밤 → 낮 또는 밤 → 경기 끝: 종소리 한 번
+	if (bWasNight && !bNight && MatchEndBell)
+	{
+		UGameplayStatics::PlaySound2D(this, MatchEndBell);
+	}
+	bWasNight = bNight;
+
+	USoundBase* WantedMusic = nullptr;
+	if (Phase == EYKPhase::Finished)
+	{
+		WantedMusic = MatchResultBGM;
+	}
+	else if (bMatchRunning && !bNight)
+	{
+		WantedMusic = MatchStrategyBGM;
+	}
+	else if (bNight)
+	{
+		const float RemainingSeconds = StealGameState->GetPhaseEndServerTime() - StealGameState->GetServerWorldTimeSeconds();
+		//긴박 BGM을 아직 안 넣었으면 기본 BGM을 그대로 틂 (중간에 음악이 끊기지 않게)
+		WantedMusic = (RemainingSeconds <= MatchTenseSeconds && MatchTenseBGM) ? MatchTenseBGM.Get() : MatchNightBGM.Get();
+	}
+
+	if (WantedMusic == CurrentMatchMusic)
+	{
+		return;
+	}
+	CurrentMatchMusic = WantedMusic;
+
+	//곡 바꿀 때 0.5초 동안 서서히 넘어감
+	if (IsValid(MatchMusicComponent))
+	{
+		MatchMusicComponent->FadeOut(0.5f, 0.0f);
+	}
+	//CreateSound2D는 만들기만 하고 FadeIn이 재생을 시작함. 끝나면(FadeOut 후) 스스로 지워짐
+	MatchMusicComponent = WantedMusic ? UGameplayStatics::CreateSound2D(this, WantedMusic, 1.0f, 1.0f, 0.0f, nullptr, false, true) : nullptr;
+	if (MatchMusicComponent)
+	{
+		MatchMusicComponent->FadeIn(0.5f);
+	}
+}
+
+void AYKPlayerController::ShowVoiceIndicator()
+{
+	if (IsValid(VoiceIndicatorWidget) && VoiceIndicatorWidget->IsInViewport())
+	{
+		return;
+	}
+
+	VoiceIndicatorWidget = CreateWidget<UYKVoiceIndicatorWidget>(this, UYKVoiceIndicatorWidget::StaticClass());
+	if (!VoiceIndicatorWidget)
+	{
+		return;
+	}
+	VoiceIndicatorWidget->SetMicTexture(VoiceMicOnTexture);
+	VoiceIndicatorWidget->AddToViewport(40);
+	//화면 아래 가운데, 바닥에서 24px 위
+	VoiceIndicatorWidget->SetAnchorsInViewport(FAnchors(0.5f, 1.0f));
+	VoiceIndicatorWidget->SetAlignmentInViewport(FVector2D(0.5f, 1.0f));
+	VoiceIndicatorWidget->SetPositionInViewport(FVector2D(0.0f, -24.0f), false);
+	VoiceIndicatorWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void AYKPlayerController::OnPlayerTalkingStateChanged(TSharedRef<const FUniqueNetId> TalkerId, bool bIsTalking)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	const FUniqueNetIdRepl TalkerIdRepl(TalkerId);
+	if (PlayerState && PlayerState->GetUniqueId() == TalkerIdRepl)
+	{
+		bLocalVoiceTalking = bIsTalking;
+	}
+	else if (bIsTalking)
+	{
+		//각 사람 자기 PlayerState에서 이름을 찾음. 못 찾으면 ID 문자열
+		FString TalkerName = TalkerId->ToString();
+		if (const AGameStateBase* CurrentGameState = GetWorld()->GetGameState())
+		{
+			for (const APlayerState* OtherPlayerState : CurrentGameState->PlayerArray)
+			{
+				if (OtherPlayerState && OtherPlayerState->GetUniqueId() == TalkerIdRepl)
+				{
+					TalkerName = OtherPlayerState->GetPlayerName();
+					break;
+				}
+			}
+		}
+		RemoteTalkerNames.Add(TalkerId->ToString(), TalkerName);
+	}
+	else
+	{
+		RemoteTalkerNames.Remove(TalkerId->ToString());
+	}
+
+	ShowVoiceIndicator();
+	if (VoiceIndicatorWidget)
+	{
+		TArray<FString> Names;
+		RemoteTalkerNames.GenerateValueArray(Names);
+		VoiceIndicatorWidget->SetRemoteTalkerNames(Names);
+		VoiceIndicatorWidget->SetLocalTalking(bLocalVoiceTalking);
+	}
+}
+
+void AYKPlayerController::FocusLobbyChat()
+{
+	if (IsValid(LobbyWidget))
+	{
+		LobbyWidget->FocusChatInput();
+	}
+}
+
 void AYKPlayerController::CTS_SendChatMessage_Implementation(const FString& Message)
 {
 	//채팅은 로비에서만 (11/16 결정). 경기 맵에는 로비 GameState가 없어서 여기서 걸러짐
@@ -1704,6 +1916,10 @@ void AYKPlayerController::PreClientTravel(const FString& PendingURL, ETravelType
 	{
 		VoiceInterface->RemoveAllRemoteTalkers();
 	}
+
+	//누리 서버: 말하는 사람이 다 내려졌으니 표시도 비움 (끝 신호가 안 올 수 있음)
+	RemoteTalkerNames.Reset();
+	bLocalVoiceTalking = false;
 }
 
 void AYKPlayerController::ChangeVoiceMode(bool bNewAlwaysOn, EYKVoiceChannel NewAlwaysOnChannel)

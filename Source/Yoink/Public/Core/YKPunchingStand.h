@@ -8,6 +8,7 @@
 class UBoxComponent;
 class UStaticMeshComponent;
 class AYKPlayerCharacter;
+class USoundBase;
 
 //누리 서버: 로비 샌드백. 주먹에 맞으면 흔들리고, 팀이 정해져 있으면 친 사람을 그 팀으로 바꿈 (None이면 흔들리기만)
 UCLASS()
@@ -61,6 +62,10 @@ private:
 	//1초에 몇 번 왕복하는지
 	UPROPERTY(EditAnywhere, Category = "Punching Stand|Wobble", meta = (ClampMin = "0.1"))
 	float WobbleFrequency = 2.5f;
+
+	//맞았을 때 그 자리에서 나는 소리. 기본은 캐릭터 주먹 타격음, 나무 더미 등은 레벨에서 골라 바꿈 (여러 개 선택 후 한 번에)
+	UPROPERTY(EditAnywhere, Category = "Punching Stand|Sound")
+	TObjectPtr<USoundBase> HitSound;
 
 	//흔들림은 화면에만 보이는 것이라 모두에게 한 번 알리고 각자 재생함. 놓쳐도 다음 타격에 다시 오니 Unreliable
 	UFUNCTION(NetMulticast, Unreliable)

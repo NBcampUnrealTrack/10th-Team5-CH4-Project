@@ -6,7 +6,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/YKCarryComponent.h"
 #include "Components/YKStatusEffectComponent.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/DataTable.h"
 #include "Net/UnrealNetwork.h"
 #include "Kismet/GameplayStatics.h"
@@ -18,8 +17,6 @@
 #include "Core/Steal/YKStealGameState.h"
 #include "GameFramework/PlayerState.h"
 
-//판정 범위를 그릴지 정함. 평소에는 꺼 두고 확인할 때 콘솔에서 yk.Weapon.Debug 1로 켬
-static TAutoConsoleVariable<int32> CVarYKWeaponDebug(TEXT("yk.Weapon.Debug"), 0,TEXT("1이면 무기 판정 범위를 화면에 그림"));
 
 AYKBaseWeapon::AYKBaseWeapon()
 {
@@ -126,7 +123,6 @@ void AYKBaseWeapon::ApplyWeaponData(const FYKItemData& Data)
     DurabilityCost = Data.DurabilityCost;
     HitStatusEffect = Data.HitStatusEffect;
     WeaponType = Data.WeaponType;
-    bTwoHanded = Data.bTwoHanded;
 
     //현재 내구도는 복제되는 값이라 서버에서만 채움
     if (HasAuthority())
@@ -138,18 +134,6 @@ void AYKBaseWeapon::ApplyWeaponData(const FYKItemData& Data)
 AActor* AYKBaseWeapon::GetWielder() const
 {
     return GetAttachParentActor();
-}
-
-bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
-{
-    static const FName LeftHandSocketName(TEXT("LeftHand"));
-    if (!bTwoHanded || !ItemMesh->DoesSocketExist(LeftHandSocketName))
-    {
-        return false;
-    }
-
-    OutLocation = ItemMesh->GetSocketLocation(LeftHandSocketName);
-    return true;
 }
 
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
@@ -252,27 +236,6 @@ bool AYKBaseWeapon::ConsumeDurability(float Amount)
     return true;
 }
 
-void AYKBaseWeapon::MC_DrawAttackDebug_Implementation(FVector Start, FVector End, float Radius, bool bHit)
-{
-#if ENABLE_DRAW_DEBUG
-    if (CVarYKWeaponDebug.GetValueOnGameThread() == 0)
-    {
-        return;
-    }
-
-    //맞았으면 초록, 안 맞았으면 빨강으로 2초 동안 보여 줌
-    const FColor Color = bHit ? FColor::Green : FColor::Red;
-    DrawDebugLine(GetWorld(), Start, End, Color, false, 2.0f, 0, 2.0f);
-    if (Radius > 0.0f)
-    {
-        //구가 지나간 범위는 눕힌 캡슐 모양임
-        const FVector Center = (Start + End) * 0.5f;
-        const float HalfHeight = FVector::Dist(Start, End) * 0.5f + Radius;
-        DrawDebugCapsule(GetWorld(), Center, HalfHeight, Radius, FRotationMatrix::MakeFromZ(End - Start).ToQuat(), Color, false, 2.0f);
-    }
-#endif
-}
-
 void AYKBaseWeapon::MC_PlayHitEffect_Implementation(FVector_NetQuantize Location)
 {
     //데디 서버는 화면과 스피커가 없어서 건너뜀
@@ -307,11 +270,6 @@ int32 AYKBaseWeapon::CalculateCurrentItemValue() const
 int32 AYKBaseWeapon::GetCurrentItemValue() const
 {
     return CalculateCurrentItemValue();
-}
-
-float AYKBaseWeapon::GetCurrentDurability() const
-{
-    return CurrentDurability;
 }
 
 void AYKBaseWeapon::GetLifetimeReplicatedProps(

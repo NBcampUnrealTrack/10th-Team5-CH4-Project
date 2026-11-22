@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "Item/Steal/YKStealDepositPoint.h"
@@ -11,6 +11,8 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
 #include "Core/Steal/YKStealGameState.h"
+#include "Characters/YKPlayerController.h"
+#include "Core/YKPlayerState.h"
 
 // Sets default values
 AYKStealDepositPoint::AYKStealDepositPoint()
@@ -38,6 +40,12 @@ AYKStealDepositPoint::AYKStealDepositPoint()
     // 월드 아이템과 Overlap
     DepositCollision->SetCollisionResponseToChannel(
         ECC_WorldDynamic,
+        ECR_Overlap
+    );
+
+    // 플레이어와 Overlap
+    DepositCollision->SetCollisionResponseToChannel(
+        ECC_Pawn,
         ECR_Overlap
     );
 
@@ -126,7 +134,8 @@ void AYKStealDepositPoint::TryScoreItemIfOverlapping(AYKBaseItem* Item)
 
     if (ItemValue <= 0)
     {
-        UE_LOG(LogTemp, Warning, TEXT("[Deposit] Invalid Item Value"));
+        //미믹·다 쓴 무기처럼 원래 0점인 아이템도 있어서 경고 대신 Verbose로 남김
+        UE_LOG(LogTemp, Verbose, TEXT("[Deposit] Zero Item Value: %s"), *Item->GetName());
         return;
     }
 
@@ -277,6 +286,46 @@ void AYKStealDepositPoint::OnItemBeginOverlap(
         return;
     }
 
+    // =====================================
+    // 플레이어 진입 처리
+    // =====================================
+
+    if (AYKPlayerCharacter* Character = Cast<AYKPlayerCharacter>(OtherActor))
+    {
+        // 로컬 플레이어만 UI 처리
+        if (!Character->IsLocallyControlled())
+        {
+            return;
+        }
+
+        const AYKPlayerState* PlayerState =
+            Character->GetPlayerState<AYKPlayerState>();
+
+        if (!PlayerState || PlayerState->GetTeamId() == EYKTeam::None)
+        {
+            return;
+        }
+
+        // 아군 DepositPoint인지 확인
+        if (static_cast<int32>(PlayerState->GetTeamId()) != DepositTeamID)
+        {
+            return;
+        }
+
+        // G 키 안내 표시
+        if (AYKPlayerController* PC =
+            Cast<AYKPlayerController>(Character->GetController()))
+        {
+            PC->SetGeneratePromptVisible(true);
+        }
+
+        return;
+    }
+
+    // =====================================
+    // 기존 아이템 점수 처리
+    // =====================================
+
     AYKBaseItem* Item = Cast<AYKBaseItem>(OtherActor);
 
     if (!IsValid(Item))
@@ -285,91 +334,6 @@ void AYKStealDepositPoint::OnItemBeginOverlap(
     }
 
     TryScoreItemIfOverlapping(Item);
-    /*
-    if (!HasAuthority() || !bCanDeposit || !IsValid(OtherActor))
-    {
-        return;
-    }
-
-    AYKBaseItem* Item = Cast<AYKBaseItem>(OtherActor);
-
-    if (!IsValid(Item))
-    {
-        return;
-    }
-
-    UE_LOG(
-        LogTemp,
-        Warning,
-        TEXT("[Deposit] Overlap: %s / State: %d"),
-        *Item->GetName(),
-        static_cast<int32>(Item->ItemState)
-    );
-
-
-    // 운반 중인 아이템은 점수에 반영하지 않음
-    if (Item->ItemState != EYKItemState::Dropped &&
-        Item->ItemState != EYKItemState::Deposited)
-    {
-        return;
-    }
-
-    // 이미 점수에 반영된 아이템이면 중복 처리하지 않음
-    if (ScoredItems.Contains(Item))
-    {
-        return;
-    }
-
-    // 처음 영역에 들어온 아이템은 Deposited 상태로 변경
-    if (Item->ItemState == EYKItemState::Dropped)
-    {
-        if (!Item->DepositItem(DepositTeamID))
-        {
-            return;
-        }
-    }
-
-    AYKStealGameMode* StealGameMode =
-        Cast<AYKStealGameMode>(GetWorld()->GetAuthGameMode());
-
-    if (!IsValid(StealGameMode))
-    {
-        return;
-    }
-
-    const EYKTeam DepositTeam =
-        static_cast<EYKTeam>(DepositTeamID);
-
-    const int32 ItemValue = Item->GetCurrentItemValue();
-
-    if (ItemValue <= 0)
-    {
-        return;
-    }
-
-    // 점수 추가
-    StealGameMode->AddTeamScore(DepositTeam, ItemValue);
-
-    StealGameMode->PublishScores();
-
-    UE_LOG(
-        LogTemp,
-        Warning,
-        TEXT("[Deposit] Score Added! Team: %d / Value: %d"),
-        DepositTeamID,
-        ItemValue
-    );
-
-    // 점수 반영 목록에 등록
-    ScoredItems.Add(Item);
-
-    UE_LOG(
-        LogTemp,
-        Log,
-        TEXT("Item Entered DepositBox: %s / Score: +%d"),
-        *Item->GetName(),
-        ItemValue
-    );*/
 }
 
 void AYKStealDepositPoint::OnItemEndOverlap(
@@ -379,7 +343,51 @@ void AYKStealDepositPoint::OnItemEndOverlap(
     int32 OtherBodyIndex
 )
 {
-    if (!HasAuthority() || !IsValid(OtherActor))
+    if (!IsValid(OtherActor))
+    {
+        return;
+    }
+
+    // =====================================
+    // 플레이어 이탈 처리
+    // =====================================
+
+    if (AYKPlayerCharacter* Character = Cast<AYKPlayerCharacter>(OtherActor))
+    {
+        if (!Character->IsLocallyControlled())
+        {
+            return;
+        }
+
+        const AYKPlayerState* PlayerState =
+            Character->GetPlayerState<AYKPlayerState>();
+
+        if (!PlayerState || PlayerState->GetTeamId() == EYKTeam::None)
+        {
+            return;
+        }
+
+        // 아군 DepositPoint에서 나간 경우에만 숨김
+        if (static_cast<int32>(PlayerState->GetTeamId()) != DepositTeamID)
+        {
+            return;
+        }
+
+        if (AYKPlayerController* PC =
+            Cast<AYKPlayerController>(Character->GetController()))
+        {
+            PC->SetGeneratePromptVisible(false);
+        }
+
+        return;
+    }
+
+    // =====================================
+    // 기존 아이템 점수 처리
+    // 서버에서만 실행
+    // =====================================
+
+    if (!HasAuthority())
     {
         return;
     }
@@ -391,8 +399,9 @@ void AYKStealDepositPoint::OnItemEndOverlap(
         return;
     }
 
-    //메시만 나간 경우에는 실제 줍기 구체가 박스 안에 있는지 확인함
-    if (!IsValid(DepositCollision.Get()) || !IsValid(Item->InteractionCollision.Get()) ||
+    // 메시만 나간 경우에는 실제 줍기 구체가 박스 안에 있는지 확인함
+    if (!IsValid(DepositCollision.Get()) ||
+        !IsValid(Item->InteractionCollision.Get()) ||
         DepositCollision->IsOverlappingComponent(Item->InteractionCollision.Get()))
     {
         return;
@@ -407,8 +416,8 @@ void AYKStealDepositPoint::OnItemEndOverlap(
     }
 
     // 점수에 반영되지 않은 아이템이면 무시
-    //출금 이력을 먼저 지워 같은 물건의 다른 EndOverlap이 중복 차감하지 않게 함
     int32 ItemValue = 0;
+
     if (!ScoredItems.RemoveAndCopyValue(Item, ItemValue))
     {
         return;

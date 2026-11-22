@@ -139,6 +139,9 @@ void UYKMainMenuWidget::OnSettingsClicked()
     SettingsWidgetInstance->SetVisibility(
         ESlateVisibility::Visible
     );
+
+    //포커스를 설정창으로 넘겨야 설정창에서 ESC를 받음
+    SettingsWidgetInstance->SetFocus();
 }
 
 
