@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -72,4 +72,14 @@ public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 
+protected:
+
+    // 아이템 하나 생성
+    AYKBaseItem* SpawnSingleItem(
+        TSubclassOf<AYKBaseItem> ItemClass,
+        bool bIgnoreSpawnLimit = false
+    );
+
+    // 아이템 생성 성공 시 호출되는 가상 함수
+    virtual void OnItemSpawned(AYKBaseItem* SpawnedItem);
 };
