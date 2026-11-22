@@ -1135,6 +1135,12 @@ void AYKPlayerController::OpenPauseMenu()
 			&AYKPlayerController::HandlePauseMenuLeave
 		);
 
+	}
+
+	//누리 서버: 맵 이동(로비 → 경기)하면 엔진이 화면 위젯을 다 내리지만 컨트롤러는 남아서 위젯 포인터가 살아 있음
+	//→ 만들어 둔 위젯이 화면에 없으면 다시 올림 (안 하면 안 보이는 메뉴가 입력만 막아 조작이 멈춤)
+	if (!PauseMenuWidget->IsInViewport())
+	{
 		PauseMenuWidget->AddToViewport(150);
 	}
 
@@ -1355,6 +1361,12 @@ void AYKPlayerController::BindStealGameState()
 //이벤트수신함수
 void AYKPlayerController::HandleGameplayInputLockChanged()
 {
+	//누리 서버: ESC 메뉴가 열린 동안 낮/밤이 바뀌면 메뉴 입력 상태(UI 전용, 커서)를 유지함
+	//메뉴를 닫을 때 ClosePauseMenu가 그 시점의 잠금 상태로 맞춰 줌
+	if (bPauseMenuOpen)
+	{
+		return;
+	}
 	ApplyGameplayInputLock(IsGameplayInputLocked());
 }
 
@@ -1513,6 +1525,16 @@ void AYKPlayerController::HandleStealPhaseChanged()
 	if (StealGameState->GetCurrentPhase() != EYKPhase::Finished)
 	{
 		return;
+	}
+
+	//누리 서버: ESC 메뉴를 연 채로 경기가 끝나면 메뉴를 숨기고 결과 화면을 띄움 (입력은 결과 화면이 정함)
+	if (bPauseMenuOpen)
+	{
+		bPauseMenuOpen = false;
+		if (IsValid(PauseMenuWidget))
+		{
+			PauseMenuWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
 	}
 
 	CreateResultWidget();
