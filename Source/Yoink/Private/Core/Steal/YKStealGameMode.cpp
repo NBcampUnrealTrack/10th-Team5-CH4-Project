@@ -197,10 +197,6 @@ void AYKStealGameMode::ResetPlayersToTeamSpawnPoints()
         {
             UE_LOG(LogTemp, Warning, TEXT("[Spawn] %s 주변에 빈 자리가 없어 원래 위치로 이동"), *TargetSpawnPoint->GetName());
         }
-        else if (!SpawnLocation.Equals(TargetSpawnPoint->GetActorLocation(), 1.0f))
-        {
-            UE_LOG(LogTemp, Log, TEXT("[Spawn] %s 자리가 막혀 %.0fcm 옆 빈 자리로 보정"), *TargetSpawnPoint->GetName(), FVector::Dist(SpawnLocation, TargetSpawnPoint->GetActorLocation()));
-        }
 
         // 캐릭터 위치 및 방향 변경
         PlayerPawn->SetActorLocationAndRotation(

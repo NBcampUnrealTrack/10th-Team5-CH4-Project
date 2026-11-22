@@ -804,12 +804,10 @@ void UYKLobbyWidget::TryBindChat()
 
     LobbyGameState->OnChatMessageReceived.AddUniqueDynamic(this, &UYKLobbyWidget::OnChatMessageReceived);
     bChatBound = true;
-    UE_LOG(LogTemp, Log, TEXT("[LobbyChat] 채팅 받기 연결됨"));
 }
 
 void UYKLobbyWidget::FocusChatInput()
 {
-    UE_LOG(LogTemp, Log, TEXT("[LobbyChat] Enter: 입력칸 %s, 화면에 있음 %d"), IsValid(ChatInput) ? TEXT("있음") : TEXT("없음"), IsInViewport());
     if (!IsValid(ChatInput) || !IsInViewport() || !GetWorld())
     {
         return;
@@ -823,14 +821,12 @@ void UYKLobbyWidget::FocusChatInput()
         if (WeakChatInput.IsValid())
         {
             WeakChatInput->SetKeyboardFocus();
-            UE_LOG(LogTemp, Log, TEXT("[LobbyChat] 입력칸 포커스: %d"), WeakChatInput->HasKeyboardFocus());
         }
     });
 }
 
 void UYKLobbyWidget::OnChatTextCommitted(const FText& Text, ETextCommit::Type CommitMethod)
 {
-    UE_LOG(LogTemp, Log, TEXT("[LobbyChat] 입력 확정: %s (방법 %d)"), *Text.ToString(), static_cast<int32>(CommitMethod));
     if (CommitMethod == ETextCommit::OnEnter)
     {
         const FString Message = Text.ToString().TrimStartAndEnd();
@@ -872,7 +868,6 @@ void UYKLobbyWidget::OnChatMessageReceived(const FString& SenderName, const FStr
     ChatLine->SetAutoWrapText(true);
     ChatHistoryPanel->AddChild(ChatLine);
     ChatLines.Add(ChatLine);
-    UE_LOG(LogTemp, Log, TEXT("[LobbyChat] 받음 %s: %s"), *SenderName, *Message);
 
     //내가 넣은 줄만 지움 (디자인에 있던 입력칸/안내 글자는 건드리지 않음)
     while (ChatLines.Num() > MaxChatLines)
