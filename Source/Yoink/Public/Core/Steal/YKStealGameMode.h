@@ -62,6 +62,16 @@ protected:
     // 다음 단계로 전환
     void AdvancePhase();
 
+    //누리 서버: 인트로가 끝나면 첫 페이즈를 시작하고 경찰 스폰을 켬
+    void StartFirstPhase();
+
+    //누리 서버: 경기 맵에 들어온 뒤 인트로 영상(19초)을 보여 줄 시간(초). 이 동안 NotStarted로 둬서 클라가 영상을 띄움. 0이면 바로 시작
+    //맵 이동이 늦게 끝난 사람도 영상을 거의 다 보게 2초 여유를 둠
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Match")
+    float MatchIntroSeconds = 21.0f;
+
+    FTimerHandle MatchIntroTimerHandle;
+
     // 단계 데이터 검증
     bool ValidatePhaseData() const;
 

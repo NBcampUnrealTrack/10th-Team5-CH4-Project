@@ -59,6 +59,25 @@ void AYKStealGameMode::StartPlay()
         return;
     }
 
+    //누리 서버: 인트로 영상 동안 NotStarted로 유지 (클라 YKPlayerController::TryShowMatchIntro가 NotStarted일 때만 영상을 띄우고, 페이즈가 바뀌면 내림)
+    //PhaseData 첫 칸이 이미 NotStarted면 그 시간을 그대로 씀
+    if (MatchIntroSeconds > 0.0f && PhaseData->PhaseList[0].Phase != EYKPhase::NotStarted)
+    {
+        if (AYKStealGameState* StealGameState = GetGameState<AYKStealGameState>())
+        {
+            StealGameState->SetGameplayInputLocked(true);
+            StealGameState->SetPhaseState(EYKPhase::NotStarted,
+                StealGameState->GetServerWorldTimeSeconds() + MatchIntroSeconds, MatchIntroSeconds);
+        }
+        GetWorldTimerManager().SetTimer(MatchIntroTimerHandle, this, &AYKStealGameMode::StartFirstPhase, MatchIntroSeconds, false);
+        return;
+    }
+
+    StartFirstPhase();
+}
+
+void AYKStealGameMode::StartFirstPhase()
+{
     StartPhase(0);
 
     //첫 페이즈 아이템을 뿌린 뒤에 켜야 경찰이 아이템과 겹치지 않는 빈자리에 생김. 이미 켜져 있으면 스포너가 무시함
