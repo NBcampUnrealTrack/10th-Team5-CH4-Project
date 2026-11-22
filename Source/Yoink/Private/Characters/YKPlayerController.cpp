@@ -17,6 +17,8 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/YKPlayerCharacter.h"
 #include "Engine/LocalPlayer.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/SViewport.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/Pawn.h"
@@ -185,6 +187,7 @@ void AYKPlayerController::BeginPlay()
 		InputMode.SetHideCursorDuringCapture(false);
 
 		SetInputMode(InputMode);
+		FocusOwnGameViewport();
 
 		// 로비에서는 캐릭터 가능
 		SetIgnoreMoveInput(false);
@@ -1191,6 +1194,18 @@ void AYKPlayerController::OpenPauseMenu()
 }
 
 //메뉴닫기
+void AYKPlayerController::FocusOwnGameViewport()
+{
+	//FInputModeGameAndUI는 포커스할 위젯을 안 주면 포커스를 그대로 둠 (엔진 PlayerController.cpp SetFocusAndLocking)
+	//→ 타이틀 메뉴에 있던 포커스가 남아 키보드가 캐릭터로 안 감. 이 플레이어의 뷰포트로 직접 보냄 (PIE 창 여러 개 대비, 로비 채팅과 같은 방식)
+	const ULocalPlayer* OwnLocalPlayer = GetLocalPlayer();
+	const TSharedPtr<SViewport> OwnViewport = (OwnLocalPlayer && OwnLocalPlayer->ViewportClient) ? OwnLocalPlayer->ViewportClient->GetGameViewportWidget() : nullptr;
+	if (OwnViewport.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(OwnViewport);
+	}
+}
+
 void AYKPlayerController::ClosePauseMenu()
 {
 	if (!bPauseMenuOpen)
@@ -1217,6 +1232,7 @@ void AYKPlayerController::ClosePauseMenu()
 		FInputModeGameAndUI LobbyInputMode;
 		LobbyInputMode.SetHideCursorDuringCapture(false);
 		SetInputMode(LobbyInputMode);
+		FocusOwnGameViewport();
 		return;
 	}
 
@@ -1986,11 +2002,8 @@ void AYKPlayerController::ClientEnableNetworkVoice_Implementation(bool bEnable)
 
 	//서버는 접속(PostLogin)과 맵 이동(Seamless Travel) 때마다 누르고 말하기라 "꺼"를 보냄 (GameModeBase.cpp 992, 626, 1011)
 	//설정 화면은 타이틀에 있어서 여기서 저장된 값을 읽어 다시 켬. 그래야 맵을 옮겨도 항상 켜기가 유지됨
-	const UYKGameUserSettings* GameUserSettings = UYKGameUserSettings::GetYKGameUserSettings();
-	if (GameUserSettings != nullptr && GameUserSettings->IsAlwaysOnVoice())
-	{
-		ChangeVoiceMode(true, AlwaysOnVoiceChannel);
-	}
+	//누리 서버: 설정에서 말하기 방식 선택을 없애서 항상 누르고 말하기(V 전체 / B 팀)로 고정함
+	//예전에 "항상 켜기"를 저장해 둔 사람도 마이크가 계속 켜져 있지 않게 저장값을 더 이상 읽지 않음
 }
 
 void AYKPlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)

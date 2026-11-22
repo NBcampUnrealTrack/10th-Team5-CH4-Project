@@ -54,14 +54,13 @@ void UYKSettingsWidget::NativeOnInitialized()
             this, &UYKSettingsWidget::OnEpicQualityClicked);
 
 
-    // 보이스 버튼
+    //누리 서버: 말하기 방식 버튼은 이제 키 안내(전체 보이스 V / 팀 보이스 B)만 보여 줌. 클릭과 선택 표시를 끄고 항상 누르고 말하기로 고정
+    //HitTestInvisible = 보이기만 하고 마우스에 반응 안 함 (눌림/호버 모양도 안 바뀜)
     if (PushToTalkButton)
-        PushToTalkButton->OnClicked.AddDynamic(
-            this, &UYKSettingsWidget::OnPushToTalkClicked);
+        PushToTalkButton->SetVisibility(ESlateVisibility::HitTestInvisible);
 
     if (AlwaysOnButton)
-        AlwaysOnButton->OnClicked.AddDynamic(
-            this, &UYKSettingsWidget::OnAlwaysOnClicked);
+        AlwaysOnButton->SetVisibility(ESlateVisibility::HitTestInvisible);
 
 
     // 하단 버튼
@@ -190,13 +189,12 @@ void UYKSettingsWidget::RefreshSelectedOptions()
         CustomQualityLabel->SetVisibility(Quality >= 0 && Quality < 4
             ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     }
-    const UYKGameUserSettings* YKSettings = Cast<UYKGameUserSettings>(Settings);
-    const int32 SelectedVoice = YKSettings ? (YKSettings->IsAlwaysOnVoice() ? 5 : 4) : INDEX_NONE;
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Buttons); ++Index)
     {
         if (!Buttons[Index]) { continue; }
         FButtonStyle Style = OriginalOptionStyles[Index];
-        const bool bSelected = Index < 4 ? Index == Quality : Index == SelectedVoice;
+        //누리 서버: 보이스 두 버튼(4, 5)은 안내판이라 선택 표시 안 함
+        const bool bSelected = Index < 4 && Index == Quality;
         if (bSelected)
         {
             // 디자이너에서 지정한 Pressed 이미지를 선택된 동안 유지한다.

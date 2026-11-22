@@ -15,9 +15,10 @@ void UYKStealItemHUDWidget::NativeConstruct()
 
 void UYKStealItemHUDWidget::SetPickupPromptVisible(bool bVisible)
 {
-    if (PickupPromptText)
+    UWidget* Target = PickupPromptPanel ? PickupPromptPanel.Get() : PickupPromptText.Get();
+    if (Target)
     {
-        PickupPromptText->SetVisibility(
+        Target->SetVisibility(
             bVisible
             ? ESlateVisibility::Visible
             : ESlateVisibility::Collapsed
@@ -27,9 +28,10 @@ void UYKStealItemHUDWidget::SetPickupPromptVisible(bool bVisible)
 
 void UYKStealItemHUDWidget::SetGeneratePromptVisible(bool bVisible)
 {
-    if (GeneratePromptText)
+    UWidget* Target = GeneratePromptPanel ? GeneratePromptPanel.Get() : GeneratePromptText.Get();
+    if (Target)
     {
-        GeneratePromptText->SetVisibility(
+        Target->SetVisibility(
             bVisible
             ? ESlateVisibility::Visible
             : ESlateVisibility::Collapsed
