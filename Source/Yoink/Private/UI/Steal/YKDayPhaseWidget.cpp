@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+ï»¿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "UI/Steal/YKDayPhaseWidget.h"
@@ -21,10 +21,10 @@ void UYKDayPhaseWidget::NativeConstruct()
 {
     Super::NativeConstruct();
 
-    // GameState ¿¬°á
+    // GameState ì—°ê²°
     BindGameState();
 
-    // 0.1ÃÊ¸¶´Ù UI °»½Å
+    // 0.1ì´ˆë§ˆë‹¤ UI ê°±ì‹ 
     GetWorld()->GetTimerManager().SetTimer(
         UIUpdateTimer,
         this,
@@ -63,7 +63,7 @@ void UYKDayPhaseWidget::NativeDestruct()
 }
 
 
-// GameState ¿¬°á
+// GameState ì—°ê²°
 void UYKDayPhaseWidget::BindGameState()
 {
     if (!GetWorld())
@@ -86,13 +86,13 @@ void UYKDayPhaseWidget::BindGameState()
 
     BoundGameState = GameState;
 
-    // Á¡¼ö º¯°æ ÀÌº¥Æ® ¿¬°á
+    // ì ìˆ˜ ë³€ê²½ ì´ë²¤íŠ¸ ì—°ê²°
     GameState->OnPublicScoresChanged.AddUniqueDynamic(
         this,
         &UYKDayPhaseWidget::HandlePublicScoresChanged
     );
 
-    // ÆäÀÌÁî º¯°æ ÀÌº¥Æ® ¿¬°á
+    // í˜ì´ì¦ˆ ë³€ê²½ ì´ë²¤íŠ¸ ì—°ê²°
     GameState->OnPhaseChanged.AddUniqueDynamic(
         this,
         &UYKDayPhaseWidget::HandlePhaseChanged
@@ -100,21 +100,21 @@ void UYKDayPhaseWidget::BindGameState()
 }
 
 
-// Á¡¼ö º¯°æ ½Ã
+// ì ìˆ˜ ë³€ê²½ ì‹œ
 void UYKDayPhaseWidget::HandlePublicScoresChanged()
 {
     UpdateDayPhaseUI();
 }
 
 
-// ÆäÀÌÁî º¯°æ ½Ã
+// í˜ì´ì¦ˆ ë³€ê²½ ì‹œ
 void UYKDayPhaseWidget::HandlePhaseChanged()
 {
     UpdateDayPhaseUI();
 }
 
 
-// ÀüÃ¼ UI °»½Å
+// ì „ì²´ UI ê°±ì‹ 
 void UYKDayPhaseWidget::UpdateDayPhaseUI()
 {
     if (!GetWorld())
@@ -122,7 +122,7 @@ void UYKDayPhaseWidget::UpdateDayPhaseUI()
         return;
     }
 
-    // GameState ¿¬°á Àç½Ãµµ
+    // GameState ì—°ê²° ì¬ì‹œë„
     if (!BoundGameState.IsValid())
     {
         BindGameState();
@@ -135,7 +135,7 @@ void UYKDayPhaseWidget::UpdateDayPhaseUI()
         return;
     }
 
-    // ÆÀ Á¡¼ö °»½Å
+    // íŒ€ ì ìˆ˜ ê°±ì‹ 
     const TArray<int32>& Scores = GameState->GetPublicScores();
 
     if (Team0ScoreText && Scores.IsValidIndex(0))
@@ -152,15 +152,15 @@ void UYKDayPhaseWidget::UpdateDayPhaseUI()
         );
     }
 
-    // ³²Àº ½Ã°£ °»½Å
+    // ë‚¨ì€ ì‹œê°„ ê°±ì‹ 
     UpdateRemainingTime();
 
-    // ÇÃ·¹ÀÌ¾î ¸ñ·Ï °»½Å
+    // í”Œë ˆì´ì–´ ëª©ë¡ ê°±ì‹ 
     UpdatePlayerList();
 }
 
 
-// ³²Àº ½Ã°£ ¹× Progress Bar °»½Å
+// ë‚¨ì€ ì‹œê°„ ë° Progress Bar ê°±ì‹ 
 void UYKDayPhaseWidget::UpdateRemainingTime()
 {
     AYKStealGameState* GameState = BoundGameState.Get();
@@ -170,18 +170,18 @@ void UYKDayPhaseWidget::UpdateRemainingTime()
         return;
     }
 
-    // ³²Àº ½Ã°£
+    // ë‚¨ì€ ì‹œê°„
     const float RemainingSeconds =
         GameState->GetRemainingPhaseTime();
 
-    // ¿Ã¸² Ã³¸®
+    // ì˜¬ë¦¼ ì²˜ë¦¬
     const int32 TotalSeconds =
         FMath::Max(0, FMath::CeilToInt(RemainingSeconds));
 
     const int32 Minutes = TotalSeconds / 60;
     const int32 Seconds = TotalSeconds % 60;
 
-    // MM:SS º¯È¯
+    // MM:SS ë³€í™˜
     const FString TimeString = FString::Printf(
         TEXT("%02d:%02d"),
         Minutes,
@@ -195,7 +195,7 @@ void UYKDayPhaseWidget::UpdateRemainingTime()
         );
     }
 
-    // Progress Bar °»½Å
+    // Progress Bar ê°±ì‹ 
     if (PhaseProgressBar)
     {
         const float TotalDuration =
@@ -227,7 +227,7 @@ void UYKDayPhaseWidget::UpdatePlayerList()
         return;
     }
 
-    // ³» PlayerState °¡Á®¿À±â
+    // ë‚´ PlayerState ê°€ì ¸ì˜¤ê¸°
     AYKPlayerState* MyPlayerState =
         GetOwningPlayer()->GetPlayerState<AYKPlayerState>();
 
@@ -236,10 +236,10 @@ void UYKDayPhaseWidget::UpdatePlayerList()
         return;
     }
 
-    // ³» ÆÀ ID
+    // ë‚´ íŒ€ ID
     const EYKTeam MyTeamId = MyPlayerState->GetTeamId();
 
-    // ³» ÆÀ ÇÃ·¹ÀÌ¾î¸¸ ¼öÁı
+    // ë‚´ íŒ€ í”Œë ˆì´ì–´ë§Œ ìˆ˜ì§‘
     TArray<AYKPlayerState*> Teammates;
 
     for (APlayerState* PlayerState : GameState->PlayerArray)
@@ -260,7 +260,7 @@ void UYKDayPhaseWidget::UpdatePlayerList()
         Teammates.Add(OtherPlayerState);
     }
 
-    // ÇöÀç Ç¥½Ã ¸ñ·Ï°ú ºñ±³
+    // í˜„ì¬ í‘œì‹œ ëª©ë¡ê³¼ ë¹„êµ
     bool bPlayerListChanged =
         DisplayedPlayerStates.Num() != Teammates.Num();
 
@@ -276,7 +276,7 @@ void UYKDayPhaseWidget::UpdatePlayerList()
         }
     }
 
-    // ÆÀ¿ø ¸ñ·ÏÀÌ º¯°æµÈ °æ¿ì Entry Àç»ı¼º
+    // íŒ€ì› ëª©ë¡ì´ ë³€ê²½ëœ ê²½ìš° Entry ì¬ìƒì„±
     if (bPlayerListChanged)
     {
         PlayerStrategyList->ClearChildren();
@@ -302,7 +302,7 @@ void UYKDayPhaseWidget::UpdatePlayerList()
         }
     }
 
-    // ÆÀ¿øµéÀÇ ÀÛÀü ¼±ÅÃ Ç¥½Ã °»½Å
+    // íŒ€ì›ë“¤ì˜ ì‘ì „ ì„ íƒ í‘œì‹œ ê°±ì‹ 
     for (int32 i = 0; i < Teammates.Num(); ++i)
     {
         AYKPlayerState* Teammate = Teammates[i];
@@ -322,19 +322,19 @@ void UYKDayPhaseWidget::UpdatePlayerList()
         switch (Teammate->GetStrategy())
         {
         case EYKStrategy::Defense:
-            StrategyText = FText::FromString(TEXT("Defense"));
+            StrategyText = FText::FromString(TEXT("ìˆ˜ë¹„"));
             break;
 
         case EYKStrategy::Attack:
-            StrategyText = FText::FromString(TEXT("Attack"));
+            StrategyText = FText::FromString(TEXT("ê³µê²©"));
             break;
 
         case EYKStrategy::Farming:
-            StrategyText = FText::FromString(TEXT("Farming"));
+            StrategyText = FText::FromString(TEXT("íŒŒë°"));
             break;
 
         default:
-            StrategyText = FText::FromString(TEXT("None"));
+            StrategyText = FText::FromString(TEXT("ì„ íƒ ëŒ€ê¸°"));
             break;
         }
 
