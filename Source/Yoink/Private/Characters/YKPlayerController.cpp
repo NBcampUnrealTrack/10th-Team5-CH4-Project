@@ -33,6 +33,8 @@
 #include "Sound/SoundBase.h"
 #include "OnlineSubsystem.h"
 #include "Interfaces/VoiceInterface.h"
+#include "UI/YKVoiceIndicatorWidget.h"
+#include "Engine/Texture2D.h"
 #include "UI/Steal/YKStealHUDWidget.h"
 #include "UI/Steal/YKDayPhaseWidget.h"
 #include "UI/YKLobbyWidget.h"
@@ -129,6 +131,15 @@ void AYKPlayerController::BeginPlay()
 
 	//누리 서버: 경기 음악. 0.2초마다 페이즈와 남은 시간을 보고 곡을 고름 (로비에는 경기 GameState가 없어 아무것도 안 함)
 	GetWorldTimerManager().SetTimer(MatchMusicTimer, this, &AYKPlayerController::UpdateMatchMusic, 0.2f, true);
+
+	//누리 서버: 보이스 표시. 엔진이 실제 음성이 오가기 시작/끝날 때 알려 줌 (내 것은 Trigger Local, 남은 Trigger Remote)
+	IOnlineSubsystem* VoiceOnlineSubsystem = IOnlineSubsystem::Get();
+	IOnlineVoicePtr TalkingVoiceInterface = VoiceOnlineSubsystem ? VoiceOnlineSubsystem->GetVoiceInterface() : nullptr;
+	if (TalkingVoiceInterface.IsValid())
+	{
+		TalkingStateChangedHandle = TalkingVoiceInterface->AddOnPlayerTalkingStateChangedDelegate_Handle(
+			FOnPlayerTalkingStateChangedDelegate::CreateUObject(this, &AYKPlayerController::OnPlayerTalkingStateChanged));
+	}
 
 	//엔진의 시점 갱신 과정에서 Pitch를 지정 범위로 제한함
 	if (PlayerCameraManager)
@@ -265,6 +276,16 @@ void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 				this,
 				&AYKPlayerController::HandleConnectionFailure
 			);
+		}
+	}
+
+	//누리 서버: 엔진 보이스 신호 등록 해제 (컨트롤러가 사라진 뒤 불리지 않게)
+	if (TalkingStateChangedHandle.IsValid())
+	{
+		IOnlineSubsystem* VoiceOnlineSubsystem = IOnlineSubsystem::Get();
+		if (IOnlineVoicePtr TalkingVoiceInterface = VoiceOnlineSubsystem ? VoiceOnlineSubsystem->GetVoiceInterface() : nullptr)
+		{
+			TalkingVoiceInterface->ClearOnPlayerTalkingStateChangedDelegate_Handle(TalkingStateChangedHandle);
 		}
 	}
 
@@ -1717,6 +1738,71 @@ void AYKPlayerController::UpdateMatchMusic()
 	}
 }
 
+void AYKPlayerController::ShowVoiceIndicator()
+{
+	if (IsValid(VoiceIndicatorWidget) && VoiceIndicatorWidget->IsInViewport())
+	{
+		return;
+	}
+
+	VoiceIndicatorWidget = CreateWidget<UYKVoiceIndicatorWidget>(this, UYKVoiceIndicatorWidget::StaticClass());
+	if (!VoiceIndicatorWidget)
+	{
+		return;
+	}
+	VoiceIndicatorWidget->SetMicTexture(VoiceMicOnTexture);
+	VoiceIndicatorWidget->AddToViewport(40);
+	//화면 아래 가운데, 바닥에서 24px 위
+	VoiceIndicatorWidget->SetAnchorsInViewport(FAnchors(0.5f, 1.0f));
+	VoiceIndicatorWidget->SetAlignmentInViewport(FVector2D(0.5f, 1.0f));
+	VoiceIndicatorWidget->SetPositionInViewport(FVector2D(0.0f, -24.0f), false);
+	VoiceIndicatorWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void AYKPlayerController::OnPlayerTalkingStateChanged(TSharedRef<const FUniqueNetId> TalkerId, bool bIsTalking)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	const FUniqueNetIdRepl TalkerIdRepl(TalkerId);
+	if (PlayerState && PlayerState->GetUniqueId() == TalkerIdRepl)
+	{
+		bLocalVoiceTalking = bIsTalking;
+	}
+	else if (bIsTalking)
+	{
+		//각 사람 자기 PlayerState에서 이름을 찾음. 못 찾으면 ID 문자열
+		FString TalkerName = TalkerId->ToString();
+		if (const AGameStateBase* CurrentGameState = GetWorld()->GetGameState())
+		{
+			for (const APlayerState* OtherPlayerState : CurrentGameState->PlayerArray)
+			{
+				if (OtherPlayerState && OtherPlayerState->GetUniqueId() == TalkerIdRepl)
+				{
+					TalkerName = OtherPlayerState->GetPlayerName();
+					break;
+				}
+			}
+		}
+		RemoteTalkerNames.Add(TalkerId->ToString(), TalkerName);
+	}
+	else
+	{
+		RemoteTalkerNames.Remove(TalkerId->ToString());
+	}
+
+	ShowVoiceIndicator();
+	if (VoiceIndicatorWidget)
+	{
+		TArray<FString> Names;
+		RemoteTalkerNames.GenerateValueArray(Names);
+		VoiceIndicatorWidget->SetRemoteTalkerNames(Names);
+		VoiceIndicatorWidget->SetLocalTalking(bLocalVoiceTalking);
+	}
+}
+
 void AYKPlayerController::FocusLobbyChat()
 {
 	if (IsValid(LobbyWidget))
@@ -1794,6 +1880,10 @@ void AYKPlayerController::PreClientTravel(const FString& PendingURL, ETravelType
 	{
 		VoiceInterface->RemoveAllRemoteTalkers();
 	}
+
+	//누리 서버: 말하는 사람이 다 내려졌으니 표시도 비움 (끝 신호가 안 올 수 있음)
+	RemoteTalkerNames.Reset();
+	bLocalVoiceTalking = false;
 }
 
 void AYKPlayerController::ChangeVoiceMode(bool bNewAlwaysOn, EYKVoiceChannel NewAlwaysOnChannel)

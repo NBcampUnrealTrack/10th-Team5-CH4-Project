@@ -19,6 +19,8 @@ class UYKPauseMenuWidget;
 class UYKConnectionFailureWidget;
 class USoundBase;
 class UAudioComponent;
+class UTexture2D;
+class UYKVoiceIndicatorWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -346,6 +348,25 @@ private:
 		bool bWasNight = false;
 
 		FTimerHandle MatchMusicTimer;
+
+		//보이스 표시: 내 목소리가 실제로 나가면 이 아이콘, 다른 사람이 말하면 이름 (엔진 OnPlayerTalkingStateChanged 신호)
+		UPROPERTY(EditDefaultsOnly, Category = "Voice UI")
+		TObjectPtr<UTexture2D> VoiceMicOnTexture;
+
+		UPROPERTY()
+		TObjectPtr<UYKVoiceIndicatorWidget> VoiceIndicatorWidget;
+
+		void OnPlayerTalkingStateChanged(TSharedRef<const FUniqueNetId> TalkerId, bool bIsTalking);
+
+		//맵이 바뀌면 화면 위젯이 지워져서, 신호가 올 때 없으면 다시 띄움
+		void ShowVoiceIndicator();
+
+		FDelegateHandle TalkingStateChangedHandle;
+
+		bool bLocalVoiceTalking = false;
+
+		//말하는 사람: 네트워크 ID 문자열 → 이름
+		TMap<FString, FString> RemoteTalkerNames;
 
 		//V를 누르는 동안 전체, B를 누르는 동안 팀 대화
 		void StartAllVoice();
