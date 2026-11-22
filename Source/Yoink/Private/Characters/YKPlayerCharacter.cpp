@@ -513,14 +513,23 @@ void AYKPlayerCharacter::TryInteract(float HeldSeconds, bool bAllowUse)
 		return;
 	}
 
-	//주울 물건이 근처에 있는데 개수·무기 제한 때문에 못 든 경우 화면에 이유를 알려 줌. 먹기는 아래에서 그대로 진행함
+	//줍기가 막힌 이유를 CanCarry의 검사 순서에 맞춰 안내함.
 	if (const AYKBaseItem* Blocked = CarryComponent->FindPickupCandidate(true))
 	{
 		const AYKBaseItem* Held = CarryComponent->GetCarriedItem();
-		const bool bWeaponRule = Blocked->IsA<AYKBaseWeapon>() || (Held && Held->IsA<AYKBaseWeapon>());
-		ClientShowNotice(bWeaponRule
-			? NSLOCTEXT("Interact", "WeaponCarryOnly", "무기는 다른 물건과 같이 들 수 없습니다")
-			: FText::Format(NSLOCTEXT("Interact", "CarryFull", "더 이상 들 수 없습니다 (최대 {0}개)"), FText::AsNumber(CarryComponent->GetMaxCarryCount())));
+		if (CarryComponent->HasPendingDrops())
+		{
+			ClientShowNotice(NSLOCTEXT("Interact", "CarryDropPending", "놓을 자리가 없어요. 조금 이동해 주세요."));
+		}
+		else if (Blocked->IsA<AYKBaseWeapon>() || (Held && Held->IsA<AYKBaseWeapon>()))
+		{
+			ClientShowNotice(NSLOCTEXT("Interact", "WeaponCarryOnly", "무기는 다른 물건과 같이 들 수 없습니다"));
+		}
+		else if (CarryComponent->GetCarriedItems().Num() >= CarryComponent->GetMaxCarryCount())
+		{
+			ClientShowNotice(FText::Format(NSLOCTEXT("Interact", "CarryFull", "더 이상 들 수 없습니다 (최대 {0}개)"),
+				FText::AsNumber(CarryComponent->GetMaxCarryCount())));
+		}
 	}
 
 	//주울 게 없으면 들고 있는 먹을 수 있는 아이템 중 마지막에 든 것을 먹음
