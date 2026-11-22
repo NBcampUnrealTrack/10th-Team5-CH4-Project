@@ -28,6 +28,9 @@
 //HUD희중
 #include "Blueprint/UserWidget.h"
 #include "Core/Steal/YKStealGameState.h"
+#include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundBase.h"
 #include "OnlineSubsystem.h"
 #include "Interfaces/VoiceInterface.h"
 #include "UI/Steal/YKStealHUDWidget.h"
@@ -123,6 +126,9 @@ void AYKPlayerController::BeginPlay()
 	{
 		YKSettings->ApplyVolumes(this);
 	}
+
+	//누리 서버: 경기 음악. 0.2초마다 페이즈와 남은 시간을 보고 곡을 고름 (로비에는 경기 GameState가 없어 아무것도 안 함)
+	GetWorldTimerManager().SetTimer(MatchMusicTimer, this, &AYKPlayerController::UpdateMatchMusic, 0.2f, true);
 
 	//엔진의 시점 갱신 과정에서 Pitch를 지정 범위로 제한함
 	if (PlayerCameraManager)
@@ -1639,6 +1645,61 @@ void AYKPlayerController::ToggleReady()
 	if (YoinkPlayerState == nullptr) { return; }
 
 	CTS_ChangeReady(!YoinkPlayerState->IsReady());
+}
+
+void AYKPlayerController::UpdateMatchMusic()
+{
+	const AYKStealGameState* StealGameState = GetWorld()->GetGameState<AYKStealGameState>();
+	if (!StealGameState)
+	{
+		return;
+	}
+
+	const EYKPhase Phase = StealGameState->GetCurrentPhase();
+	const bool bMatchRunning = Phase != EYKPhase::NotStarted && Phase != EYKPhase::Finished;
+	//낮(작전)은 서버가 이동을 잠그는 시간. 페이즈 enum 이름 대신 잠금 여부로 낮/밤을 구분함
+	const bool bNight = bMatchRunning && !StealGameState->IsGameplayInputLocked();
+
+	//밤 → 낮 또는 밤 → 경기 끝: 종소리 한 번
+	if (bWasNight && !bNight && MatchEndBell)
+	{
+		UGameplayStatics::PlaySound2D(this, MatchEndBell);
+	}
+	bWasNight = bNight;
+
+	USoundBase* WantedMusic = nullptr;
+	if (Phase == EYKPhase::Finished)
+	{
+		WantedMusic = MatchResultBGM;
+	}
+	else if (bMatchRunning && !bNight)
+	{
+		WantedMusic = MatchStrategyBGM;
+	}
+	else if (bNight)
+	{
+		const float RemainingSeconds = StealGameState->GetPhaseEndServerTime() - StealGameState->GetServerWorldTimeSeconds();
+		//긴박 BGM을 아직 안 넣었으면 기본 BGM을 그대로 틂 (중간에 음악이 끊기지 않게)
+		WantedMusic = (RemainingSeconds <= MatchTenseSeconds && MatchTenseBGM) ? MatchTenseBGM.Get() : MatchNightBGM.Get();
+	}
+
+	if (WantedMusic == CurrentMatchMusic)
+	{
+		return;
+	}
+	CurrentMatchMusic = WantedMusic;
+
+	//곡 바꿀 때 0.5초 동안 서서히 넘어감
+	if (IsValid(MatchMusicComponent))
+	{
+		MatchMusicComponent->FadeOut(0.5f, 0.0f);
+	}
+	//CreateSound2D는 만들기만 하고 FadeIn이 재생을 시작함. 끝나면(FadeOut 후) 스스로 지워짐
+	MatchMusicComponent = WantedMusic ? UGameplayStatics::CreateSound2D(this, WantedMusic, 1.0f, 1.0f, 0.0f, nullptr, false, true) : nullptr;
+	if (MatchMusicComponent)
+	{
+		MatchMusicComponent->FadeIn(0.5f);
+	}
 }
 
 void AYKPlayerController::FocusLobbyChat()

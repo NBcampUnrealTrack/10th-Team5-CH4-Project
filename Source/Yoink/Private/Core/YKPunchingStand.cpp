@@ -4,6 +4,9 @@
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 #include "GameFramework/PlayerController.h"
 
 AYKPunchingStand::AYKPunchingStand()
@@ -11,6 +14,9 @@ AYKPunchingStand::AYKPunchingStand()
 	//흔들리는 동안만 Tick을 켬
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultHitSound(TEXT("/Game/AYoink/Audio/SC_PunchHit.SC_PunchHit"));
+	HitSound = DefaultHitSound.Object;
 	//흔들림 멀티캐스트를 보내려면 복제가 켜져 있어야 함
 	bReplicates = true;
 
@@ -84,6 +90,12 @@ void AYKPunchingStand::MC_PlayWobble_Implementation(FVector_NetQuantizeNormal Pu
 	WobbleAxis = Axis.IsNearlyZero() ? FVector::ForwardVector : Axis.GetSafeNormal();
 	WobbleElapsed = 0.0f;
 	SetActorTickEnabled(true);
+
+	//흔들림과 같은 멀티캐스트에서 재생 → 모두에게 같은 순간 들림. 크기/거리 감쇠는 사운드 에셋이 정함
+	if (HitSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, HitSound, PunchTarget->GetComponentLocation());
+	}
 }
 
 void AYKPunchingStand::Tick(float DeltaSeconds)
