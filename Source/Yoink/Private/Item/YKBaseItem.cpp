@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "Item/YKBaseItem.h"
@@ -12,6 +12,7 @@
 #include "Blueprint/UserWidget.h"
 #include "UObject/ConstructorHelpers.h"
 #include "GameFramework/PlayerState.h"
+#include "Characters/YKPlayerController.h"
 
 // Sets default values
 AYKBaseItem::AYKBaseItem()
@@ -286,7 +287,15 @@ void AYKBaseItem::OnInteractionBeginOverlap(
 	if (!CanBePickedUp())
 		return;
 
+	// 기존 외곽선 표시
 	SetOutlineEnabled(true);
+
+	// E 키 안내 표시
+	if (AYKPlayerController* PC =
+		Cast<AYKPlayerController>(OverlappingPawn->GetController()))
+	{
+		PC->SetPickupPromptVisible(true);
+	}
 }
 
 void AYKBaseItem::OnInteractionEndOverlap(
@@ -304,7 +313,15 @@ void AYKBaseItem::OnInteractionEndOverlap(
 	if (!OverlappingPawn->IsLocallyControlled())
 		return;
 
+	// 기존 외곽선 숨김
 	SetOutlineEnabled(false);
+
+	// E 키 안내 숨김
+	if (AYKPlayerController* PC =
+		Cast<AYKPlayerController>(OverlappingPawn->GetController()))
+	{
+		PC->SetPickupPromptVisible(false);
+	}
 }
 
 void AYKBaseItem::SetLastCarrierPlayerState(APlayerState* Player)
