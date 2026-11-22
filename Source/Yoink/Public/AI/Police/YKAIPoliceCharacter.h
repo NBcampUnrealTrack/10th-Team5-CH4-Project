@@ -14,10 +14,9 @@ class URotatingMovementComponent;
 class UStaticMeshComponent;
 class USoundAttenuation;
 class USoundBase;
-class UYKAIPatrolComponent;
 class UYKMeleeHitBoxComponent;
 
-//순찰 컴포넌트를 가진 경찰 캐릭터임
+//순찰·추격·공격을 하는 경찰 캐릭터임
 UCLASS()
 class YOINK_API AYKAIPoliceCharacter : public AYKAICharacter
 {
@@ -42,6 +41,9 @@ public:
 	//이동 경로를 막는 바닥 아이템을 빈 옆자리로 밀어냄
 	bool TryPushBlockingItem(const FVector& MoveDestination);
 	bool IsPushingItem() const { return ItemPushTimer.IsValid(); }
+
+	//이동 경로 바로 앞에 닫힌 문이 있으면 미리 엶
+	void TryOpenDoorOnPath();
 
 private:
 	void AdvanceItemPush();
@@ -187,10 +189,6 @@ private:
 	//감전 중 몸 위에 겹쳐 그리는 빛나는 머티리얼임. 플레이어 감전과 같은 것을 씀
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Status")
 	TObjectPtr<UMaterialInterface> StunOverlayMaterial;
-
-	//레벨에 놓은 경찰마다 순찰 지점을 넣을 수 있게 UPROPERTY로 노출함
-	UPROPERTY(VisibleAnywhere, Category = "Police|Patrol")
-	TObjectPtr<UYKAIPatrolComponent> PatrolComponent;
 
 	//공격 몽타주 칸임. AnimBP의 슬롯 위에서 틂. 비어 있으면 공격하지 않음
 	UPROPERTY(EditDefaultsOnly, Category = "Police|Attack")

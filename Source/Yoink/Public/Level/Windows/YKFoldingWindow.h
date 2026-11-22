@@ -7,6 +7,8 @@
 class UBoxComponent;
 class UMaterialInterface;
 class USceneComponent;
+class USoundAttenuation;
+class USoundBase;
 class UStaticMesh;
 class UStaticMeshComponent;
 
@@ -54,6 +56,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Window|Appearance") TObjectPtr<UMaterialInterface> FrameMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Window|Appearance") TObjectPtr<UMaterialInterface> GlassMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Window|Appearance") TObjectPtr<UMaterialInterface> HardwareMaterial;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Window|Audio") TObjectPtr<USoundBase> WindowMotionSound;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Window|Audio") TObjectPtr<USoundAttenuation> WindowSoundAttenuation;
 
 	UPROPERTY(ReplicatedUsing=OnRep_WindowState, BlueprintReadOnly, Category="Window|State") FYKFoldingWindowState WindowState;
 	UPROPERTY(BlueprintAssignable, Category="Window|Events") FYKWindowStateChanged OnOpenStateChanged;

@@ -4,10 +4,12 @@
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/Steal/YKStealGameState.h"
+#include "Core/YKDataTables.h"
+#include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundBase.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -39,10 +41,6 @@ AYKBankVaultDoor::AYKBankVaultDoor()
 		Audio->AttenuationOverrides.AttenuationShapeExtents = FVector(180.0f, 0.0f, 0.0f);
 		Audio->AttenuationOverrides.FalloffDistance = 1400.0f;
 	}
-	static ConstructorHelpers::FObjectFinder<USoundBase> WheelAsset(TEXT("/Game/AYoink/Maps/Sound/S_BankVaultWheel.S_BankVaultWheel"));
-	static ConstructorHelpers::FObjectFinder<USoundBase> DoorAsset(TEXT("/Game/AYoink/Maps/Sound/S_BankVaultDoor.S_BankVaultDoor"));
-	WheelTurnSound = WheelAsset.Object;
-	LeafOpenSound = DoorAsset.Object;
 
 	// The original plate, ring, bolts and handle use fewer than 24 components per door.
 	for (int32 Index = 0; Index < 24; ++Index)
@@ -55,6 +53,13 @@ AYKBankVaultDoor::AYKBankVaultDoor()
 		Part->SetCanEverAffectNavigation(false);
 		PieceComponents.Add(Part);
 	}
+}
+
+bool AYKBankVaultDoor::CanInteract(APawn* Interactor) const
+{
+	const AYKStealGameState* StealGameState = GetWorld() ? GetWorld()->GetGameState<AYKStealGameState>() : nullptr;
+	const EYKPhase Phase = StealGameState ? StealGameState->GetCurrentPhase() : EYKPhase::NotStarted;
+	return (Phase == EYKPhase::ThirdDay || Phase == EYKPhase::ThirdNight) && Super::CanInteract(Interactor);
 }
 
 void AYKBankVaultDoor::ConfigureGeometry()

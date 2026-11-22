@@ -183,10 +183,6 @@ public:
     //맞은 대상에게 거는 상태이상임. None이면 맞아도 아무 일이 없음
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     EYKStatusEffect HitStatusEffect = EYKStatusEffect::None;
-
-    //두 손으로 드는 무기인지임. 애니메이션이 두 손 모션이나 왼손 IK를 고를 때 씀
-    UPROPERTY(EditAnywhere, BlueprintReadWrite)
-    bool bTwoHanded = false;
 };
 
 // ---------------------------------------------------------------

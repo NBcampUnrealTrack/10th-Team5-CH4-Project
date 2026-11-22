@@ -37,11 +37,6 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Weapon|Ranged")
     virtual void Fire();
 
-    FORCEINLINE float GetAttackRange() const
-    {
-        return AttackRange;
-    }
-
     //쏘는 모션 중이면 발사 소켓을 줌. 아니면 HandSocketName을 줌
     virtual FName GetHandSocketName() const override
     {

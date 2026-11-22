@@ -6,6 +6,7 @@
 #include "Components/Button.h"
 #include "Components/Slider.h"
 #include "Components/ComboBoxString.h"
+#include "Components/TextBlock.h"
 #include "Core/YKGameUserSettings.h"
 
 //누리 서버: 창모드 콤보박스 글자. 다른 cpp와 이름이 겹치지 않게 YK 접두사 (Unity Build)
@@ -165,6 +166,45 @@ void UYKSettingsWidget::ShowSavedSettings()
         if (VoiceVolumeSlider) { VoiceVolumeSlider->SetValue(YKSettings->GetVoiceVolumeSlider()); }
         YKSettings->ApplyVolumes(this);
     }
+    RefreshSelectedOptions();
+}
+
+void UYKSettingsWidget::RefreshSelectedOptions()
+{
+    const UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
+    if (!Settings) { return; }
+
+    UButton* Buttons[] = {LowQualityButton, MediumQualityButton, HighQualityButton, EpicQualityButton,
+                         PushToTalkButton, AlwaysOnButton};
+    if (OriginalOptionStyles.IsEmpty())
+    {
+        for (const UButton* Button : Buttons)
+        {
+            OriginalOptionStyles.Add(Button ? Button->GetStyle() : FButtonStyle());
+        }
+    }
+
+    const int32 Quality = Settings->GetOverallScalabilityLevel();
+    if (CustomQualityLabel)
+    {
+        CustomQualityLabel->SetVisibility(Quality >= 0 && Quality < 4
+            ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    }
+    const UYKGameUserSettings* YKSettings = Cast<UYKGameUserSettings>(Settings);
+    const int32 SelectedVoice = YKSettings ? (YKSettings->IsAlwaysOnVoice() ? 5 : 4) : INDEX_NONE;
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Buttons); ++Index)
+    {
+        if (!Buttons[Index]) { continue; }
+        FButtonStyle Style = OriginalOptionStyles[Index];
+        const bool bSelected = Index < 4 ? Index == Quality : Index == SelectedVoice;
+        if (bSelected)
+        {
+            // 디자이너에서 지정한 Pressed 이미지를 선택된 동안 유지한다.
+            Style.Normal = Style.Pressed;
+            Style.Hovered = Style.Pressed;
+        }
+        Buttons[Index]->SetStyle(Style);
+    }
 }
 
 // 그래픽 품질
@@ -172,21 +212,25 @@ void UYKSettingsWidget::ShowSavedSettings()
 void UYKSettingsWidget::OnLowQualityClicked()
 {
     UGameUserSettings::GetGameUserSettings()->SetOverallScalabilityLevel(0);
+    RefreshSelectedOptions();
 }
 
 void UYKSettingsWidget::OnMediumQualityClicked()
 {
     UGameUserSettings::GetGameUserSettings()->SetOverallScalabilityLevel(1);
+    RefreshSelectedOptions();
 }
 
 void UYKSettingsWidget::OnHighQualityClicked()
 {
     UGameUserSettings::GetGameUserSettings()->SetOverallScalabilityLevel(2);
+    RefreshSelectedOptions();
 }
 
 void UYKSettingsWidget::OnEpicQualityClicked()
 {
     UGameUserSettings::GetGameUserSettings()->SetOverallScalabilityLevel(3);
+    RefreshSelectedOptions();
 }
 
 
@@ -197,6 +241,7 @@ void UYKSettingsWidget::OnPushToTalkClicked()
     if (UYKGameUserSettings* GameUserSettings = UYKGameUserSettings::GetYKGameUserSettings())
     {
         GameUserSettings->ChangeAlwaysOnVoice(false);
+        RefreshSelectedOptions();
     }
 }
 
@@ -205,6 +250,7 @@ void UYKSettingsWidget::OnAlwaysOnClicked()
     if (UYKGameUserSettings* GameUserSettings = UYKGameUserSettings::GetYKGameUserSettings())
     {
         GameUserSettings->ChangeAlwaysOnVoice(true);
+        RefreshSelectedOptions();
     }
 }
 
@@ -228,6 +274,7 @@ void UYKSettingsWidget::OnCancelClicked()
 void UYKSettingsWidget::OnApplyClicked()
 {
     UGameUserSettings::GetGameUserSettings()->ApplySettings(false);
+    RefreshSelectedOptions();
     UE_LOG(LogTemp, Log, TEXT("[Settings] 설정을 적용하고 저장했습니다."));
 }
 
