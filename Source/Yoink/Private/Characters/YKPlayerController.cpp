@@ -37,6 +37,7 @@
 #include "Engine/Texture2D.h"
 #include "UI/Steal/YKStealHUDWidget.h"
 #include "UI/Steal/YKDayPhaseWidget.h"
+#include "UI/Steal/YKMatchIntroWidget.h"
 #include "UI/YKLobbyWidget.h"
 #include "UI/Steal/YKResultWidget.h"
 #include "Core/Steal/YKStealGameMode.h"
@@ -236,6 +237,7 @@ void AYKPlayerController::UpdateRotation(float InDeltaTime)
 
 void AYKPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	RemoveMatchIntro();
 	StopSprint();
 	StopJump();
 	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
@@ -1063,7 +1065,7 @@ void AYKPlayerController::CreateStealHUD()
 
 void AYKPlayerController::HandleEscapePressed()
 {
-	if (!IsLocalController())
+	if (!IsLocalController() || IsValid(MatchIntroWidget))
 	{
 		return;
 	}
@@ -1207,10 +1209,10 @@ void AYKPlayerController::ClosePauseMenu()
 
 	//누리 서버: 로비는 마우스로 로비 UI(준비/시작/채팅)를 눌러야 해서 커서를 보이는 GameAndUI로 되돌림
 	//ApplyGameplayInputLock(false)는 경기용이라 커서를 숨기는 GameOnly로 바꿈
+	SetIgnoreMoveInput(false);
+	SetIgnoreLookInput(false);
 	if (IsValid(LobbyWidget) && LobbyWidget->IsInViewport())
 	{
-		SetIgnoreMoveInput(false);
-		SetIgnoreLookInput(false);
 		bShowMouseCursor = true;
 		FInputModeGameAndUI LobbyInputMode;
 		LobbyInputMode.SetHideCursorDuringCapture(false);
@@ -1350,9 +1352,8 @@ void AYKPlayerController::BindStealGameState()
 	);
 
 	// 이벤트 구독 전 이미 잠금 상태일 가능성도 처리
-	ApplyGameplayInputLock(
-		StealGameState->IsGameplayInputLocked()
-	);
+	TryShowMatchIntro(StealGameState);
+	ApplyGameplayInputLock(IsGameplayInputLocked());
 
 	// 이미 경기 종료 상태라면 결과 화면 표시
 	HandleStealPhaseChanged();
@@ -1395,9 +1396,19 @@ void AYKPlayerController::ApplyGameplayInputLock(bool bLocked)
 		return;
 	}
 
-	// 이동과 시점 입력 제한. 함정 원판은 낮에도 쓸 수 있어서 닫지 않음
-	SetIgnoreMoveInput(bLocked);
-	SetIgnoreLookInput(bLocked);
+	// 인트로가 열려 있는 동안 작전 UI가 포커스를 가져가지 않게 한다.
+	if (IsValid(MatchIntroWidget))
+	{
+		return;
+	}
+
+	// SetIgnore*Input은 누적되므로 같은 페이즈 알림에서 잠금을 더하지 않는다.
+	if (bPhaseMovementLockApplied != bLocked)
+	{
+		bPhaseMovementLockApplied = bLocked;
+		SetIgnoreMoveInput(bLocked);
+		SetIgnoreLookInput(bLocked);
+	}
 
 	if (bLocked)
 	{
@@ -1505,6 +1516,59 @@ void AYKPlayerController::CTS_SelectStrategy_Implementation(EYKStrategy NewStrat
 	);
 }
 
+void AYKPlayerController::TryShowMatchIntro(AYKStealGameState* StealGameState)
+{
+    if (!IsLocalController() || !MatchIntroWidgetClass || IsValid(MatchIntroWidget)
+        || MatchIntroAttemptedState.Get() == StealGameState
+        || StealGameState->GetCurrentPhase() != EYKPhase::NotStarted)
+    {
+        return;
+    }
+
+    MatchIntroAttemptedState = StealGameState;
+    MatchIntroWidget = CreateWidget<UYKMatchIntroWidget>(this, MatchIntroWidgetClass);
+    if (!MatchIntroWidget)
+    {
+        return;
+    }
+
+    // Use the same viewport layer as the HUD so its Z order also covers the strategy UI.
+    MatchIntroWidget->AddToViewport(100);
+    if (!MatchIntroWidget->IsInViewport())
+    {
+        MatchIntroWidget = nullptr;
+        return;
+    }
+
+    CloseTrapWheel();
+    StopSprint();
+    StopJump();
+    GetWorldTimerManager().ClearTimer(InteractHoldTimer);
+    GetWorldTimerManager().ClearTimer(InteractRetryTimer);
+    InteractPressTime = -1.0;
+    LastInteractCandidate.Reset();
+
+    bShowMouseCursor = false;
+    FInputModeUIOnly InputMode;
+    InputMode.SetWidgetToFocus(MatchIntroWidget->TakeWidget());
+    SetInputMode(InputMode);
+    FlushPressedKeys();
+    MatchIntroWidget->StartPlayback();
+}
+
+bool AYKPlayerController::RemoveMatchIntro()
+{
+    if (!IsValid(MatchIntroWidget))
+    {
+        return false;
+    }
+
+    MatchIntroWidget->StopPlayback();
+    MatchIntroWidget->RemoveFromParent();
+    MatchIntroWidget = nullptr;
+    return true;
+}
+
 //결과 화면 표시 함수
 void AYKPlayerController::HandleStealPhaseChanged()
 {
@@ -1521,6 +1585,12 @@ void AYKPlayerController::HandleStealPhaseChanged()
 		return;
 	}
 
+	if (StealGameState->GetCurrentPhase() != EYKPhase::NotStarted && RemoveMatchIntro())
+	{
+		FlushPressedKeys();
+		ApplyGameplayInputLock(IsGameplayInputLocked());
+	}
+
 	// 경기 종료 상태인지 확인
 	if (StealGameState->GetCurrentPhase() != EYKPhase::Finished)
 	{
@@ -1531,6 +1601,8 @@ void AYKPlayerController::HandleStealPhaseChanged()
 	if (bPauseMenuOpen)
 	{
 		bPauseMenuOpen = false;
+		SetIgnoreMoveInput(false);
+		SetIgnoreLookInput(false);
 		if (IsValid(PauseMenuWidget))
 		{
 			PauseMenuWidget->SetVisibility(ESlateVisibility::Collapsed);
@@ -1932,6 +2004,22 @@ void AYKPlayerController::PreClientTravel(const FString& PendingURL, ETravelType
 	{
 		return;
 	}
+	if (RemoveMatchIntro())
+	{
+		FlushPressedKeys();
+		if (PendingURL.Contains(TEXT("L_Lobby")))
+		{
+			bShowMouseCursor = true;
+			FInputModeGameAndUI LobbyInputMode;
+			LobbyInputMode.SetHideCursorDuringCapture(false);
+			SetInputMode(LobbyInputMode);
+		}
+		else
+		{
+			SetInputMode(FInputModeGameOnly());
+		}
+	}
+
 	IOnlineSubsystem* OnlineSubsystem = IOnlineSubsystem::Get();
 	IOnlineVoicePtr VoiceInterface = OnlineSubsystem != nullptr ? OnlineSubsystem->GetVoiceInterface() : nullptr;
 	if (VoiceInterface.IsValid())
