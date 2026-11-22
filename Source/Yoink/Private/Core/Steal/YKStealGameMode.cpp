@@ -441,20 +441,7 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
 
     TeamScores[TeamIndex] = NewScore;
 
-    if (GEngine)
-    {
-        GEngine->AddOnScreenDebugMessage(
-            -1,
-            3.0f,
-            FColor::Green,
-            FString::Printf(
-                TEXT("Team %d Score: %d -> %d"),
-                TeamIndex,
-                PreviousScore,
-                NewScore
-            )
-        );
-    }
+    //누리 서버: 화면 초록 글자(Team N Score) 삭제. 같은 내용은 아래 로그에 남음
 
     UE_LOG(
         LogTemp,
