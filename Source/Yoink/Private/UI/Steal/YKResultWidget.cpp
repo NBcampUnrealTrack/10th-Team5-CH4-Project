@@ -47,7 +47,7 @@ void UYKResultWidget::RefreshResultDisplay()
     }
 
     UpdateMatchResult();
-    UpdateMVP();
+    //UpdateMVP();
     UpdatePlayerStatistics();
 }
 
@@ -144,6 +144,20 @@ void UYKResultWidget::UpdateMatchResult()
         );
     }
 
+    if (ATeamWinnerImage)
+    {
+        ATeamWinnerImage->SetVisibility(
+            ESlateVisibility::Collapsed
+        );
+    }
+
+    if (BTeamWinnerImage)
+    {
+        BTeamWinnerImage->SetVisibility(
+            ESlateVisibility::Collapsed
+        );
+    }
+
     // 경기 결과에 따라 배지 표시
     switch (GameState->GetMatchResult())
     {
@@ -160,6 +174,13 @@ void UYKResultWidget::UpdateMatchResult()
             );
         }
 
+        if (ATeamWinnerImage)
+        {
+            ATeamWinnerImage->SetVisibility(
+                ESlateVisibility::Visible
+            );
+        }
+
         break;
 
 
@@ -172,6 +193,13 @@ void UYKResultWidget::UpdateMatchResult()
             );
 
             BTeamWinnerBadgeText->SetVisibility(
+                ESlateVisibility::Visible
+            );
+        }
+
+        if (BTeamWinnerImage)
+        {
+            BTeamWinnerImage->SetVisibility(
                 ESlateVisibility::Visible
             );
         }
@@ -248,49 +276,49 @@ FString UYKResultWidget::GetPhaseDisplayName(EYKPhase Phase) const
 // MVP
 // -------------------------------------------------------
 
-void UYKResultWidget::UpdateMVP()
-{
-    AYKStealGameState* GameState =
-        GetWorld()->GetGameState<AYKStealGameState>();
-
-    if (!IsValid(GameState))
-    {
-        return;
-    }
-
-    const TArray<FPlayerStatistics>& Statistics =
-        GameState->GetPlayerStatistics();
-
-    const FPlayerStatistics* MVP = nullptr;
-
-    float HighestScore = -1.0f;
-
-    for (const FPlayerStatistics& Player : Statistics)
-    {
-        const float MVPScore =
-            Player.StolenValue * StolenValueWeight +
-            Player.StatusEffectCount * StatusEffectWeight;
-
-        if (MVPScore > HighestScore)
-        {
-            HighestScore = MVPScore;
-            MVP = &Player;
-        }
-    }
-
-    if (MVP && MVPPlayerNameText)
-    {
-        MVPPlayerNameText->SetText(
-            FText::FromString(MVP->PlayerName)
-        );
-    }
-    else if (MVPPlayerNameText)
-    {
-        MVPPlayerNameText->SetText(
-            FText::FromString(TEXT("MVP 없음"))
-        );
-    }
-}
+//void UYKResultWidget::UpdateMVP()
+//{
+//    AYKStealGameState* GameState =
+//        GetWorld()->GetGameState<AYKStealGameState>();
+//
+//    if (!IsValid(GameState))
+//    {
+//        return;
+//    }
+//
+//    const TArray<FPlayerStatistics>& Statistics =
+//        GameState->GetPlayerStatistics();
+//
+//    const FPlayerStatistics* MVP = nullptr;
+//
+//    float HighestScore = -1.0f;
+//
+//    for (const FPlayerStatistics& Player : Statistics)
+//    {
+//        const float MVPScore =
+//            Player.StolenValue * StolenValueWeight +
+//            Player.StatusEffectCount * StatusEffectWeight;
+//
+//        if (MVPScore > HighestScore)
+//        {
+//            HighestScore = MVPScore;
+//            MVP = &Player;
+//        }
+//    }
+//
+//    if (MVP && MVPPlayerNameText)
+//    {
+//        MVPPlayerNameText->SetText(
+//            FText::FromString(MVP->PlayerName)
+//        );
+//    }
+//    else if (MVPPlayerNameText)
+//    {
+//        MVPPlayerNameText->SetText(
+//            FText::FromString(TEXT("MVP 없음"))
+//        );
+//    }
+//}
 
 
 // -------------------------------------------------------
