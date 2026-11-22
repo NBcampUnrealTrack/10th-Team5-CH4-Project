@@ -121,6 +121,11 @@ void UYKPauseMenuWidget::OnSettingsClicked()
         }
 
         SettingsWidget->SetParentWidget(this);
+    }
+
+    //누리 서버: 맵 이동 뒤에는 화면에서 내려가 있으니 다시 올림 (일시정지 메뉴와 같은 이유)
+    if (!SettingsWidget->IsInViewport())
+    {
         SettingsWidget->AddToViewport(200);
     }
 
