@@ -189,7 +189,6 @@ bool AYKAIPoliceSpawner::SpawnPolice()
 		|| FVector::DistSquared2D(GetActorLocation(), StartLocation.Location) > FMath::Square(5.0f)
 		|| FMath::Abs(GetActorLocation().Z - StartLocation.Location.Z) > Extent.Z)
 	{
-		UE_LOG(LogTemp, Verbose, TEXT("[PoliceSpawner] %s is not on allowed navigation; retrying later."), *GetName());
 		return false;
 	}
 
