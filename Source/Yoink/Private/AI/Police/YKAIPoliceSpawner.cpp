@@ -88,7 +88,7 @@ void AYKAIPoliceSpawner::BeginPlay()
 
 void AYKAIPoliceSpawner::StartSpawning()
 {
-	if (!HasAuthority() || GetWorldTimerManager().IsTimerActive(SpawnTimer))
+	if (!HasAuthority() || GetWorldTimerManager().IsTimerActive(SpawnTimer) || SpawnedCount >= PoliceCount)
 	{
 		return;
 	}
@@ -99,8 +99,9 @@ void AYKAIPoliceSpawner::StartSpawning()
 		return;
 	}
 
-	UpdateSpawn();
+	//바로 다 만들면 UpdateSpawn이 타이머를 끌 수 있게 타이머를 먼저 켬
 	GetWorldTimerManager().SetTimer(SpawnTimer, this, &AYKAIPoliceSpawner::UpdateSpawn, 1.0f, true);
+	UpdateSpawn();
 }
 
 void AYKAIPoliceSpawner::StopSpawning()
@@ -137,6 +138,11 @@ void AYKAIPoliceSpawner::UpdateSpawn()
 	while (SpawnedCount < PoliceCount && SpawnPolice())
 	{
 		++SpawnedCount;
+	}
+	//다 만들었으면 더 확인할 필요가 없어서 타이머를 끔
+	if (SpawnedCount >= PoliceCount)
+	{
+		GetWorldTimerManager().ClearTimer(SpawnTimer);
 	}
 }
 
