@@ -70,6 +70,12 @@ void UYKCreateRoomWidget::NativeConstruct()
         &UYKCreateRoomWidget::HandleJoinRoomFailed
     );
 
+    // 상태 텍스트 숨김
+    if (StatusText)
+    {
+        StatusText->SetVisibility(ESlateVisibility::Collapsed);
+    }
+
     // 기본 공개 설정 UI 적용
     UpdatePrivacyUI();
 }
