@@ -4,11 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Styling/SlateTypes.h"
 #include "YKSettingsWidget.generated.h"
 
 class UButton;
 class USlider;
 class UComboBoxString;
+class UTextBlock;
 
 UCLASS()
 class YOINK_API UYKSettingsWidget : public UUserWidget
@@ -47,6 +49,8 @@ protected:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> EpicQualityButton;
 
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> CustomQualityLabel;
 
     // 조작 설정
     UPROPERTY(meta = (BindWidget))
@@ -159,6 +163,10 @@ public:
 private:
     //누리 서버: 저장된 설정을 콤보박스에 보여 줌. 처음 열 때, 취소, 기본값 때 부름
     void ShowSavedSettings();
+    void RefreshSelectedOptions();
+
+    UPROPERTY(Transient)
+    TArray<FButtonStyle> OriginalOptionStyles;
 
 protected:
 

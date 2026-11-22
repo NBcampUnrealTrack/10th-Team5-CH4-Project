@@ -12,7 +12,10 @@
 #include "Engine/OverlapResult.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 AYKFoldingWindow::AYKFoldingWindow()
@@ -300,6 +303,11 @@ void AYKFoldingWindow::OnRep_WindowState()
 {
 	SetActorTickEnabled(true);
 	ApplyPose(GetOpenAlpha());
+	// 초기 복제나 이미 끝난 움직임에는 소리를 재생하지 않는다.
+	if (WindowMotionSound && HasActorBegunPlay() && WindowState.Revision > 0 && IsAnimating() && GetNetMode() != NM_DedicatedServer)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, WindowMotionSound, GetActorLocation(), 1.0f, 1.0f, 0.0f, WindowSoundAttenuation);
+	}
 	OnOpenStateChanged.Broadcast(WindowState.bOpen);
 }
 

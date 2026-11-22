@@ -11,7 +11,6 @@
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -41,10 +40,6 @@ AYKSwingDoor::AYKSwingDoor()
 	DoorAudio->AttenuationOverrides.bSpatialize = true;
 	DoorAudio->AttenuationOverrides.AttenuationShapeExtents = FVector(180.0f, 0.0f, 0.0f);
 	DoorAudio->AttenuationOverrides.FalloffDistance = 1400.0f;
-	static ConstructorHelpers::FObjectFinder<USoundBase> DoorOpenAsset(TEXT("/Game/AYoink/Maps/Sound/S_DoorOpen.S_DoorOpen"));
-	static ConstructorHelpers::FObjectFinder<USoundBase> DoorCloseAsset(TEXT("/Game/AYoink/Maps/Sound/S_DoorClose.S_DoorClose"));
-	OpenSound = DoorOpenAsset.Object;
-	CloseSound = DoorCloseAsset.Object;
 	for (int32 Leaf = 0; Leaf < 2; ++Leaf)
 	{
 		USceneComponent* Pivot = CreateDefaultSubobject<USceneComponent>(*FString::Printf(TEXT("DoorPivot_%d"), Leaf));
