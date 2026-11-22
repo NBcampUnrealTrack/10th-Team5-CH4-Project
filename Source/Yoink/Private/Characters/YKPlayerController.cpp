@@ -44,6 +44,7 @@
 #include "Core/YKSessionSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "UI/InGame/YKConnectionFailureWidget.h"
+#include "UI/InGame/YKStealItemHUDWidget.h"
 
 namespace
 {
@@ -1599,6 +1600,41 @@ void AYKPlayerController::CreateResultWidget()
 		TEXT("[ResultUI] Result screen displayed.")
 	);
 }
+
+// E 키 안내 표시 / 숨김
+void AYKPlayerController::SetPickupPromptVisible(bool bVisible)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	UYKStealItemHUDWidget* ItemHUD =
+		Cast<UYKStealItemHUDWidget>(StealItemHUD);
+
+	if (IsValid(ItemHUD))
+	{
+		ItemHUD->SetPickupPromptVisible(bVisible);
+	}
+}
+
+// G 키 안내 표시 / 숨김
+void AYKPlayerController::SetGeneratePromptVisible(bool bVisible)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	UYKStealItemHUDWidget* ItemHUD =
+		Cast<UYKStealItemHUDWidget>(StealItemHUD);
+
+	if (IsValid(ItemHUD))
+	{
+		ItemHUD->SetGeneratePromptVisible(bVisible);
+	}
+}
+
 //희중
 // 경기 종료 후 로비 복귀 요청
 void AYKPlayerController::CTS_ReturnToLobby_Implementation()

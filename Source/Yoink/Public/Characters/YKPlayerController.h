@@ -21,6 +21,7 @@ class USoundBase;
 class UAudioComponent;
 class UTexture2D;
 class UYKVoiceIndicatorWidget;
+class UYKStealItemHUDWidget;
 //페이즈 입력잠금 희중
 class AYKStealGameState;
 
@@ -260,6 +261,12 @@ public:
 
 	// 경기 UI 초기화. GameState와 Controller 중 나중에 준비된 쪽에서 호출함
 	void InitializeStealUI();
+
+	// E 키 아이템 획득 안내 표시 / 숨김
+	void SetPickupPromptVisible(bool bVisible);
+
+	// G 키 아이템 생성 안내 표시 / 숨김
+	void SetGeneratePromptVisible(bool bVisible);
 
 	// 낮 페이즈 작전 선택 요청
 	UFUNCTION(Server, Reliable, BlueprintCallable)
