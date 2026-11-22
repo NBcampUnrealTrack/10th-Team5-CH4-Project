@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+ï»¿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -7,8 +7,9 @@
 #include "YKStealGameMode.generated.h"
 
 class UYKStealPhaseData;
-
+class AYKItemSpawnManager;
 enum class EYKTeam : uint8;
+enum class EYKPhase : uint8;
 
 UCLASS()
 class YOINK_API AYKStealGameMode : public AYKGameMode
@@ -19,43 +20,81 @@ public:
 
 	AYKStealGameMode();
 
-    // ÆÀ Á¡¼ö Ãß°¡
+    // íŒ€ ì ìˆ˜ ì¶”ê°€
     void AddTeamScore(EYKTeam Team, int32 Points);
 	
-    // ÆÀ Á¡¼ö °ø°³
+    // íŒ€ ì ìˆ˜ ê³µê°œ
     void PublishScores();
 
-    // °æ±â Á¾·á ¹× ½ÂÀÚ ÆÇÁ¤
+    // ê²½ê¸° ì¢…ë£Œ ë° ìŠ¹ì íŒì •
     void FinishMatch();
+
+    // ìƒì„±í•  ìŠ¤í° ë§¤ë‹ˆì € í´ë˜ìŠ¤
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Spawn")
+    TSubclassOf<AYKItemSpawnManager> ItemSpawnManagerClass;
+
+    // ëŸ°íƒ€ì„ì— ìƒì„±ëœ ìŠ¤í° ë§¤ë‹ˆì €
+    UPROPERTY(Transient)
+    TObjectPtr<AYKItemSpawnManager> ItemSpawnManager;
+
+    AYKItemSpawnManager* GetItemSpawnManager() const
+    {
+        return ItemSpawnManager;
+    }
+
+    // ê²½ê¸° ì¢…ë£Œ í›„ ë¡œë¹„ ë³µê·€ ìš”ì²­ ì²˜ë¦¬
+    void RequestReturnToLobby();
 
 protected:
 
-    // °ÔÀÓ ½ÃÀÛ ½Ã È£Ãâ
+    // ê²Œì„ ì‹œì‘ ì‹œ í˜¸ì¶œ
     virtual void StartPlay() override;
 
-    // ÇöÀç ´Ü°è ½ÃÀÛ
+    // í˜„ì¬ ë‹¨ê³„ ì‹œì‘
     void StartPhase(int32 PhaseIndex);
 
-    // ´ÙÀ½ ´Ü°è·Î ÀüÈ¯
+    //í˜„ì¬ ë‹¨ê³„ì— ë§ëŠ” ë³¼ë¥¨ì˜ ì•„ì´í…œì„ ìƒì„±í•¨
+    void SpawnItemsForPhase(EYKPhase Phase);
+
+    // ëª¨ë“  í”Œë ˆì´ì–´ë¥¼ íŒ€ë³„ ìŠ¤í° ìœ„ì¹˜ë¡œ ì´ë™
+    void ResetPlayersToTeamSpawnPoints();
+
+    // ë‹¤ìŒ ë‹¨ê³„ë¡œ ì „í™˜
     void AdvancePhase();
 
-    // ´Ü°è µ¥ÀÌÅÍ °ËÁõ
+    // ë‹¨ê³„ ë°ì´í„° ê²€ì¦
     bool ValidatePhaseData() const;
 
 
-    // ¼­¹ö¿¡¼­ °ü¸®ÇÏ´Â ½ÇÁ¦ ÆÀ Á¡¼ö
+    // ì„œë²„ì—ì„œ ê´€ë¦¬í•˜ëŠ” ì‹¤ì œ íŒ€ ì ìˆ˜
     TArray<int32> TeamScores;
 
-    // °æ±â Á¾·á ¿©ºÎ
+    // ê²½ê¸° ì¢…ë£Œ ì—¬ë¶€
     bool bIsMatchFinished = false;
+
+
 protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Phase")
 	TObjectPtr<UYKStealPhaseData> PhaseData;
 
-    // ÇöÀç ´Ü°è ÀÎµ¦½º
+    // í˜„ì¬ ë‹¨ê³„ ì¸ë±ìŠ¤
     int32 CurrentPhaseIndex = INDEX_NONE;
 
-    // ´Ü°è ÀüÈ¯ Å¸ÀÌ¸Ó
+    // ë‹¨ê³„ ì „í™˜ íƒ€ì´ë¨¸
     FTimerHandle PhaseTimerHandle;
+
+    //ê²½ê¸° ê²°ê³¼ë¥¼ ë³´ì—¬ ì¤„ ì‹œê°„(ì´ˆ). ì§€ë‚˜ë©´ ëª¨ë‘ ë¡œë¹„ë¡œ ëŒì•„ê°
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Match")
+    float ResultDisplaySeconds = 10.0f;
+
+    //ëŒì•„ê°ˆ ë¡œë¹„ ë§µ ê²½ë¡œ
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Steal|Match")
+    FString LobbyMapPath = TEXT("/Game/AYoink/Maps/L_Lobby");
+
+private:
+    //ê²°ê³¼ í™”ë©´ ì‹œê°„ì´ ëë‚˜ë©´ ë¶€ë¦„. ëª¨ë‘ ë¡œë¹„ ë§µìœ¼ë¡œ ì„œë²„ íŠ¸ë˜ë¸”
+    void ReturnToLobby();
+
+    FTimerHandle ReturnToLobbyTimerHandle;
 };

@@ -20,13 +20,12 @@ private:
 	//땅에서 움직이는 동안 걷기·달리기에 맞는 발소리를 냄
 	void ReportFootstep();
 
+	//BP에서 바꾸면 경찰이 발소리를 못 듣게 될 수 있어서 UPROPERTY 없이 코드 값으로만 둠
 	//시험용 값임. 단위는 cm임
-	UPROPERTY(EditDefaultsOnly, Category = "Sound", meta = (ClampMin = "0.0"))
-	float WalkSoundRange = 500.0f;
+	static constexpr float WalkSoundRange = 500.0f;
 
 	//시험용 값임. 단위는 cm임
-	UPROPERTY(EditDefaultsOnly, Category = "Sound", meta = (ClampMin = "0.0"))
-	float SprintSoundRange = 1000.0f;
+	static constexpr float SprintSoundRange = 1000.0f;
 
 	FTimerHandle FootstepTimer;
 };

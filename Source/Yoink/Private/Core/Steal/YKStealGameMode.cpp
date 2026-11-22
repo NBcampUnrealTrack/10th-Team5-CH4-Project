@@ -1,16 +1,23 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+ï»¿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "Core/Steal/YKStealGameMode.h"
+#include "AI/Police/YKAIPoliceSpawner.h"
 #include "Core/Steal/YKStealGameState.h"
 #include "Core/Steal/YKStealPhaseData.h"
-
+#include "Core/YKDataTables.h"
+#include "Item/YKItemSpawnManager.h"
+#include "Item/YKItemSpawnVolume.h"
+#include "EngineUtils.h"
+#include "Core/YKPlayerState.h"
+#include "GameFramework/PlayerStart.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 
 AYKStealGameMode::AYKStealGameMode()
 {
     GameStateClass = AYKStealGameState::StaticClass();
 
-    // Team0, Team1 Á¡¼ö ÃÊ±âÈ­
     TeamScores.Init(0, 2);
 }
 
@@ -18,19 +25,204 @@ void AYKStealGameMode::StartPlay()
 {
     Super::StartPlay();
 
+    if (!ItemSpawnManagerClass)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("ItemSpawnManagerClass is missing."));
+        return;
+    }
+
+    FActorSpawnParameters SpawnParams;
+    SpawnParams.SpawnCollisionHandlingOverride =
+        ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+    ItemSpawnManager = GetWorld()->SpawnActor<AYKItemSpawnManager>(
+        ItemSpawnManagerClass,
+        FTransform::Identity,
+        SpawnParams
+    );
+
+    if (!IsValid(ItemSpawnManager))
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("Failed to spawn ItemSpawnManager."));
+        return;
+    }
+
+    UE_LOG(LogTemp, Log,
+        TEXT("ItemSpawnManager created successfully."));
+
+    SpawnItemsForPhase(EYKPhase::NotStarted);
+
     if (!ValidatePhaseData())
     {
         return;
     }
 
-    // Ã¹ ¹øÂ° ´Ü°è ½ÃÀÛ
     StartPhase(0);
+
+    //ì²« í˜ì´ì¦ˆ ì•„ì´í…œì„ ë¿Œë¦° ë’¤ì— ì¼œì•¼ ê²½ì°°ì´ ì•„ì´í…œê³¼ ê²¹ì¹˜ì§€ ì•ŠëŠ” ë¹ˆìë¦¬ì— ìƒê¹€. ì´ë¯¸ ì¼œì ¸ ìˆìœ¼ë©´ ìŠ¤í¬ë„ˆê°€ ë¬´ì‹œí•¨
+    for (TActorIterator<AYKAIPoliceSpawner> It(GetWorld()); It; ++It)
+    {
+        It->StartSpawning();
+    }
+}
+
+void AYKStealGameMode::SpawnItemsForPhase(EYKPhase Phase)
+{
+    if (!HasAuthority() || !IsValid(ItemSpawnManager))
+    {
+        return;
+    }
+
+    int32 SpawnVolumeCount = 0;
+
+    for (TActorIterator<AYKItemSpawnVolume> It(GetWorld()); It; ++It)
+    {
+        AYKItemSpawnVolume* SpawnVolume = *It;
+
+        if (!IsValid(SpawnVolume))
+        {
+            continue;
+        }
+
+        SpawnVolumeCount++;
+        SpawnVolume->SpawnInitialItems(ItemSpawnManager, Phase);
+    }
+
+    UE_LOG(LogTemp, Log,
+        TEXT("Found SpawnVolumes: %d"),
+        SpawnVolumeCount);
+
+}
+
+void AYKStealGameMode::ResetPlayersToTeamSpawnPoints()
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    // íŒ€ë³„ ìŠ¤í° ìœ„ì¹˜ ìˆ˜ì§‘
+    TArray<APlayerStart*> Team0SpawnPoints;
+    TArray<APlayerStart*> Team1SpawnPoints;
+
+    for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+    {
+        APlayerStart* SpawnPoint = *It;
+
+        if (!IsValid(SpawnPoint))
+        {
+            continue;
+        }
+
+        if (SpawnPoint->ActorHasTag(TEXT("Team0")))
+        {
+            Team0SpawnPoints.Add(SpawnPoint);
+        }
+        else if (SpawnPoint->ActorHasTag(TEXT("Team1")))
+        {
+            Team1SpawnPoints.Add(SpawnPoint);
+        }
+    }
+
+    // íŒ€ë³„ ìŠ¤í° ì¸ë±ìŠ¤
+    int32 Team0Index = 0;
+    int32 Team1Index = 0;
+
+    // ëª¨ë“  í”Œë ˆì´ì–´ ìˆœíšŒ
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        APlayerController* PlayerController = It->Get();
+
+        if (!IsValid(PlayerController))
+        {
+            continue;
+        }
+
+        AYKPlayerState* PlayerState =
+            PlayerController->GetPlayerState<AYKPlayerState>();
+
+        APawn* PlayerPawn = PlayerController->GetPawn();
+
+        if (!IsValid(PlayerState) || !IsValid(PlayerPawn))
+        {
+            continue;
+        }
+
+        APlayerStart* TargetSpawnPoint = nullptr;
+
+        // íŒ€ í™•ì¸
+        switch (PlayerState->GetTeamId())
+        {
+        case EYKTeam::Team0:
+
+            if (Team0SpawnPoints.IsValidIndex(Team0Index))
+            {
+                TargetSpawnPoint = Team0SpawnPoints[Team0Index];
+                Team0Index++;
+            }
+
+            break;
+
+        case EYKTeam::Team1:
+
+            if (Team1SpawnPoints.IsValidIndex(Team1Index))
+            {
+                TargetSpawnPoint = Team1SpawnPoints[Team1Index];
+                Team1Index++;
+            }
+
+            break;
+
+        default:
+            continue;
+        }
+
+        if (!IsValid(TargetSpawnPoint))
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("[Spawn] No available spawn point for player: %s"),
+                *PlayerState->GetPlayerName()
+            );
+
+            continue;
+        }
+
+        //ëˆ„ë¦¬ ì„œë²„: ê¸°ì§€ì— ìŒ“ì¸ ë¬¼ê±´ì´ë‚˜ ë¨¼ì € ì˜®ê¸´ í”Œë ˆì´ì–´ì™€ ê²¹ì¹˜ë©´ ë¼ì„ â†’ ë§‰íˆë©´ ê°€ì¥ ê°€ê¹Œìš´ ë¹ˆ ìë¦¬ë¡œ ë³´ì • (ì—”ì§„ PlayerStart ë°°ì¹˜ì™€ ê°™ì€ í•¨ìˆ˜)
+        FVector SpawnLocation = TargetSpawnPoint->GetActorLocation();
+        if (!GetWorld()->FindTeleportSpot(PlayerPawn, SpawnLocation, TargetSpawnPoint->GetActorRotation()))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Spawn] %s ì£¼ë³€ì— ë¹ˆ ìë¦¬ê°€ ì—†ì–´ ì›ë˜ ìœ„ì¹˜ë¡œ ì´ë™"), *TargetSpawnPoint->GetName());
+        }
+
+        // ìºë¦­í„° ìœ„ì¹˜ ë° ë°©í–¥ ë³€ê²½
+        PlayerPawn->SetActorLocationAndRotation(
+            SpawnLocation,
+            TargetSpawnPoint->GetActorRotation(),
+            false,
+            nullptr,
+            ETeleportType::TeleportPhysics
+        );
+
+        // í”Œë ˆì´ì–´ ì‹œì ë„ ìŠ¤í° ìœ„ì¹˜ ë°©í–¥ì— ë§ì¶¤
+        PlayerController->SetControlRotation(
+            TargetSpawnPoint->GetActorRotation()
+        );
+
+        UE_LOG(
+            LogTemp,
+            Log,
+            TEXT("[Spawn] %s moved to %s"),
+            *PlayerState->GetPlayerName(),
+            *TargetSpawnPoint->GetName()
+        );
+    }
 }
 
 
-
-
-// µ¥ÀÌÅÍ °ËÁõ
 bool AYKStealGameMode::ValidatePhaseData() const
 {
     if (!PhaseData)
@@ -63,7 +255,6 @@ bool AYKStealGameMode::ValidatePhaseData() const
     return true;
 }
 
-// ´Ü°è ½ÃÀÛ
 void AYKStealGameMode::StartPhase(int32 PhaseIndex)
 {
 
@@ -73,6 +264,9 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
     }
 
     CurrentPhaseIndex = PhaseIndex;
+
+    // í˜ì´ì¦ˆ ì‹œì‘ ì‹œ ëª¨ë“  í”Œë ˆì´ì–´ë¥¼ íŒ€ë³„ ìŠ¤í° ìœ„ì¹˜ë¡œ ì´ë™
+    ResetPlayersToTeamSpawnPoints();
 
     const FStealPhaseInfo& PhaseInfo =
         PhaseData->PhaseList[CurrentPhaseIndex];
@@ -86,24 +280,30 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
         return;
     }
 
-    // ¼­¹ö ±âÁØ ÇöÀç ½Ã°£
+    
+    StealGameState->SetGameplayInputLocked(PhaseInfo.IsPhaseStop);
+
+  
     const float ServerTime =
         StealGameState->GetServerWorldTimeSeconds();
 
-    // ´Ü°è Á¾·á ½Ã°£ °è»ê
+   
     const float EndServerTime =
         ServerTime + PhaseInfo.Duration;
 
-    // GameState¿¡ ´Ü°è Á¤º¸ Àü´Ş
+    
     StealGameState->SetPhaseState(
         PhaseInfo.Phase,
-        EndServerTime
+        EndServerTime,
+        PhaseInfo.Duration
     );
 
-    // ±âÁ¸ Å¸ÀÌ¸Ó Á¦°Å
+    SpawnItemsForPhase(PhaseInfo.Phase);
+
+    
     GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 
-    // ´Ü°è Á¾·á ÈÄ ´ÙÀ½ ´Ü°è ½ÇÇà
+ 
     GetWorldTimerManager().SetTimer(
         PhaseTimerHandle,
         this,
@@ -120,48 +320,141 @@ void AYKStealGameMode::StartPhase(int32 PhaseIndex)
     );
 }
 
-// ´ÙÀ½ ´Ü°è ÀüÈ¯
+
 void AYKStealGameMode::AdvancePhase()
 {
-    const int32 NextPhaseIndex = CurrentPhaseIndex + 1;
-
-    // ¸¶Áö¸· ´Ü°èÀÎÁö È®ÀÎ
-    if (!PhaseData ||
-        !PhaseData->PhaseList.IsValidIndex(NextPhaseIndex))
-    {
-        FinishMatch();
-        return;
-    }
-
-    // ´ÙÀ½ ´Ü°è ½ÃÀÛ
-    StartPhase(NextPhaseIndex);
-
-
-}
-
-void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
-{
-    // ¼­¹ö¿¡¼­¸¸ Á¡¼ö º¯°æ
     if (!HasAuthority())
     {
         return;
     }
 
-    // À½¼ö ¶Ç´Â 0Á¡Àº ¹«½Ã
-    if (Points <= 0)
+    if (!PhaseData ||
+        !PhaseData->PhaseList.IsValidIndex(CurrentPhaseIndex))
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("Phase Settlement Failed: Invalid Phase Data."));
+        return;
+    }
+
+    
+    const EYKPhase FinishedPhase =
+        PhaseData->PhaseList[CurrentPhaseIndex].Phase;
+
+    const int32 Team0Score = TeamScores[0];
+    const int32 Team1Score = TeamScores[1];
+
+    // ì ìˆ˜ë¥¼ GameStateì— ë¨¼ì € ê³µê°œ
+    PublishScores();
+
+    // ìŠ¹ë¦¬ íŒ€ íŒì •
+    EYKTeam WinnerTeam = EYKTeam::None;
+
+    if (Team0Score > Team1Score)
+    {
+        WinnerTeam = EYKTeam::Team0;
+    }
+    else if (Team1Score > Team0Score)
+    {
+        WinnerTeam = EYKTeam::Team1;
+    }
+
+    // GameStateì— í˜ì´ì¦ˆ ê²°ê³¼ ê¸°ë¡
+    AYKStealGameState* StealGameState =
+        GetGameState<AYKStealGameState>();
+
+    if (!StealGameState)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("StealGameState is missing."));
+        return;
+    }
+
+    StealGameState->RecordPhaseResult(
+        FinishedPhase,
+        WinnerTeam
+    );
+
+    // í˜ì´ì¦ˆ ì •ì‚° ë¡œê·¸
+    UE_LOG(LogTemp, Warning,
+        TEXT("========== PHASE SETTLEMENT =========="));
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Finished Phase: %d"),
+        static_cast<int32>(FinishedPhase));
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Team 0 Score: %d"),
+        Team0Score);
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Team 1 Score: %d"),
+        Team1Score);
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("Phase Winner: %d"),
+        static_cast<int32>(WinnerTeam));
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("======================================"));
+
+    
+    const int32 NextPhaseIndex = CurrentPhaseIndex + 1;
+
+    if (!PhaseData->PhaseList.IsValidIndex(NextPhaseIndex))
+    {
+        FinishMatch();
+        return;
+    }
+
+    StartPhase(NextPhaseIndex);
+}
+
+void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
+{
+    
+    if (!HasAuthority())
+    {
+        return;
+    }
+    
+    if (Points == 0)
     {
         return;
     }
 
     const int32 TeamIndex = static_cast<int32>(Team);
 
-    // À¯È¿ÇÑ ÆÀÀÎÁö È®ÀÎ
     if (!TeamScores.IsValidIndex(TeamIndex))
     {
         return;
     }
 
-    TeamScores[TeamIndex] += Points;
+    const int32 PreviousScore = TeamScores[TeamIndex];
+
+    const int32 NewScore = FMath::Max(0, PreviousScore + Points);
+
+    
+    if (PreviousScore == NewScore)
+    {
+        return;
+    }
+
+    TeamScores[TeamIndex] = NewScore;
+
+    if (GEngine)
+    {
+        GEngine->AddOnScreenDebugMessage(
+            -1,
+            3.0f,
+            FColor::Green,
+            FString::Printf(
+                TEXT("Team %d Score: %d -> %d"),
+                TeamIndex,
+                PreviousScore,
+                NewScore
+            )
+        );
+    }
 
     UE_LOG(
         LogTemp,
@@ -174,7 +467,6 @@ void AYKStealGameMode::AddTeamScore(EYKTeam Team, int32 Points)
 
 void AYKStealGameMode::PublishScores()
 {
-    // ¼­¹ö¿¡¼­¸¸ ½ÇÇà
     if (!HasAuthority())
     {
         return;
@@ -189,7 +481,6 @@ void AYKStealGameMode::PublishScores()
         return;
     }
 
-    // ½ÇÁ¦ Á¡¼ö¸¦ °ø°³ Á¡¼ö·Î Àü´Ş
     StealGameState->SetPublicScores(TeamScores);
 
     UE_LOG(
@@ -209,7 +500,6 @@ void AYKStealGameMode::FinishMatch()
         return;
     }
 
-    // ÀÌ¹Ì °æ±â°¡ Á¾·áµÇ¾ú´Ù¸é ½ÇÇàÇÏÁö ¾ÊÀ½
     if (bIsMatchFinished)
     {
         return;
@@ -225,7 +515,6 @@ void AYKStealGameMode::FinishMatch()
         return;
     }
 
-    // ÃÖÁ¾ Á¡¼ö °ø°³
     PublishScores();
 
     EYKMatchResult Result = EYKMatchResult::Undecided;
@@ -243,12 +532,18 @@ void AYKStealGameMode::FinishMatch()
         Result = EYKMatchResult::Draw;
     }
 
-    // °æ±â °á°ú ÀúÀå
     StealGameState->SetMatchResult(Result);
 
-    // °æ±â Á¾·á »óÅÂ·Î º¯°æ
+    //ê²°ê³¼ í™”ë©´ì—ì„œ ê²½ì°°ì´ ê³„ì† ì«“ì§€ ì•Šê²Œ ìŠ¤í¬ë„ˆê°€ ë§Œë“  ê²½ì°°ì„ ì—†ì•°
+    for (TActorIterator<AYKAIPoliceSpawner> It(GetWorld()); It; ++It)
+    {
+        It->StopSpawning();
+    }
+
+    
     StealGameState->SetPhaseState(
         EYKPhase::Finished,
+        0.0f,
         0.0f
     );
 
@@ -258,4 +553,37 @@ void AYKStealGameMode::FinishMatch()
         TEXT("Match Finished. Result: %d"),
         static_cast<int32>(Result)
     );
+
+    //í˜¼ì ì‹¤í–‰(Standalone)ì´ë©´ ëŒì•„ê°ˆ ë¡œë¹„ ì„œë²„ê°€ ì—†ìŒ. ì§€ê¸ˆ L_Titleë„ ì´ GameModeë¡œ ë– ì„œ íƒ€ì´í‹€ì´ ë¡œë¹„ë¡œ ë„˜ì–´ê°€ ë²„ë¦¼
+    if (GetNetMode() == NM_Standalone) { return; }
+
+    //ê²°ê³¼ í™”ë©´ì„ ë³´ì—¬ ì¤€ ë’¤ ë¡œë¹„ë¡œ (ë¡œë¹„ê°€ ë°© ëª©ë¡ì„ ë‹¤ì‹œ "ëŒ€ê¸° ì¤‘"ìœ¼ë¡œ ëŒë¦¼)
+    GetWorldTimerManager().SetTimer(ReturnToLobbyTimerHandle, this, &AYKStealGameMode::ReturnToLobby, ResultDisplaySeconds, false);
+}
+
+void AYKStealGameMode::RequestReturnToLobby()
+{
+    // ì„œë²„ì—ì„œë§Œ ì‹¤í–‰
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    // ê²½ê¸° ì¢…ë£Œ ì—¬ë¶€ í™•ì¸
+    if (!bIsMatchFinished)
+    {
+        return;
+    }
+
+    // ìë™ ë³µê·€ íƒ€ì´ë¨¸ ì·¨ì†Œ
+    GetWorldTimerManager().ClearTimer(ReturnToLobbyTimerHandle);
+
+    // ë¡œë¹„ ë³µê·€
+    ReturnToLobby();
+}
+
+void AYKStealGameMode::ReturnToLobby()
+{
+    UE_LOG(LogTemp, Log, TEXT("[Match] ë¡œë¹„ë¡œ ëŒì•„ê°‘ë‹ˆë‹¤: %s"), *LobbyMapPath);
+    GetWorld()->ServerTravel(LobbyMapPath);
 }

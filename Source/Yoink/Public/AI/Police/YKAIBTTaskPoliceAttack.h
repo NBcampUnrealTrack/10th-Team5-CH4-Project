@@ -14,11 +14,7 @@ public:
 	UYKAIBTTaskPoliceAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
-	virtual void BeginAttack(APawn& AttackerPawn) override;
-	virtual bool PerformAttack(APawn& AttackerPawn, AActor& TargetActor) override;
-
-private:
-	//시험용 값임. 무기 등급 중간 기준이고 클수록 멀리 날아감
-	UPROPERTY(EditAnywhere, Category = "Police|Attack", meta = (ClampMin = "0.0"))
-	float Damage = 50.0f;
+	//판정과 날리는 힘은 경찰 캐릭터의 공격 판정 박스가 맡음
+	virtual bool BeginAttack(APawn& AttackerPawn, AActor& TargetActor) override;
+	virtual bool IsAttacking(const APawn& AttackerPawn) const override;
 };

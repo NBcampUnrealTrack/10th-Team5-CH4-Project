@@ -12,7 +12,7 @@ void UYKSoundComponent::BeginPlay()
 	if (GetOwner()->HasAuthority())
 	{
 		//경찰이 소리를 잊는 시간 1초보다 짧게 내서 움직이는 동안 계속 들리게 함
-		GetWorld()->GetTimerManager().SetTimer(FootstepTimer, this, &UYKSoundComponent::ReportFootstep, 0.5f, true);
+		GetWorld()->GetTimerManager().SetTimer(FootstepTimer, this, &UYKSoundComponent::ReportFootstep, 0.1f, true);
 	}
 }
 

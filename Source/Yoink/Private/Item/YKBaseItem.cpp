@@ -5,7 +5,13 @@
 #include "Net/UnrealNetwork.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SphereComponent.h"
-#include "Core/YKTypes.h"
+#include "Engine/DataTable.h"
+#include "Core/YKDataTables.h"
+#include "GameFramework/Pawn.h"
+#include "Components/PrimitiveComponent.h"
+#include "Blueprint/UserWidget.h"
+#include "UObject/ConstructorHelpers.h"
+#include "GameFramework/PlayerState.h"
 
 // Sets default values
 AYKBaseItem::AYKBaseItem()
@@ -15,32 +21,95 @@ AYKBaseItem::AYKBaseItem()
 	bReplicates = true;
 	SetReplicateMovement(true);
 
-	// ¾ÆÀÌÅÛ ¸Ş½Ã »ı¼º
+	// ì•„ì´í…œ ë©”ì‹œ ìƒì„±
 	ItemMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ItemMesh"));
+	ItemMesh->SetCanEverAffectNavigation(false);
 
-	// ·çÆ® ÄÄÆ÷³ÍÆ® ¼³Á¤
+	// ë£¨íŠ¸ ì»´í¬ë„ŒíŠ¸ ì„¤ì •
 	RootComponent = ItemMesh;
 
-	// Ãæµ¹ ÄÄÆ÷³ÍÆ® »ı¼º
+	// ì¶©ëŒ ì»´í¬ë„ŒíŠ¸ ìƒì„±
 	InteractionCollision = CreateDefaultSubobject<USphereComponent>(TEXT("InteractionCollision"));
+	InteractionCollision->SetCanEverAffectNavigation(false);
 
-	// ¸Ş½Ã¸¦ ±âÁØÀ¸·Î Ãæµ¹ ¿µ¿ª ºÎÂø
+	// ë©”ì‹œë¥¼ ê¸°ì¤€ìœ¼ë¡œ ì¶©ëŒ ì˜ì—­ ë¶€ì°©
 	InteractionCollision->SetupAttachment(RootComponent);
 
-	// Ãæµ¹ ¹İ°æ ¼³Á¤
+	// ì¶©ëŒ ë°˜ê²½ ì„¤ì •
 	InteractionCollision->SetSphereRadius(150.0f);
 
-	// Ãæµ¹ ¼³Á¤
+	// ì¶©ëŒ ì„¤ì •
 	InteractionCollision->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	InteractionCollision->SetCollisionObjectType(ECC_WorldDynamic);
 	InteractionCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractionCollision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	InteractionCollision->SetCollisionResponseToChannel(
+		ECC_WorldDynamic,
+		ECR_Overlap
+	);
+
+	// ì¶©ëŒ ì´ë²¤íŠ¸ í™œì„±í™”
+	InteractionCollision->SetGenerateOverlapEvents(true);
+
+	// ì™¸ê³½ì„  ì´ˆê¸° ì„¤ì •
+	ItemMesh->SetRenderCustomDepth(false);
+	ItemMesh->SetCustomDepthStencilValue(OutlineStencilValue);
+
+	// ì¶©ëŒ ì´ë²¤íŠ¸ ë“±ë¡
+	InteractionCollision->OnComponentBeginOverlap.AddDynamic(
+		this,
+		&AYKBaseItem::OnInteractionBeginOverlap
+	);
+
+	InteractionCollision->OnComponentEndOverlap.AddDynamic(
+		this,
+		&AYKBaseItem::OnInteractionEndOverlap
+	);
+
+	PickupProgressWidget = CreateDefaultSubobject<UWidgetComponent>(
+		TEXT("PickupProgressWidget")
+	);
+
+	PickupProgressWidget->SetupAttachment(RootComponent);
+	PickupProgressWidget->SetWidgetSpace(EWidgetSpace::Screen);
+	PickupProgressWidget->SetDrawSize(FVector2D(320.0f, 100.0f));
+	PickupProgressWidget->SetRelativeLocation(FVector(0.0f, 0.0f, 100.0f));
+	PickupProgressWidget->SetVisibility(false);
+	PickupProgressWidget->SetTwoSided(true);
+
+
+	static ConstructorHelpers::FClassFinder<UUserWidget> PickupWidgetClass(
+		TEXT("/Game/AYoink/UI/HJ/WBP_PickupProgress.WBP_PickupProgress_C")
+	);
+
+	if (PickupWidgetClass.Succeeded())
+	{
+		PickupProgressWidget->SetWidgetClass(PickupWidgetClass.Class);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("WBP_PickupProgressë¥¼ ì°¾ì„ ìˆ˜ ì—†ìŠµë‹ˆë‹¤."));
+	}
+}
+
+void AYKBaseItem::PostRegisterAllComponents()
+{
+    Super::PostRegisterAllComponents();
+
+    //ê¸°ì¡´ BPì— ì €ì¥ëœ ê°’ë„ ì ìš©í•´ ì•„ì´í…œ ë•Œë¬¸ì— NavMeshê°€ ëŠê¸°ì§€ ì•Šê²Œ í•¨
+    TInlineComponentArray<UPrimitiveComponent*> Components;
+    GetComponents(Components);
+    for (UPrimitiveComponent* Component : Components)
+    {
+        Component->SetCanEverAffectNavigation(false);
+    }
 }
 
 bool AYKBaseItem::CanBePickedUp() const
 {
 	return ItemState == EYKItemState::World ||
-		ItemState == EYKItemState::Dropped;
+		ItemState == EYKItemState::Dropped ||
+		ItemState == EYKItemState::Deposited;
 }
 
 bool AYKBaseItem::PickupItem()
@@ -50,7 +119,7 @@ bool AYKBaseItem::PickupItem()
 
 	if (!CanBePickedUp())
 		return false;
-
+	
 	ItemState = EYKItemState::Carried;
 
 	ForceNetUpdate();
@@ -74,14 +143,18 @@ bool AYKBaseItem::DropItem()
 	return true;
 }
 
-//ÇÃ·¹ÀÌ¾î°¡ È£ÃâÇÏ¸é ¾ÆÀÌÅÛÀÌ ±âÁöboxactor¿¡ ¹İ³³µÊ
+//í”Œë ˆì´ì–´ê°€ í˜¸ì¶œí•˜ë©´ ì•„ì´í…œì´ ê¸°ì§€boxactorì— ë°˜ë‚©ë¨
 bool AYKBaseItem::DepositItem(int32 TeamID)
 {
 	if (!HasAuthority())
 		return false;
 
-	if (ItemState != EYKItemState::Carried)
+	// ìš´ë°˜ ì¤‘ì´ê±°ë‚˜ ë‚´ë ¤ë†“ì€ ì•„ì´í…œë§Œ í—ˆìš©
+	if (ItemState != EYKItemState::Carried &&
+		ItemState != EYKItemState::Dropped)
+	{
 		return false;
+	}
 
 	if (TeamID == INDEX_NONE)
 		return false;
@@ -94,11 +167,69 @@ bool AYKBaseItem::DepositItem(int32 TeamID)
 	return true;
 }
 
+int32 AYKBaseItem::GetCurrentItemValue() const
+{
+	return ItemValue;
+}
+
+float AYKBaseItem::GetPickupSeconds() const
+{
+	return ItemTime;
+}
+
+void AYKBaseItem::InitializeItemData()
+{
+	if (!ItemDataTable)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("ItemDataTable is not assigned: %s"),
+			*GetName());
+
+		return;
+	}
+
+	if (ItemID.IsNone())
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("ItemID is None: %s"),
+			*GetName());
+
+		return;
+	}
+
+	const FYKItemData* Data =
+		ItemDataTable->FindRow<FYKItemData>(
+			ItemID,
+			TEXT("InitializeItemData")
+		);
+
+	if (!Data)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("Item Data not found: %s"),
+			*ItemID.ToString());
+
+		return;
+	}
+
+	ItemName = Data->ItemName;
+	ItemValue = Data->ItemValue;
+	ItemWeight = Data->ItemWeight;
+	ItemTime = Data->ItemGetTime;
+
+	UE_LOG(LogTemp, Log,
+		TEXT("Item Data Loaded: %s / Value: %d / Weight: %d"),
+		*ItemName.ToString(),
+		ItemValue,
+		ItemWeight);
+}
+
 // Called when the game starts or when spawned
 void AYKBaseItem::BeginPlay()
 {
 	Super::BeginPlay();
 	
+	InitializeItemData();
 }
 
 void AYKBaseItem::OnRep_ItemState()
@@ -120,5 +251,73 @@ void AYKBaseItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AYKBaseItem, DepositedTeamID);
 }
 
+bool AYKBaseItem::UseItem(AYKPlayerCharacter* Player)
+{
+	return false;
+}
 
+void AYKBaseItem::SetOutlineEnabled(bool bEnabled)
+{
+	if (!IsValid(ItemMesh))
+		return;
 
+	ItemMesh->SetRenderCustomDepth(bEnabled);
+}
+
+void AYKBaseItem::OnInteractionBeginOverlap(
+	UPrimitiveComponent* OverlappedComponent,
+	AActor* OtherActor,
+	UPrimitiveComponent* OtherComp,
+	int32 OtherBodyIndex,
+	bool bFromSweep,
+	const FHitResult& SweepResult
+)
+{
+	APawn* OverlappingPawn = Cast<APawn>(OtherActor);
+
+	if (!IsValid(OverlappingPawn))
+		return;
+
+	// ë¡œì»¬ í”Œë ˆì´ì–´ë§Œ ì²˜ë¦¬
+	if (!OverlappingPawn->IsLocallyControlled())
+		return;
+
+	// íšë“ ê°€ëŠ¥í•œ ì•„ì´í…œë§Œ ì™¸ê³½ì„  í‘œì‹œ
+	if (!CanBePickedUp())
+		return;
+
+	SetOutlineEnabled(true);
+}
+
+void AYKBaseItem::OnInteractionEndOverlap(
+	UPrimitiveComponent* OverlappedComponent,
+	AActor* OtherActor,
+	UPrimitiveComponent* OtherComp,
+	int32 OtherBodyIndex
+)
+{
+	APawn* OverlappingPawn = Cast<APawn>(OtherActor);
+
+	if (!IsValid(OverlappingPawn))
+		return;
+
+	if (!OverlappingPawn->IsLocallyControlled())
+		return;
+
+	SetOutlineEnabled(false);
+}
+
+void AYKBaseItem::SetLastCarrierPlayerState(APlayerState* Player)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	LastCarrierPlayerState = Player;
+}
+
+APlayerState* AYKBaseItem::GetLastCarrierPlayerState() const
+{
+	return LastCarrierPlayerState;
+}
