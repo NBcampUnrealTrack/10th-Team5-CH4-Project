@@ -46,16 +46,23 @@ protected:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> BTeamWinnerBadgeText;
 
+    // 승리팀 이미지
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UImage> ATeamWinnerImage;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UImage> BTeamWinnerImage;
+
 
     // -------------------------------------------------------
     // MVP
     // -------------------------------------------------------
 
-    UPROPERTY(meta = (BindWidget))
+    /*UPROPERTY(meta = (BindWidget))
     TObjectPtr<UImage> MVPCharacterImage;
 
     UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> MVPPlayerNameText;
+    TObjectPtr<UTextBlock> MVPPlayerNameText;*/
 
 
     // -------------------------------------------------------
