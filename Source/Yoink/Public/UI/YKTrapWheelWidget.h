@@ -4,9 +4,8 @@
 #include "YKTrapWheelWidget.generated.h"
 
 class UCanvasPanel;
-class UMaterialInstanceDynamic;
+class UTexture2D;
 class UMaterialInterface;
-class UTextBlock;
 class UYKTrapSkillComponent;
 
 UCLASS()
@@ -22,7 +21,7 @@ public:
     void ShowNotice(const FText& Text, float Seconds);
 protected:
     virtual void NativeTick(const FGeometry& Geometry, float DeltaSeconds) override;
-    //가운데 점에서 지금 고르는 방향까지 선을 그려 마우스 위치를 보여 줌
+    //도넛형 메뉴와 서버 쿨타임 덮개를 에셋 편집 없이 그림
     virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
         FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
     UPROPERTY(meta=(BindWidget))
@@ -35,9 +34,7 @@ protected:
 private:
     TWeakObjectPtr<UYKTrapSkillComponent> Skills;
     UPROPERTY(Transient)
-    TArray<TObjectPtr<UMaterialInstanceDynamic>> Segments;
-    UPROPERTY(Transient)
-    TArray<TObjectPtr<UTextBlock>> Labels;
+    TArray<TObjectPtr<UTexture2D>> Icons;
     FVector2D Direction = FVector2D::ZeroVector;
     int32 Selected = INDEX_NONE;
     //안내 문구 모드일 때 띄울 글과 남은 시간
