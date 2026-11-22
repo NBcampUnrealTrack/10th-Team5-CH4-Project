@@ -1,6 +1,5 @@
 #include "AI/Police/YKAIPoliceCharacter.h"
 
-#include "AI/Base/YKAIPatrolComponent.h"
 #include "AI/Police/YKAIPoliceController.h"
 #include "AIController.h"
 #include "Animation/AnimMontage.h"
@@ -113,8 +112,6 @@ AYKAIPoliceCharacter::AYKAIPoliceCharacter()
 	static ConstructorHelpers::FObjectFinder<USoundBase> SwingSound02(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceSwing_02.SW_YKPoliceSwing_02"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> SwingSound03(TEXT("/Game/AYoink/AI/Police/Audio/SW_YKPoliceSwing_03.SW_YKPoliceSwing_03"));
 	AttackSwingSounds = { SwingSound01.Object, SwingSound02.Object, SwingSound03.Object };
-
-	PatrolComponent = CreateDefaultSubobject<UYKAIPatrolComponent>(TEXT("PatrolComponent"));
 
 	StatusEffectComponent = CreateDefaultSubobject<UYKStatusEffectComponent>(TEXT("StatusEffectComponent"));
 	//플레이어와 같은 시간 동안 걸려 있음. 0.5일 때는 공중에 떠 있는 동안 풀렸음

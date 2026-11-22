@@ -82,11 +82,6 @@ void AYKSwingDoor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AYKSwingDoor::Tick(float DeltaSeconds)
 {
-	// Reverse a closing door before applying its blocker if police return to the approach.
-	if (!IsOpen())
-	{
-		CheckPoliceApproach();
-	}
 	Super::Tick(DeltaSeconds);
 	if (HasAuthority() && !IsOpen() && !IsAnimating())
 	{
@@ -95,24 +90,36 @@ void AYKSwingDoor::Tick(float DeltaSeconds)
 	}
 }
 
+bool AYKSwingDoor::OpenForPolice()
+{
+	if (!HasAuthority())
+	{
+		return false;
+	}
+	PoliceClearSince = -1.0;
+	//플레이어가 열어 둔 문은 경찰 문으로 바꾸지 않아서 저절로 닫히지 않음
+	if (IsOpen())
+	{
+		return true;
+	}
+	if (!SetWindowOpen(true))
+	{
+		return false;
+	}
+	bOpenedForPolice = true;
+	return true;
+}
+
 void AYKSwingDoor::CheckPoliceApproach()
 {
-	// Never claim a door that was already open when the police arrived.
-	if (!HasAuthority() || (IsOpen() && !bOpenedForPolice))
+	//문은 경찰 쪽에서 OpenForPolice로 열고, 여기서는 경찰이 연 문을 경찰이 떠난 뒤 닫기만 함
+	if (!HasAuthority() || !bOpenedForPolice || !IsOpen() || IsAnimating())
 	{
 		return;
 	}
 	if (IsPoliceInApproach())
 	{
 		PoliceClearSince = -1.0;
-		if (!IsOpen() && SetWindowOpen(true))
-		{
-			bOpenedForPolice = true;
-		}
-		return;
-	}
-	if (!IsOpen() || IsAnimating())
-	{
 		return;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -144,7 +151,7 @@ void AYKSwingDoor::HandleDoorStateChanged(bool bOpen)
 	}
 	PoliceClearSince = -1.0;
 	PendingCloseUntil = -1.0;
-	// A fresh opening from rest is manual unless CheckPoliceApproach claims it after this callback.
+	// A fresh opening from rest is manual unless OpenForPolice claims it after this callback.
 	// A safety reversal partway through closing retains the previous ownership.
 	if (bOpen && WindowState.FromAlpha <= KINDA_SMALL_NUMBER)
 	{

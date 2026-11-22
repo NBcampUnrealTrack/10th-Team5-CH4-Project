@@ -37,13 +37,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Police|Spawn")
 	bool bAutoStart = true;
 
-	//게임 시작 때 만드는 경찰 수임
+	//게임 시작 때 만드는 경찰 수임. 마지막 날에도 늘리지 않음
 	UPROPERTY(EditAnywhere, Category = "Police|Spawn", meta = (ClampMin = "0"))
 	int32 PoliceCount = 2;
-
-	//마지막 날에 추가하는 경찰 수임
-	UPROPERTY(EditAnywhere, Category = "Police|Spawn", meta = (ClampMin = "0"))
-	int32 LastDayExtraCount = 1;
 
 	//시작 위치와 플레이어에게서 떨어져야 하는 거리임. 단위는 cm임
 	UPROPERTY(EditAnywhere, Category = "Police|Spawn", meta = (ClampMin = "0.0"))

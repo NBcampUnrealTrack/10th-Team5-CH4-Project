@@ -123,7 +123,6 @@ void AYKBaseWeapon::ApplyWeaponData(const FYKItemData& Data)
     DurabilityCost = Data.DurabilityCost;
     HitStatusEffect = Data.HitStatusEffect;
     WeaponType = Data.WeaponType;
-    bTwoHanded = Data.bTwoHanded;
 
     //현재 내구도는 복제되는 값이라 서버에서만 채움
     if (HasAuthority())
@@ -135,18 +134,6 @@ void AYKBaseWeapon::ApplyWeaponData(const FYKItemData& Data)
 AActor* AYKBaseWeapon::GetWielder() const
 {
     return GetAttachParentActor();
-}
-
-bool AYKBaseWeapon::GetLeftHandTarget(FVector& OutLocation) const
-{
-    static const FName LeftHandSocketName(TEXT("LeftHand"));
-    if (!bTwoHanded || !ItemMesh->DoesSocketExist(LeftHandSocketName))
-    {
-        return false;
-    }
-
-    OutLocation = ItemMesh->GetSocketLocation(LeftHandSocketName);
-    return true;
 }
 
 bool AYKBaseWeapon::ApplyHitEffect(AActor* HitActor, const FVector& HitDirection) const
@@ -283,11 +270,6 @@ int32 AYKBaseWeapon::CalculateCurrentItemValue() const
 int32 AYKBaseWeapon::GetCurrentItemValue() const
 {
     return CalculateCurrentItemValue();
-}
-
-float AYKBaseWeapon::GetCurrentDurability() const
-{
-    return CurrentDurability;
 }
 
 void AYKBaseWeapon::GetLifetimeReplicatedProps(

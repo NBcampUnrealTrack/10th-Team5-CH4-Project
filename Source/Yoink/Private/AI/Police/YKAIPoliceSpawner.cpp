@@ -3,7 +3,6 @@
 #include "AI/Police/YKAIPoliceCharacter.h"
 #include "AI/Navigation/NavQueryFilter.h"
 #include "Components/CapsuleComponent.h"
-#include "Core/Steal/YKStealGameState.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -135,12 +134,7 @@ void AYKAIPoliceSpawner::UpdateSpawn()
 	{
 		return;
 	}
-	const AYKStealGameState* StealGameState = GetWorld()->GetGameState<AYKStealGameState>();
-	const EYKPhase Phase = StealGameState ? StealGameState->GetCurrentPhase() : EYKPhase::NotStarted;
-	const bool bLastDay = Phase == EYKPhase::ThirdDay || Phase == EYKPhase::ThirdNight;
-	const int32 TargetCount = PoliceCount + (bLastDay ? LastDayExtraCount : 0);
-
-	while (SpawnedCount < TargetCount && SpawnPolice())
+	while (SpawnedCount < PoliceCount && SpawnPolice())
 	{
 		++SpawnedCount;
 	}
@@ -247,7 +241,7 @@ bool AYKAIPoliceSpawner::IsFarFromPlayers(const FVector& Location) const
 		}
 	}
 
-	//마지막 날에는 게임 중에 생기므로 현재 플레이어 위치도 확인함
+	//스폰이 늦어져 게임 중에 생길 수 있어서 현재 플레이어 위치도 확인함
 	for (FConstPlayerControllerIterator Iterator = GetWorld()->GetPlayerControllerIterator(); Iterator; ++Iterator)
 	{
 		const APlayerController* PlayerController = Iterator->Get();

@@ -81,6 +81,7 @@ void AYKAIPoliceController::Tick(float DeltaSeconds)
 	const FNavPathSharedPtr Path = PathFollowing->GetPath();
 	if (Path.IsValid() && Path->IsValid() && Path->GetPathPoints().Num() >= 2)
 	{
+		PoliceCharacter->TryOpenDoorOnPath();
 		PoliceCharacter->TryPushBlockingItem(GetImmediateMoveDestination());
 	}
 }

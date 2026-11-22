@@ -41,6 +41,9 @@ public:
 	virtual void SetLocalFocusHighlight(bool bFocused) override;
 	virtual float DistanceSquaredToOpening(const FVector& WorldPoint) const override;
 
+	//3일차 낮·밤에만 열고 닫을 수 있음. 페이즈는 복제돼서 클라이언트 상호작용 표시도 같이 막힘
+	virtual bool CanInteract(APawn* Interactor) const override;
+
 private:
 	enum class EOpeningAudioPhase : uint8 { None, Wheel, Leaf };
 

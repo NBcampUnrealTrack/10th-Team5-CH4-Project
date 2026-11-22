@@ -78,10 +78,6 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Weapon|Socket")
     FName HandSocketName;
 
-    //두 손으로 드는 무기인지임. 표에서 읽음
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
-    bool bTwoHanded = false;
-
     //표의 무기 값을 변수에 옮김. 내구도는 서버에서만 가득 채움
     virtual void InitializeItemData() override;
 
@@ -141,35 +137,10 @@ public:
 
     virtual int32 GetCurrentItemValue() const override;
 
-    // 내구도 확인
-    UFUNCTION(BlueprintPure, Category = "Weapon")
-    float GetCurrentDurability() const;
-
-    FORCEINLINE float GetMaxDurability() const
-    {
-        return MaxDurability;
-    }
-
-    FORCEINLINE float GetWeaponDamage() const
-    {
-        return WeaponDamage;
-    }
-
     FORCEINLINE float GetAttackInterval() const
     {
         return AttackInterval;
     }
-
-    //애니메이션 BP에서 두 손 모션을 고를 때 씀
-    UFUNCTION(BlueprintPure, Category = "Weapon")
-    bool IsTwoHanded() const
-    {
-        return bTwoHanded;
-    }
-
-    //두 손 무기에서 왼손이 갈 월드 위치임. 무기 메시의 LeftHand 소켓 위치를 줌. 한 손 무기거나 소켓이 없으면 false
-    UFUNCTION(BlueprintPure, Category = "Weapon")
-    bool GetLeftHandTarget(FVector& OutLocation) const;
 
     //든 사람 메시에서 붙을 소켓 이름임. 표의 무기 종류가 원거리면 왼손, 나머지는 None이라 운반 컴포넌트의 기본 무기 소켓(오른손)에 붙음
     virtual FName GetHandSocketName() const

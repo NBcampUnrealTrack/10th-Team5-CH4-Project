@@ -4,6 +4,9 @@
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/Steal/YKStealGameState.h"
+#include "Core/YKDataTables.h"
+#include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundBase.h"
@@ -55,6 +58,13 @@ AYKBankVaultDoor::AYKBankVaultDoor()
 		Part->SetCanEverAffectNavigation(false);
 		PieceComponents.Add(Part);
 	}
+}
+
+bool AYKBankVaultDoor::CanInteract(APawn* Interactor) const
+{
+	const AYKStealGameState* StealGameState = GetWorld() ? GetWorld()->GetGameState<AYKStealGameState>() : nullptr;
+	const EYKPhase Phase = StealGameState ? StealGameState->GetCurrentPhase() : EYKPhase::NotStarted;
+	return (Phase == EYKPhase::ThirdDay || Phase == EYKPhase::ThirdNight) && Super::CanInteract(Interactor);
 }
 
 void AYKBankVaultDoor::ConfigureGeometry()
