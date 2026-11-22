@@ -3,7 +3,6 @@
 #include "AI/Police/YKAIPoliceCharacter.h"
 #include "AI/Navigation/NavQueryFilter.h"
 #include "Components/CapsuleComponent.h"
-#include "Core/Steal/YKStealGameState.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -89,7 +88,7 @@ void AYKAIPoliceSpawner::BeginPlay()
 
 void AYKAIPoliceSpawner::StartSpawning()
 {
-	if (!HasAuthority() || GetWorldTimerManager().IsTimerActive(SpawnTimer))
+	if (!HasAuthority() || GetWorldTimerManager().IsTimerActive(SpawnTimer) || SpawnedCount >= PoliceCount)
 	{
 		return;
 	}
@@ -100,8 +99,9 @@ void AYKAIPoliceSpawner::StartSpawning()
 		return;
 	}
 
-	UpdateSpawn();
+	//바로 다 만들면 UpdateSpawn이 타이머를 끌 수 있게 타이머를 먼저 켬
 	GetWorldTimerManager().SetTimer(SpawnTimer, this, &AYKAIPoliceSpawner::UpdateSpawn, 1.0f, true);
+	UpdateSpawn();
 }
 
 void AYKAIPoliceSpawner::StopSpawning()
@@ -135,14 +135,14 @@ void AYKAIPoliceSpawner::UpdateSpawn()
 	{
 		return;
 	}
-	const AYKStealGameState* StealGameState = GetWorld()->GetGameState<AYKStealGameState>();
-	const EYKPhase Phase = StealGameState ? StealGameState->GetCurrentPhase() : EYKPhase::NotStarted;
-	const bool bLastDay = Phase == EYKPhase::ThirdDay || Phase == EYKPhase::ThirdNight;
-	const int32 TargetCount = PoliceCount + (bLastDay ? LastDayExtraCount : 0);
-
-	while (SpawnedCount < TargetCount && SpawnPolice())
+	while (SpawnedCount < PoliceCount && SpawnPolice())
 	{
 		++SpawnedCount;
+	}
+	//다 만들었으면 더 확인할 필요가 없어서 타이머를 끔
+	if (SpawnedCount >= PoliceCount)
+	{
+		GetWorldTimerManager().ClearTimer(SpawnTimer);
 	}
 }
 
@@ -247,7 +247,7 @@ bool AYKAIPoliceSpawner::IsFarFromPlayers(const FVector& Location) const
 		}
 	}
 
-	//마지막 날에는 게임 중에 생기므로 현재 플레이어 위치도 확인함
+	//스폰이 늦어져 게임 중에 생길 수 있어서 현재 플레이어 위치도 확인함
 	for (FConstPlayerControllerIterator Iterator = GetWorld()->GetPlayerControllerIterator(); Iterator; ++Iterator)
 	{
 		const APlayerController* PlayerController = Iterator->Get();

@@ -34,6 +34,9 @@ public:
 	virtual bool CanInteract(APawn* Interactor) const override;
 	virtual bool RequestToggle(APawn* Interactor) override;
 
+	//경찰 이동 경로가 문을 지날 때 경찰 쪽에서 부름. 경찰이 연 문은 경찰이 떠나면 저절로 닫힘
+	bool OpenForPolice();
+
 private:
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> DoorPivots;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> DoorParts;
