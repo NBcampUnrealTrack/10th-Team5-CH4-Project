@@ -663,9 +663,8 @@ void AYKPlayerCharacter::ClientShowNotice_Implementation(const FText& Text)
 void AYKPlayerCharacter::AppendInteractLog(const FString& Message, FColor Color)
 {
 	//누리 서버: 화면 왼쪽 위 [ItemInteract] 디버그 글자를 모든 경로(서버 결과, 로컬 In range 등)에서 끔. 같은 내용은 UE_LOG로 로그 파일에 남음
-	//다시 보려면 아래 return 한 줄만 지우면 됨
-	return;
-
+	//다시 보려면 아래 #if 0을 #if 1로 바꾸면 됨 (return;으로 막으면 C4702 unreachable code 경고가 에러로 빌드가 깨짐)
+#if 0
 	constexpr int32 MaxLines = 8;
 	if (InteractLogLines.Num() >= MaxLines)
 	{
@@ -676,6 +675,7 @@ void AYKPlayerCharacter::AppendInteractLog(const FString& Message, FColor Color)
 	{
 		InteractLogDrawHandle = AHUD::OnHUDPostRender.AddUObject(this, &AYKPlayerCharacter::DrawInteractLog);
 	}
+#endif
 }
 
 void AYKPlayerCharacter::DrawInteractLog(AHUD* HUD, UCanvas* Canvas)
